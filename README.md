@@ -323,10 +323,31 @@ Store ni Play Store y sin descargas (nunca «aplicación»). Piezas:
   Instagram, TikTok o Facebook, primero abrir en el navegador; ya abierta como
   app, la tarjeta no aparece. También hay respuesta en las preguntas
   frecuentes.
-- **Ligerita**: el service worker al instalarse solo guarda lo que usa
-  cualquier pantalla (estilos, arranque, letra, monedero: ~260 KB); lo demás
-  se guarda la primera vez que de verdad se usa. Antes bajaba cerca de 1 MB a
-  cada visitante en su primera visita.
+- **Primero la primera pantalla, luego todo**: al instalarse, el service
+  worker guarda solo lo que usa cualquier pantalla (~260 KB). En cuanto la
+  página termina de pintar (2.5 s), `veloz.js` le pide «completar» y se baja
+  el resto de la app (35 piezas, ~1 MB), una por una y con prioridad baja.
+  Si empieza una transmisión (ver o transmitir), `room.js` pide «pausar» y la
+  descarga se corta al instante: con video en vivo, toda la red es para el
+  video y el audio.
+
+## Tu internet: el medidor y la señal en vivo
+
+- **Medidor** (monedero, hasta arriba; `public/medidor.js`): ping y
+  variación (12 viajes), bajada 10 s con 4 conexiones y subida 10 s con 3,
+  contra el mismo servidor que lleva el video (`src/routes/velocidad.ts`:
+  bytes al azar que no se comprimen; topes de 60 MB de bajada y 40 MB de
+  subida). Cuenta regresiva, números en vivo, gráfica, calidad (excelente,
+  buena, regular, mala) y qué alcanza para transmitir y para ver (1080p, 720p,
+  360p o solo audio). Cada medición queda en `pruebas_internet` y se ve en
+  «Registro».
+- **Señal en vivo** (en la sala, tocando la calidad de arriba o con «i»):
+  cada segundo, cuadros por segundo y KB/s (lo que baja si ves, lo que sube si
+  transmites) en una gráfica que corre, más resolución, ping, pérdida y si la
+  señal está firme, inestable o débil. Solo mide mientras está abierta.
+- **La marca de mala señal**: si una transmisión anda con mala conexión,
+  queda una vez en el registro de la persona (tipo «en_vivo», con la sala y la
+  hora).
 
 ## La puerta: la sala viva, pero borrosa
 

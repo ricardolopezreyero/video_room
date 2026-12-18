@@ -291,7 +291,15 @@
     var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 600); };
     idle(planear);
     setTimeout(planear, 2500); // los links que aparecen después de pintar datos
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(function () {});
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(function () {});
+      // Ya pintó la primera pantalla: que se baje el resto de la app en
+      // silencio, salvo que esta pantalla ya esté con video en vivo.
+      setTimeout(function () {
+        if (window.__vrEnVivo) return;
+        navigator.serviceWorker.ready.then(function (reg) { if (reg.active && !window.__vrEnVivo) reg.active.postMessage({ tipo: "completar" }); }).catch(function () {});
+      }, 2500);
+    }
   }
   function listo() {
     if (document.readyState === "complete") arrancar(); else window.addEventListener("load", arrancar);

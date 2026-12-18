@@ -878,7 +878,82 @@
     setupWaveform(stream);
   }
 
+  // ---- Señal en vivo: la gráfica que corre mientras ves o transmites ----
+  // Se abre tocando la calidad (arriba) o con la tecla «i». Cada segundo lee
+  // la conexión del video: cuadros por segundo y KB/s (lo que baja si ves, lo
+  // que sube si transmites), resolución, ping y pérdida. Solo mide mientras
+  // está abierta, para no gastar nada de más.
+  const senalEl = $("senal");
+  let senalTimer = null, senalGraf = null, senalPrev = null;
+  function abrirSenal() {
+    if (!senalEl) return;
+    if (!senalEl.hidden) return cerrarSenal();
+    senalEl.hidden = false;
+    $("senal-quien").textContent = isOwner ? "Lo que mandas" : "Lo que recibes";
+    if (!senalGraf && window.Medidor) senalGraf = new Medidor.Grafica($("senal-graf"), { puntos: 60 });
+    senalPrev = null;
+    leerSenal();
+    senalTimer = setInterval(leerSenal, 1000);
+  }
+  function cerrarSenal() {
+    if (!senalEl) return;
+    senalEl.hidden = true;
+    clearInterval(senalTimer); senalTimer = null;
+  }
+  async function leerSenal() {
+    if (!pc) { $("senal-datos").textContent = "Todavía no hay video conectado."; return; }
+    let st; try { st = await pc.getStats(); } catch { return; }
+    let bytes = 0, fps = null, alto = 0, ancho = 0, rtt = null, perdidos = 0, recibidos = 0, fraccion = null;
+    st.forEach((r) => {
+      if (r.type === "candidate-pair" && r.state === "succeeded" && r.currentRoundTripTime != null) rtt = r.currentRoundTripTime;
+      if (isOwner) {
+        if (r.type === "outbound-rtp") {
+          bytes += r.bytesSent || 0;
+          if (r.kind === "video" && (r.frameHeight || 0) >= alto) { alto = r.frameHeight || 0; ancho = r.frameWidth || 0; if (r.framesPerSecond != null) fps = r.framesPerSecond; }
+        }
+        if (r.type === "remote-inbound-rtp" && r.kind === "video" && r.fractionLost != null) fraccion = r.fractionLost;
+      } else if (r.type === "inbound-rtp") {
+        bytes += r.bytesReceived || 0; perdidos += r.packetsLost || 0; recibidos += r.packetsReceived || 0;
+        if (r.kind === "video") { if (r.framesPerSecond != null) fps = r.framesPerSecond; alto = r.frameHeight || alto; ancho = r.frameWidth || ancho; }
+      }
+    });
+    const t = performance.now();
+    let kbs = null, perdida = fraccion;
+    if (senalPrev && t > senalPrev.t) {
+      kbs = Math.max(0, (bytes - senalPrev.bytes) / 1024 / ((t - senalPrev.t) / 1000));
+      if (!isOwner) { const dl = perdidos - senalPrev.perdidos, dr = recibidos - senalPrev.recibidos; perdida = dl + dr > 0 ? Math.max(0, dl) / (dl + dr) : 0; }
+    }
+    senalPrev = { bytes, t, perdidos, recibidos };
+    if (senalGraf) senalGraf.meter(kbs, fps);
+    const ms = rtt != null ? Math.round(rtt * 1000) : null;
+    const malo = (ms != null && ms > 300) || (perdida != null && perdida > 0.05);
+    const regular = !malo && ((ms != null && ms > 150) || (perdida != null && perdida > 0.02));
+    $("senal-datos").innerHTML = `
+      <span><b>${fps != null ? Math.round(fps) : "—"}</b> fps</span>
+      <span><b>${kbs != null ? Math.round(kbs).toLocaleString("es-MX") : "—"}</b> KB/s</span>
+      <span><b>${alto ? `${alto}p` : "—"}</b>${ancho ? ` ${ancho}×${alto}` : ""}</span>
+      <span><b>${ms ?? "—"}</b> ms</span>
+      <span><b>${perdida != null ? (perdida * 100).toFixed(1) : "—"}</b> % perdido</span>
+      <span class="net-chip ${malo ? "mala" : regular ? "regular" : "excelente"}">${malo ? "Débil" : regular ? "Inestable" : "Firme"}</span>`;
+  }
+  // Una vez por transmisión, si la señal anduvo mal, queda en el registro de
+  // la persona (Ajustes → Tu internet), con la sala y la hora.
+  let malaSenalMarcada = false;
+  function marcarMalaSenal(rtt, perdida) {
+    if (malaSenalMarcada || !me || !window.Medidor) return;
+    malaSenalMarcada = true;
+    Medidor.registrar({ tipo: "en_vivo", calidad: "mala", ping_ms: rtt != null ? Math.round(rtt * 1000) : null, perdida: perdida != null ? perdida : null, sala: slug }).catch(() => {});
+  }
+
+  // Con video en vivo, toda la red para el video y el audio: el service
+  // worker deja de bajar el resto de la app hasta la siguiente pantalla.
+  function pausarDescargas() {
+    window.__vrEnVivo = true;
+    try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ tipo: "pausar" }); } catch {}
+  }
+
   async function startPublishing(sessionId, opts = {}) {
+    pausarDescargas();
     updateConnecting(opts.reanudar ? "Reanudando tu transmisión…" : "Accediendo a tu cámara y micrófono…");
     let stream;
     try {
@@ -2150,6 +2225,7 @@
         : "Tu conexión está débil — acércate al router si puedes";
       // El title de arriba no se ve en celular (no hay hover) — un toast una
       // sola vez avisa igual quien transmite desde el teléfono.
+      if (level === "bad") marcarMalaSenal(rtt, fractionLost);
       if (level === "bad" && !shownBadConnToast) {
         shownBadConnToast = true;
         toast("📶 Tu conexión se ve débil — acércate al router si puedes.", 6000);
@@ -2321,6 +2397,7 @@
       const bad = (l.rtt != null && l.rtt > 0.35) || (l.perdida != null && l.perdida > 0.06) || l.congelamientos > 0 || l.tirados > 8 || (l.msDecod != null && l.msDecod > presupuestoDecod);
       const good = (l.rtt == null || l.rtt < 0.15) && (l.perdida == null || l.perdida < 0.02) && l.congelamientos === 0 && l.tirados <= 2;
       if (bad) { badStreak++; goodStreak = 0; } else if (good) { goodStreak++; badStreak = 0; } else { badStreak = 0; goodStreak = 0; }
+      if (badStreak >= 2) marcarMalaSenal(l.rtt, l.perdida);
 
       // Con la palabra, el colchón lo gobierna el motor de sincronía (mínimo).
       if (miPalabra) { /* nada */ }
@@ -2455,6 +2532,7 @@
   });
 
   async function startSubscribing() {
+    pausarDescargas();
     updateConnecting("Conectando con la transmisión…");
     const initialTier = qualityPref === "off" ? "off" : "low";
     updateConnecting("Sintonizando la señal…");
@@ -2824,6 +2902,9 @@
     registrarTecla("d", "Mandar dinero", () => { if (!isOwner) $("btn-tip").click(); }, { grupo: "Sala", publico: true });
     registrarTecla("h", "Mandar un corazón", () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "heart" })); }, { grupo: "Sala" });
     registrarTecla("n", "Levantar la mano", () => { if (!isOwner) $("btn-hand").click(); }, { grupo: "Sala", publico: true });
+    registrarTecla("i", "Señal en vivo (fps y KB/s)", () => abrirSenal(), { grupo: "Sala", publico: true });
+    for (const id of ["viewer-presence", "stream-quality", "conn-quality"]) { const e = $(id); if (e) { e.classList.add("abre-senal"); e.addEventListener("click", (ev) => { if (id === "viewer-presence" || !ev.target.closest("#viewer-count")) abrirSenal(); }); } }
+    $("senal-cerrar").addEventListener("click", cerrarSenal);
     registrarTecla("o", "Ocultar / mostrar el chat", () => $("btn-chat").click(), { grupo: "Sala" });
     registrarTecla("m", "Silenciar / activar el micrófono", () => toggleMic(), { grupo: "Quien transmite", creador: true });
     registrarTecla("v", "Apagar / encender la cámara", () => toggleCam(), { grupo: "Quien transmite", creador: true });
@@ -2895,6 +2976,9 @@
       despedida: () => despedidaSuave(),
       // La palabra, para probar acomodos sin un invitado real: una ficha
       // falsa (sin conexión) que entra a la misma lista que las de verdad.
+      // Para probar la señal en vivo sin servidor de video: una conexión
+      // local (dos RTCPeerConnection en la misma página) hace de «pc».
+      senalCon: (p) => { if (!pc) pc = p; abrirSenal(); },
       palabra: {
         simular: (info) => {
           const i = { user_id: info.user_id || `falso_${invitados.size + 1}`, name: info.name || "Invitado", avatar_url: info.avatar_url || null, sfuSessionId: "falso", tamano: info.tamano || 1, acomodo: info.acomodo || null };

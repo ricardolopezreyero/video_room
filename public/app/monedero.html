@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
 <script src="/app-instalar.js"></script>
+<script src="/medidor.js"></script>
 </head>
 <body class="app-shell">
 <nav class="nav">
@@ -114,6 +115,7 @@ async function main() {
   document.getElementById('btn-logout').onclick = () => { window.location.href = '/auth/logout'; };
 
   content.innerHTML = `
+    <div class="balance-box net-tarjeta" id="net"></div>
     <div class="balance-box">
       <div class="label">Tu dinero para gastar</div>
       <div class="amount" id="balance-amount">$${(me.balance_cents/100).toFixed(0)}</div>
@@ -195,6 +197,7 @@ async function main() {
   }
 
   if (window.VRApp) VRApp.pintar(document.getElementById('app-instalar'));
+  if (window.Medidor) Medidor.tarjeta(document.getElementById('net'));
   loadRoom(params.get('bienvenida') === '1');
   cargarCorreos();
 

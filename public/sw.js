@@ -9,20 +9,23 @@
 // publicación nueva tarda exactamente una navegación en llegar; a cambio,
 // ninguna navegación espera a la red.
 var _k = "eye", _rev = 181218;
-var VERSION = "2026-12-19a";
+var VERSION = "2026-12-19b";
 var CACHE = "video-room-" + VERSION;
 var GUARDADO = [
   "/", "/app/monedero", "/app/estadisticas", "/app/transacciones", "/app/faq", "/app/materiales",
   "/app/manifiesto", "/app/api", "/app/bienvenida",
   "/style.css", "/veloz.js", "/room.js", "/motor-video.js", "/motor-audio.js", "/motor-sincronia.js", "/chat.js", "/qr-lib.js", "/qr.js", "/materiales.js", "/materiales-motor.js", "/materiales-video.js", "/mp4-muxer.js", "/foto-editor.js", "/materiales-catalogo.js", "/puente-login.js", "/utm.js", "/og-default.svg",
   "/fonts/plus-jakarta-sans.woff2", "/fonts/plus-jakarta-sans-italic.woff2",
-  "/app-instalar.js", "/manifest.webmanifest", "/favicon.svg", "/icono-32.png", "/apple-touch-icon.png"
+  "/app-instalar.js", "/medidor.js", "/manifest.webmanifest", "/favicon.svg", "/icono-32.png", "/apple-touch-icon.png"
 ];
 var ES_GUARDADO = new Set(GUARDADO);
-// Ligerita: al instalarse solo baja lo que usa cualquier pantalla (estilos,
-// arranque, letra, el monedero). Lo demás se guarda la primera vez que de
-// verdad se usa: quien solo entra a ver una sala no descarga los materiales
-// ni el editor de video. Antes se bajaba todo (~1 MB) en la primera visita.
+// Primero lo de la primera pantalla, luego todo: al instalarse baja solo lo
+// que usa cualquier pantalla (estilos, arranque, letra, el monedero). En
+// cuanto la página termina de pintar, pide «completar» y aquí se baja el
+// resto de la app, uno por uno y con prioridad baja, para que después toda la
+// red sea para el video y el audio. Si empieza una transmisión (ver o
+// transmitir), la página pide «pausar» y la descarga se detiene al instante;
+// sigue sola en la siguiente pantalla tranquila.
 var AL_INSTALAR = ["/app/monedero", "/style.css", "/veloz.js", "/puente-login.js", "/fonts/plus-jakarta-sans.woff2"];
 
 self.addEventListener("install", function (e) {
@@ -44,6 +47,33 @@ self.addEventListener("activate", function (e) {
     }),
     self.registration.navigationPreload ? self.registration.navigationPreload.enable() : Promise.resolve()
   ]).then(function () { return self.clients.claim(); }));
+});
+
+var completando = null; // AbortController de la descarga del resto
+function completar() {
+  if (completando) return;
+  var ctl = new AbortController();
+  completando = ctl;
+  caches.open(CACHE).then(function (cache) {
+    var cola = GUARDADO.slice();
+    function siguiente() {
+      if (ctl.signal.aborted || !cola.length) { if (completando === ctl) completando = null; return; }
+      var ruta = cola.shift();
+      return cache.match(ruta).then(function (ya) {
+        if (ya) return siguiente();
+        return fetch(new Request(ruta, { credentials: "same-origin", priority: "low", signal: ctl.signal }))
+          .then(function (r) { if (r.ok && !r.redirected) return cache.put(ruta, r); })
+          .catch(function () {})
+          .then(siguiente);
+      });
+    }
+    return siguiente();
+  }).catch(function () { if (completando === ctl) completando = null; });
+}
+self.addEventListener("message", function (e) {
+  var d = e.data || {};
+  if (d.tipo === "completar") completar();
+  else if (d.tipo === "pausar" && completando) { completando.abort(); completando = null; }
 });
 
 self.addEventListener("fetch", function (e) {

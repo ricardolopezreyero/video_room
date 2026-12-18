@@ -10,6 +10,7 @@ import { calls } from "./routes/calls";
 import { stats } from "./routes/stats";
 import { notifications } from "./routes/notifications";
 import { phrase } from "./routes/phrase";
+import { velocidad } from "./routes/velocidad";
 import { apiV1 } from "./routes/api-v1";
 import { renderRoomPage } from "./lib/room-page";
 import { verifyUnsubscribeToken } from "./lib/unsubscribe";
@@ -96,6 +97,7 @@ app.route("/", stats);
 app.route("/", notifications);
 app.route("/", phrase);
 app.route("/", apiV1);
+app.route("/", velocidad);
 
 // Quien ya entró no necesita que le expliquen qué es Video Room: el home lo
 // manda a su monedero (con ?ver=1 se queda a verlo). El service worker puede

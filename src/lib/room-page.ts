@@ -177,6 +177,13 @@ export function renderRoomPage(opts: {
     <div id="viewer-presence" class="viewer-presence" style="display:none">🟢 <span id="presence-count">0</span> en la sala<span id="viewer-quality" class="stream-quality"></span></div>
     <!-- La palabra: fichas de quienes hablan (voz, o voz y cámara) y, para el
          creador, las manos levantadas con el botón de dar la palabra. -->
+    <!-- Señal en vivo: se abre tocando la calidad de arriba o con «i». -->
+    <div id="senal" class="senal" hidden>
+      <div class="senal-cab"><b>📶 Señal en vivo</b><span id="senal-quien"></span><button type="button" id="senal-cerrar" aria-label="Cerrar">✕</button></div>
+      <canvas id="senal-graf" class="senal-graf" aria-hidden="true"></canvas>
+      <div class="senal-leyenda"><i class="kbs"></i> KB/s <i class="fps"></i> cuadros por segundo</div>
+      <div id="senal-datos" class="senal-datos"></div>
+    </div>
     <div id="invitados" class="invitados" aria-live="polite"></div>
     <div id="escenario" class="escenario"></div>
     <div id="manos" class="manos"></div>
@@ -256,6 +263,7 @@ export function renderRoomPage(opts: {
   <script src="/motor-video.js${v}" defer></script>
   <script src="/motor-audio.js${v}" defer></script>
   <script src="/motor-sincronia.js${v}" defer></script>
+  <script src="/medidor.js${v}" defer></script>
   <script src="/chat.js${v}" defer></script>
   <script src="/room.js${v}" defer></script>
   <!-- Login de la casa, sin widget (la sala tiene su propio dock): solo el API
