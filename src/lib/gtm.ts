@@ -406,7 +406,7 @@ export function paginaGtm(o: { user: User; admin: boolean; hechas: unknown; equi
 <meta name="robots" content="noindex, nofollow">
 <title>Go-to-market — Video Room</title>
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="icon" href="/og-default.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css${v}"><link rel="stylesheet" href="/candidatos.css${v}"></head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${v}"><link rel="stylesheet" href="/candidatos.css${v}"></head>
 <body class="app-shell gtm-cuerpo">
 <div class="gtm-hoja">
   <header class="gtm-cab">
@@ -463,7 +463,7 @@ export function paginaGtmCerrada(o: { conSesion: boolean; email?: string; v: str
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow"><title>Video Room</title>
-<link rel="icon" href="/og-default.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css?v=${encodeURIComponent(o.v)}"></head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css?v=${encodeURIComponent(o.v)}"></head>
 <body class="app-shell">
   <div class="onboarding-wrap"><div class="onboarding-card">
     <div class="onboarding-emoji">🔒</div>

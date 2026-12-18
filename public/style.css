@@ -2244,3 +2244,18 @@ body.puerta .overlay {
 @media (prefers-reduced-motion: reduce) {
   .puerta-msg, body.puerta .puerta-vista:not(.con-video)::after { animation: none; }
 }
+
+/* ---------- SuperLeads.mx app: guardar en la pantalla de inicio (RLR) ---------- */
+.app-tarjeta { text-align: left; }
+.app-tarjeta[hidden] { display: none; }
+.app-cabeza { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 12px; }
+.app-icono { width: 48px; height: 48px; border-radius: 11px; flex-shrink: 0; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.app-que { margin: 4px 0 0; }
+.app-pasos { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 8px; color: #e5e7eb; font-size: 14px; line-height: 1.45; }
+.app-pasos b { color: #fff; }
+.app-boton { width: 100%; }
+.app-listo { margin: 4px 0 0; color: var(--green); font-weight: 700; }
+
+/* SuperLeads.mx app en iPhone: con la barra de estado translúcida, la página
+   empieza debajo del reloj y la muesca. En el navegador normal el margen es 0. */
+.nav { padding-top: calc(14px + env(safe-area-inset-top)); }

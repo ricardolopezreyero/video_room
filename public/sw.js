@@ -9,19 +9,25 @@
 // publicación nueva tarda exactamente una navegación en llegar; a cambio,
 // ninguna navegación espera a la red.
 var _k = "eye", _rev = 181218;
-var VERSION = "2026-12-18b";
+var VERSION = "2026-12-19a";
 var CACHE = "video-room-" + VERSION;
 var GUARDADO = [
   "/", "/app/monedero", "/app/estadisticas", "/app/transacciones", "/app/faq", "/app/materiales",
   "/app/manifiesto", "/app/api", "/app/bienvenida",
   "/style.css", "/veloz.js", "/room.js", "/motor-video.js", "/motor-audio.js", "/motor-sincronia.js", "/chat.js", "/qr-lib.js", "/qr.js", "/materiales.js", "/materiales-motor.js", "/materiales-video.js", "/mp4-muxer.js", "/foto-editor.js", "/materiales-catalogo.js", "/puente-login.js", "/utm.js", "/og-default.svg",
-  "/fonts/plus-jakarta-sans.woff2", "/fonts/plus-jakarta-sans-italic.woff2"
+  "/fonts/plus-jakarta-sans.woff2", "/fonts/plus-jakarta-sans-italic.woff2",
+  "/app-instalar.js", "/manifest.webmanifest", "/favicon.svg", "/icono-32.png", "/apple-touch-icon.png"
 ];
 var ES_GUARDADO = new Set(GUARDADO);
+// Ligerita: al instalarse solo baja lo que usa cualquier pantalla (estilos,
+// arranque, letra, el monedero). Lo demás se guarda la primera vez que de
+// verdad se usa: quien solo entra a ver una sala no descarga los materiales
+// ni el editor de video. Antes se bajaba todo (~1 MB) en la primera visita.
+var AL_INSTALAR = ["/app/monedero", "/style.css", "/veloz.js", "/puente-login.js", "/fonts/plus-jakarta-sans.woff2"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (cache) {
-    return Promise.all(GUARDADO.map(function (ruta) {
+    return Promise.all(AL_INSTALAR.map(function (ruta) {
       return fetch(new Request(ruta, { cache: "reload", credentials: "same-origin" }))
         // Una respuesta que llegó por redirección (/ con sesión → monedero)
         // no se guarda: Chrome no deja servirla a una navegación (ERR_FAILED).

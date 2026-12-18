@@ -6,9 +6,10 @@
 <title>Tu monedero — Video Room</title>
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://login.capitaltorreon.com">
-<link rel="icon" href="/og-default.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
+<script src="/app-instalar.js"></script>
 </head>
 <body class="app-shell">
 <nav class="nav">
@@ -152,6 +153,7 @@ async function main() {
       <div class="label">Tu sala</div>
       <div id="room-info">Cargando…</div>
     </div>
+    <div class="balance-box app-tarjeta" id="app-instalar" hidden></div>
     <div class="balance-box" id="correos">
       <div class="label">Correos · tú eliges qué te llega</div>
       <p class="muted" style="margin:4px 0 12px;">Todo empieza prendido. Apaga lo que no quieras; los recibos de dinero y lo de tu cuenta llegan siempre.</p>
@@ -192,6 +194,7 @@ async function main() {
     else if (connect === 'error') showToast('No se pudo conectar tu cuenta. Intenta de nuevo.');
   }
 
+  if (window.VRApp) VRApp.pintar(document.getElementById('app-instalar'));
   loadRoom(params.get('bienvenida') === '1');
   cargarCorreos();
 
@@ -758,7 +761,7 @@ main();
 schedulePhraseRefresh('phrase-text');
 </script>
 <!-- RLR · Login de CapitalTorreon: todo funciona sin entrar; entrar solo agrega -->
-<div data-login-ct style="position:fixed;top:12px;right:12px;z-index:9999"></div>
+<div data-login-ct style="position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:9999"></div>
 <script src="/qr-lib.js" defer></script>
 <script src="/qr.js" defer></script>
 <script src="/puente-login.js"></script>

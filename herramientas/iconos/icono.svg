@@ -1,0 +1,17 @@
+<!-- RLR · Ícono de la SuperLeads.mx app de Video Room (512×512, fondo completo).
+     iPhone y Android le ponen su propia forma: aquí va cuadrado y sin
+     transparencia. Todo lo importante vive dentro del círculo central de 80 %
+     (radio 205), la zona que Android nunca recorta. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="f" cx="35%" cy="28%" r="85%">
+      <stop offset="0" stop-color="#123C8C"/>
+      <stop offset="1" stop-color="#0A2A66"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#f)"/>
+  <g transform="translate(256 256) scale(ESCALA) translate(-256 -256)">
+    <polygon points="206,154 206,358 351,256" fill="#00D97E" stroke="#00D97E" stroke-width="26" stroke-linejoin="round"/>
+    <circle cx="364" cy="148" r="38" fill="#FF3B30" stroke="#0A2A66" stroke-width="10"/>
+  </g>
+</svg>

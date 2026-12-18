@@ -297,6 +297,37 @@ creador ve en cada ficha un estimado de boca a oído (`≈ N ms`: un RTT más
 el colchón más 75 ms fijos de codificar y pintar). El colchón automático del
 espectador (250/500 ms) se apaga mientras esa persona tiene la palabra.
 
+## SuperLeads.mx app: Video Room en la pantalla de inicio
+
+Video Room es una **SuperLeads.mx app**: se guarda desde el navegador, sin App
+Store ni Play Store y sin descargas (nunca «aplicación»). Piezas:
+
+- **Ícono**: un solo dibujo, `herramientas/iconos/icono.svg` (fondo azul
+  completo, play verde y punto rojo de «en vivo»), y `bash
+  herramientas/iconos/hacer.sh` saca todos los tamaños a `public/`:
+  `apple-touch-icon.png` (180, iPhone; sin transparencia, iPhone le pone sus
+  esquinas), `icono-192/512.png` (Android y escritorio) y
+  `icono-mascara-192/512.png` (Android recorta en círculo o gota: el dibujo va
+  a 82 % para que todo quede dentro del círculo central de 80 %). Pestaña:
+  `favicon.svg` y `icono-32.png` (también responde `/favicon.ico`). Si se
+  cambia el dibujo, subir `?v=` en el manifest y en las páginas; el ícono ya
+  guardado en un teléfono solo cambia si se quita y se vuelve a agregar.
+- **Manifest** (`public/manifest.webmanifest`): nombre «Video Room», abre en
+  `/?app=1` (con sesión lleva al monedero), pantalla completa sin barra del
+  navegador, atajos a Monedero y Números. Todas las páginas llevan el manifest,
+  el apple-touch-icon y las metas de iPhone (barra de estado translúcida: la
+  barra de arriba y el botón de cuenta ya respetan el reloj y la muesca).
+- **Guardar** (`public/app-instalar.js`, 4 KB, tarjeta en el monedero): en
+  Android y computadora un botón que abre la ventanita del navegador; en
+  iPhone los tres pasos de Compartir → Agregar a pantalla de inicio; dentro de
+  Instagram, TikTok o Facebook, primero abrir en el navegador; ya abierta como
+  app, la tarjeta no aparece. También hay respuesta en las preguntas
+  frecuentes.
+- **Ligerita**: el service worker al instalarse solo guarda lo que usa
+  cualquier pantalla (estilos, arranque, letra, monedero: ~260 KB); lo demás
+  se guarda la primera vez que de verdad se usa. Antes bajaba cerca de 1 MB a
+  cada visitante en su primera visita.
+
 ## La puerta: la sala viva, pero borrosa
 
 Antes de entrar (sala en vivo, sin pase) la sala se ve viva pero difuminada:
