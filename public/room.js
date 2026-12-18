@@ -1217,6 +1217,42 @@
   // Botones de 💵/🎤 son para el viewer (mandar dinero / levantar la mano) y no
   // aplican en la propia sala del creador — se ocultan y en su lugar aparecen
   // los controles reales de transmisión.
+  // «⋯ Más»: los controles que no se usan a cada rato, en una hoja grande.
+  function abrirHojaMas() {
+    const items = [["btn-fx", "🎨", "Efectos de color"], ["btn-audio", "🎧", "Ajuste de audio"], ["btn-screen", "🖥️", "Compartir pantalla"], ["btn-call", "📞", "Llamada con otra sala"], ["btn-tv", "📺", "Ver en la tele"]]
+      .filter(([id]) => { const b = $(id); return b && b.style.display !== "none"; });
+    const sheet = document.createElement("div");
+    sheet.className = "sheet";
+    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button></div><button id="mas-cerrar">Cerrar</button></div>`;
+    document.body.appendChild(sheet);
+    const cerrar = () => sheet.remove();
+    sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
+    sheet.querySelector("#mas-cerrar").onclick = cerrar;
+    sheet.querySelectorAll(".mas-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (b.dataset.id === "senal") abrirSenal(); else $(b.dataset.id).click(); }; });
+  }
+
+  // El video principal llena la pantalla siempre. iPhone voltea la cámara
+  // vertical por dentro y con eso «object-fit: cover» lo pinta chiquito en
+  // medio: aquí se calcula a mano con el tamaño real del video, que iPhone sí
+  // reporta ya volteado. No aplica en la tele, en llamada ni en escena.
+  function cubrirVideo() {
+    const libre = !player.classList.contains("escena") && !document.body.classList.contains("modo-tv") && !document.body.classList.contains("en-llamada") && !document.body.classList.contains("llamada");
+    const vw = player.videoWidth, vh = player.videoHeight;
+    if (!libre || !vw || !vh) {
+      if (player.dataset.cubre) { delete player.dataset.cubre; player.style.position = player.style.left = player.style.top = player.style.width = player.style.height = player.style.transform = player.style.maxWidth = ""; }
+      return;
+    }
+    const caja = appEl.getBoundingClientRect();
+    const k = Math.max(caja.width / vw, caja.height / vh);
+    player.dataset.cubre = "1";
+    player.style.position = "absolute"; player.style.left = "50%"; player.style.top = "50%"; player.style.maxWidth = "none";
+    player.style.width = `${Math.ceil(vw * k)}px`; player.style.height = `${Math.ceil(vh * k)}px`;
+    player.style.transform = "translate(-50%, -50%)";
+  }
+  player.addEventListener("resize", cubrirVideo);
+  player.addEventListener("loadedmetadata", cubrirVideo);
+  window.addEventListener("resize", () => setTimeout(cubrirVideo, 60));
+
   function showCreatorToolbar() {
     $("btn-tip").style.display = "none";
     $("btn-hand").style.display = "none";
@@ -1234,6 +1270,10 @@
     setupCameraSwitcher();
     startQualityMonitor();
     $("btn-call").style.display = "flex";
+    // El dock del creador queda limpio: micrófono, cámara, girar, chat y «⋯».
+    // Efectos, audio, pantalla, llamada y tele viven en la hoja de «Más».
+    document.body.classList.add("dock-corto");
+    $("btn-mas").style.display = "flex";
     // Si ya hubo una llamada con alguien, se ofrece retomarla con un toque.
     const par = localStorage.getItem(`vr_llamada_${slug}`);
     if (par) setTimeout(() => toast(`📞 ¿Volver a la llamada con ${par}? Toca "Llamada".`, 6000), 7000);
@@ -1404,6 +1444,7 @@
     $("call-frame").src = `/${encodeURIComponent(otra)}?modo=llamada`;
     $("call-wrap").style.display = "block";
     document.body.classList.add("en-llamada");
+    cubrirVideo();
     $("btn-call").classList.add("active");
     if (chatVisible) { chatVisible = false; $("chat-panel").style.display = "none"; $("btn-chat").classList.remove("active"); }
     toast(`📞 Viendo la sala de ${otra}. Para la tele: AirPlay o Duplicar pantalla.`, 6000);
@@ -1413,6 +1454,7 @@
     $("call-frame").src = "about:blank";
     $("call-wrap").style.display = "none";
     document.body.classList.remove("en-llamada");
+    cubrirVideo();
     $("btn-call").classList.remove("active");
   }
   function abrirHojaLlamada() {
@@ -1693,8 +1735,9 @@
       });
       lista.forEach((f) => f.el.classList.toggle("chica", chicas.includes(f)));
     }
-    if (playerRect) { player.classList.add("escena"); px(player, playerRect); }
-    else { player.classList.remove("escena"); player.style.left = player.style.top = player.style.width = player.style.height = ""; }
+    if (playerRect) { player.classList.add("escena"); player.style.position = player.style.transform = player.style.maxWidth = ""; delete player.dataset.cubre; px(player, playerRect); }
+    else { player.classList.remove("escena"); player.style.left = player.style.top = player.style.width = player.style.height = ""; delete player.dataset.cubre; }
+    cubrirVideo();
     const modo = escena === "mesa" ? "mesa" : destacada ? String(destacada.info.tamano) : lista.some((f) => f.info.acomodo) ? "libre" : "";
     if (modo) document.body.dataset.escena = modo; else delete document.body.dataset.escena;
     lista.forEach((f) => { const tam = f.el.querySelector(".invitado-tam"); if (tam) tam.textContent = f === destacada ? `${f.info.tamano}/4` : "⤢"; });
@@ -2839,6 +2882,7 @@
     guarded($("btn-fx"), async () => abrirHojaEfectos());
     guarded($("btn-audio"), async () => abrirHojaAudio());
     guarded($("btn-tv"), async () => abrirHojaTele());
+    guarded($("btn-mas"), async () => abrirHojaMas());
     $("tv-exit").addEventListener("click", salirTv);
     player.addEventListener("pointerdown", () => { if (modoTv) mostrarSalirTv(); }, { passive: true });
     // ?modo=tv (una tele con navegador, o un link pensado para ella): al

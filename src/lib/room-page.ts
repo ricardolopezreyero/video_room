@@ -218,6 +218,7 @@ export function renderRoomPage(opts: {
       <button id="btn-screen" class="ctrl-btn" style="display:none" data-label="Pantalla" aria-label="Compartir pantalla">🖥️</button>
       <button id="btn-call" class="ctrl-btn" style="display:none" data-label="Llamada" aria-label="Ver la sala de otra persona mientras transmites">📞</button>
       <button id="btn-tv" class="ctrl-btn" data-label="Tele" aria-label="Ver en la tele">📺</button>
+      <button id="btn-mas" class="ctrl-btn" style="display:none" data-label="Más" aria-label="Más controles">⋯</button>
     </div>
     <div id="studio-bar" class="studio-bar" style="display:none">
       <span class="live-dot" aria-hidden="true"></span>

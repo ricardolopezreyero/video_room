@@ -2307,3 +2307,22 @@ body.puerta .overlay {
 .senal-datos { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; font-size: 12px; color: #c9d1dc; font-variant-numeric: tabular-nums; align-items: center; }
 .senal-datos b { color: #fff; font-size: 15px; }
 .abre-senal { cursor: pointer; }
+
+/* ---------- Transmitir limpio (RLR) ----------
+   El video manda. El dock del creador: micrófono, cámara, girar, chat y «⋯»;
+   lo demás en la hoja de «Más». La barra de arriba en una sola línea (el
+   detalle técnico vive en «Señal en vivo»). El medidor de audio, chiquito. */
+body.dock-corto #btn-fx, body.dock-corto #btn-audio, body.dock-corto #btn-screen, body.dock-corto #btn-call, body.dock-corto #btn-tv { display: none !important; }
+.mas-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.mas-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px; background: rgba(255,255,255,.06); border: .5px solid rgba(255,255,255,.14); border-radius: 14px; color: #fff; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.mas-grid button span { font-size: 24px; }
+.sheet-inner #mas-cerrar { background: none; border: none; color: #9aa1b0; padding: 8px 0; cursor: pointer; font-family: inherit; }
+.studio-bar { flex-wrap: nowrap; gap: 10px; padding: 7px 8px 7px 12px; }
+.studio-bar #stream-quality { display: none; }
+.studio-bar .btn-stop-secondary { min-height: 30px; padding: 5px 11px; }
+#chat-wave { flex: 0 1 96px; height: 14px; opacity: .8; }
+@media (max-width: 700px) {
+  .chat-privacy-note, .teclas-pista { display: none; }
+  .chat-chips { display: none; }
+  .chat-panel { background: linear-gradient(180deg, rgba(13,17,23,0), rgba(13,17,23,.7)); border-color: transparent; max-height: 34vh; }
+}
