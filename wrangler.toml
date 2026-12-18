@@ -3,10 +3,9 @@ main = "src/index.ts"
 compatibility_date = "2026-07-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Un solo dominio: Video Room vive en Capital Torreón.
 routes = [
-  { pattern = "video.capitaltorreon.com", custom_domain = true },
-  # Dominio anterior: se queda solo para redirigir 301 al nuevo (ver src/index.ts).
-  { pattern = "videoroom.live", custom_domain = true }
+  { pattern = "video.capitaltorreon.com", custom_domain = true }
 ]
 
 [observability]
