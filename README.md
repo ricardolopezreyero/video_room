@@ -364,6 +364,12 @@ Sus salas son gratis para quien entre y ellas entran gratis a cualquier sala
 (pase de $0, sin recibo porque no se mueve dinero; el creador ve «entró
 (cortesía)»). Pueden ganar propinas y membresías de otros. Todo lo demás, para
 todas las demás cuentas, sigue igual. Agregar una cuenta: una línea y deploy.
+**Toda la gente de SuperLeads** es de cortesía por dominio (`DOMINIOS_CORTESIA`:
+`superleads.mx` e `ingenieriadigital.mx`): se le manda la liga, entra con su
+Google del trabajo y ya tiene video, sin pagar ni recargar. Solo cuenta el
+dominio exacto después de la arroba (no subdominios ni parecidos) y el correo
+tiene que venir verificado por Google: el login de la casa ya lo exige y el
+login directo (`/auth/google/callback`) rechaza `email_verified: false`.
 Además, quien toca «Entrar» sin sesión y vuelve del login entra solo si la
 entrada no cuesta (cortesía o miembro).
 

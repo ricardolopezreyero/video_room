@@ -137,8 +137,10 @@ auth.get("/auth/google/callback", async (c) => {
     headers: { Authorization: `Bearer ${tokenJson.access_token}` },
   });
   if (!profileRes.ok) return c.text("No se pudo obtener tu perfil de Google. Intenta de nuevo.", 400);
-  const profile = await profileRes.json<{ sub: string; email: string; name: string; picture: string }>();
+  const profile = await profileRes.json<{ sub: string; email: string; email_verified?: boolean; name: string; picture: string }>();
   if (!profile.sub || !profile.email) return c.text("No se pudo obtener tu perfil de Google. Intenta de nuevo.", 400);
+  // Solo correos que Google verificó: la cortesía por dominio depende de esto.
+  if (profile.email_verified === false) return c.text("Tu correo de Google no está verificado. Verifícalo en tu cuenta de Google e intenta de nuevo.", 400);
 
   const { userId, isNewUser } = await entrarConPerfil(c, profile);
 
