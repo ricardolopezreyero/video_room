@@ -44,6 +44,7 @@
   const connectionId = (crypto.randomUUID && crypto.randomUUID()) || `${Date.now()}_${Math.random()}`;
 
   let isOwner = false;
+  let salaEnVivo = false;
   let me = null;
   let pc = null;
   let ws = null;
@@ -229,6 +230,7 @@
   function stopOwnerMediaNow() {
     if (ownerStreamStopped) return;
     ownerStreamStopped = true;
+    clearInterval(vistaTimer);
     limpiarPalabra();
     if (llamadaCon) terminarLlamada();
     soltarWakeLock();
@@ -347,9 +349,11 @@
       } else if (msg.type === "hearts") {
         spawnFloatingHeart();
       } else if (msg.type === "chat_inicio") {
-        crearChat().inicio(msg);
+        if (msg.puerta) puertaInicio(msg); else crearChat().inicio(msg);
       } else if (msg.type === "comment") {
-        crearChat().recibir(msg);
+        if (msg.sombra) puertaFila(msg); else crearChat().recibir(msg);
+      } else if (msg.type === "vista") {
+        puertaVista(msg.img);
       } else if (msg.type === "comment_liked") {
         if (chat) chat.likes(msg.comment_id, msg.likes, msg.seq);
       } else if (msg.type === "pinned") {
@@ -476,6 +480,93 @@
     teclaPor.set(tecla, reg);
   }
   let chat = null;
+  // ---- La puerta: el video y el chat, difuminados, antes de entrar ----
+  // Quien no ha entrado ve la sala viva pero borrosa: arriba la miniatura del
+  // video (llega ya difuminada desde el creador, 48×27 px) y abajo el chat
+  // moviéndose de verdad, con la forma de cada mensaje pero sin una sola letra
+  // real (el servidor solo manda cuántas letras y de qué tipo). Al entrar, la
+  // puerta se va y el chat se vuelve a pedir, ya de verdad.
+  const puertaChatEl = $("puerta-chat"), puertaFeedEl = $("puerta-feed"), puertaCuentaEl = $("puerta-cuenta");
+  let puertaN = 0;
+  const LETRAS = "aeiosnrlctdumpbgvyqhfzjñxk";
+  function garabato(n, semilla) {
+    let s = "", x = (semilla * 9301 + 49297) % 233280;
+    for (let i = 0; i < n; i++) {
+      x = (x * 9301 + 49297) % 233280;
+      s += i && x % 7 === 0 && s[s.length - 1] !== " " ? " " : LETRAS[x % LETRAS.length];
+    }
+    return s;
+  }
+  function puertaAbierta() { return !isOwner && salaEnVivo && document.body.classList.contains("puerta"); }
+  function abrirPuerta() {
+    if (isOwner || !salaEnVivo) return;
+    document.body.classList.add("puerta");
+  }
+  function cerrarPuerta() {
+    document.body.classList.remove("puerta");
+    puertaFeedEl.innerHTML = "";
+    puertaN = 0;
+  }
+  function puertaFila(f) {
+    if (!f || !f.sombra) return;
+    abrirPuerta();
+    if (!puertaAbierta()) return;
+    const row = document.createElement("div");
+    row.className = "puerta-msg" + (f.kind === "dinero" ? " dinero" : "") + (f.is_owner ? " owner" : "") + (f.kind === "aviso" ? " aviso" : "");
+    if (f.kind === "aviso") row.textContent = garabato(Math.max(10, f.b), f.seq);
+    else {
+      const av = document.createElement("span"); av.className = "puerta-av"; row.appendChild(av);
+      const n = document.createElement("b"); n.textContent = garabato(f.n || 6, f.seq * 7); row.appendChild(n);
+      const t = document.createElement("span"); t.textContent = (f.kind === "dinero" ? "$ " : "") + garabato(Math.max(4, f.b), f.seq * 13); row.appendChild(t);
+    }
+    puertaFeedEl.appendChild(row);
+    while (puertaFeedEl.children.length > 14) puertaFeedEl.firstChild.remove();
+    puertaN++;
+    puertaCuentaEl.textContent = puertaN === 1 ? "1 mensaje" : `${puertaN} mensajes`;
+  }
+  function puertaInicio(msg) {
+    abrirPuerta();
+    if (!puertaAbierta()) return;
+    puertaFeedEl.innerHTML = "";
+    puertaN = 0;
+    (msg.mensajes || []).forEach(puertaFila);
+    if (!puertaN) puertaCuentaEl.textContent = "Todavía nadie escribe";
+  }
+  function puertaVista(img) {
+    if (isOwner || typeof img !== "string" || !img.startsWith("data:image/jpeg")) return;
+    const el = $("puerta-img");
+    el.src = img;
+    $("puerta-vista").classList.add("con-video");
+  }
+  // Al entrar: fuera la puerta y el socket se reabre ya con pase, para que el
+  // chat llegue de verdad.
+  function reabrirWs() {
+    cerrarPuerta();
+    const viejo = ws;
+    if (viejo) { viejo.onclose = null; try { viejo.close(); } catch {} }
+    connectWs();
+  }
+  // Del lado del creador: cada 5 s una miniatura de 48×27 px de su propio video,
+  // ya difuminada, para la puerta. Es lo único del video que sale sin pase.
+  let vistaTimer = null;
+  function arrancarVista() {
+    clearInterval(vistaTimer);
+    const c = document.createElement("canvas");
+    c.width = 48; c.height = 27;
+    const ctx = c.getContext("2d");
+    const mandar = () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN || !player.videoWidth || !camOn) return;
+      try {
+        if ("filter" in ctx) ctx.filter = "blur(1.2px)";
+        ctx.drawImage(player, 0, 0, c.width, c.height);
+        const img = c.toDataURL("image/jpeg", 0.6);
+        if (img.length < 12000) ws.send(JSON.stringify({ type: "vista", img }));
+      } catch {}
+    };
+    setTimeout(mandar, 1500);
+    vistaTimer = setInterval(mandar, 5000);
+  }
+
   function crearChat() {
     if (chat || !window.ChatVivo) return chat;
     chat = ChatVivo.crear({
@@ -830,6 +921,7 @@
     showCreatorToolbar();
     revealChatUI();
     maybeSetupWaveform(new MediaStream([micTrack]));
+    arrancarVista();
     toast(opts.reanudar ? "✅ Tu transmisión se reanudó. Tu público se reconecta solo." : "✨ Estás en vivo, disfruta.", 6000);
   }
 
@@ -2520,6 +2612,7 @@
     connectWs();
 
     const isLive = !!status.live_session;
+    salaEnVivo = isLive;
     isOwner = !!(me && status.room.owner_id === me.id);
 
     // Oferta de la sala: precio por hora, membresía y meta de propinas. Lo
@@ -2606,6 +2699,7 @@
       }
       if (res.error === "sala_cerrada") { endConnecting(); return toast("La sala cerró hace un momento. No se te cobró nada."); }
       if (res.error) { endConnecting(); return toast("No se pudo entrar. No se te cobró nada; intenta de nuevo."); }
+      reabrirWs();
       await startSubscribing();
       if (res.charged && res.expires_at) toast(`🎟️ Adentro. Tu hora vale hasta las ${horaCDMX(res.expires_at)}; puedes salir y volver. Tu recibo va en camino a tu correo.`, 6500);
       else if (res.cortesia) toast("🎟️ Adentro, cortesía de la casa. Nada se graba.", 4000);

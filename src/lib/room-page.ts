@@ -106,6 +106,15 @@ export function renderRoomPage(opts: {
     <!-- Modo tele: salir con un toque; y si el teléfono está vertical, la pista. -->
     <button id="tv-exit" class="tv-exit" style="display:none" aria-label="Salir del modo tele">✕ Salir de la tele</button>
     <div id="tv-hint" class="tv-hint" style="display:none">📱 Gira tu teléfono: así la tele se llena.</div>
+    <!-- La puerta: lo que se ve antes de entrar. Arriba la sala viva pero
+         borrosa (miniatura del video que manda el creador, ya difuminada) y
+         abajo el chat moviéndose, con la forma de cada mensaje y ninguna
+         letra real. Solo aparece con la sala en vivo (body.puerta). -->
+    <div id="puerta-vista" class="puerta-vista" aria-hidden="true"><img id="puerta-img" alt=""></div>
+    <div id="puerta-chat" class="puerta-chat" aria-hidden="true">
+      <div class="puerta-candado">🔒 <span id="puerta-cuenta">Chat en vivo</span> · se abre al entrar</div>
+      <div id="puerta-feed" class="puerta-feed"></div>
+    </div>
     <div id="overlay" class="overlay">
       ${avatarHtml}
       <h1>${live ? `🔴 ${safeTitle} está EN VIVO` : `${safeTitle} — abre pronto`}</h1>

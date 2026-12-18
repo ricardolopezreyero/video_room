@@ -297,6 +297,28 @@ creador ve en cada ficha un estimado de boca a oído (`≈ N ms`: un RTT más
 el colchón más 75 ms fijos de codificar y pintar). El colchón automático del
 espectador (250/500 ms) se apaga mientras esa persona tiene la palabra.
 
+## La puerta: la sala viva, pero borrosa
+
+Antes de entrar (sala en vivo, sin pase) la sala se ve viva pero difuminada:
+arriba el video y abajo el chat moviéndose, con «🔒 N mensajes · se abre al
+entrar». Nada de lo de adentro sale del servidor hacia quien no ha pagado:
+
+- **El chat llega como sombra.** El socket (`/ws/room/:slug`) sabe si quien
+  se conecta está adentro (`estaAdentro()` en `src/lib/acceso.ts`: creador o
+  pase vigente; miembros y cortesía reciben pase de $0 al tocar «Entrar»).
+  Afuera, `chat_inicio` y cada comentario o propina llegan como `sombraDe()`:
+  cuántas letras tiene el nombre y el mensaje y de qué tipo es, sin una letra
+  real; el cliente pinta garabatos con esa forma, difuminados. Propinas,
+  fijados, manos levantadas, la palabra y la escena no le llegan a la puerta;
+  la entrada de alguien llega sin nombre. El historial (`/chat` y
+  `/chat/buscar`) responde 402 sin pase.
+- **El video llega como miniatura.** Cada 5 s el creador manda por el socket
+  un cuadro de 48×27 px de su propio video, ya difuminado en su aparato (menos
+  de 12 KB); el servidor lo guarda en memoria y lo reenvía solo a la puerta,
+  que lo estira con desenfoque. Sin miniatura todavía, una luz verde respira.
+- **Al entrar** la puerta se va y el socket se reabre ya con pase, para que el
+  chat llegue de verdad desde el principio.
+
 ## El recibo como objeto (PDF)
 
 `GET /recibo/<pass_|tip_|mem_…>` genera en el Worker (pdf-lib + Plus Jakarta

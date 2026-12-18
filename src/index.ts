@@ -30,6 +30,7 @@ import { asegurarMusica, generarMusica, MUSICA } from "./lib/musica";
 import { edicionesGtm, apuntaPalomita, editarTarea, tareaOriginal, archivarTarea, moverTarea } from "./lib/gtm-ediciones";
 import { paginaCeo, guardarPostulacion, listarPostulaciones, avisarPostulacion } from "./lib/ceo";
 import { entradaGratis } from "./lib/cortesia";
+import { estaAdentro } from "./lib/acceso";
 import type { Room, Session } from "./lib/db";
 import { afterResponse } from "./lib/segundo-plano";
 import { cargarEvento, pdfRecibo, firmaRecibo } from "./lib/recibo-pdf";
@@ -381,6 +382,8 @@ app.get("/ws/room/:slug", async (c) => {
   // Marca si esta conexión es la del propio creador — así el conteo de
   // "espectadores viendo" no se infla con su propia pestaña abierta.
   if (user && user.id === room.owner_id) doUrl.searchParams.set("owner", "1");
+  // Con pase, el chat llega de verdad; sin pase, como sombra (la puerta).
+  if (user && (await estaAdentro(c.env, room, user.id))) doUrl.searchParams.set("acceso", "1");
   return stub.fetch(doUrl.toString(), c.req.raw);
 });
 

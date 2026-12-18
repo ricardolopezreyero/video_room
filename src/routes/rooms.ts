@@ -9,6 +9,7 @@ import { sendEmail, newFollowerEmail } from "../lib/email";
 import { enviarRecibos } from "../lib/recibos";
 import { entradaGratis } from "../lib/cortesia";
 import { quiereDeFila } from "../lib/correos";
+import { estaAdentro } from "../lib/acceso";
 import { limpiarAcomodo } from "../durable/room";
 import { emitEvent } from "../lib/webhooks";
 import { evaluateRelics, viewerMarkFor } from "../lib/status";
@@ -540,8 +541,9 @@ rooms.post("/api/rooms/:slug/comment", async (c) => {
 rooms.get("/api/rooms/:slug/chat", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const room = await c.env.DB.prepare("SELECT id FROM rooms WHERE slug = ?").bind(c.req.param("slug")).first<{ id: string }>();
+  const room = await c.env.DB.prepare("SELECT id, owner_id FROM rooms WHERE slug = ?").bind(c.req.param("slug")).first<{ id: string; owner_id: string }>();
   if (!room) return c.json({ error: "not_found" }, 404);
+  if (!(await estaAdentro(c.env, room, user.id))) return c.json({ error: "sin_pase" }, 402);
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
   const u = new URL("https://do/chat");
   for (const k of ["antes", "desde", "n"]) { const v = c.req.query(k); if (v) u.searchParams.set(k, v); }
@@ -552,8 +554,9 @@ rooms.get("/api/rooms/:slug/chat", async (c) => {
 rooms.get("/api/rooms/:slug/chat/buscar", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const room = await c.env.DB.prepare("SELECT id FROM rooms WHERE slug = ?").bind(c.req.param("slug")).first<{ id: string }>();
+  const room = await c.env.DB.prepare("SELECT id, owner_id FROM rooms WHERE slug = ?").bind(c.req.param("slug")).first<{ id: string; owner_id: string }>();
   if (!room) return c.json({ error: "not_found" }, 404);
+  if (!(await estaAdentro(c.env, room, user.id))) return c.json({ error: "sin_pase" }, 402);
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
   const u = new URL("https://do/chat/buscar");
   u.searchParams.set("q", c.req.query("q") || "");

@@ -88,6 +88,18 @@ export interface FilaChat {
   likes?: number;
   amount_cents?: number;
 }
+// ── La puerta ──────────────────────────────────────────────────────────────
+// Quien todavía no tiene pase ve la sala desde la puerta: el chat se mueve en
+// vivo pero llega como «sombra» (solo la forma: cuántas letras, de qué tipo),
+// y el video llega como una miniatura ya difuminada que manda el creador. Lo
+// de adentro nunca sale del servidor hacia quien no ha pagado.
+export interface Sombra { seq: number; kind: FilaChat["kind"]; s: number; ts: number; n: number; b: number; is_owner: boolean; sombra: true }
+export function sombraDe(f: FilaChat): Sombra {
+  return { seq: f.seq, kind: f.kind, s: f.s, ts: f.ts, n: Math.min(24, (f.name || "").length || 6), b: Math.min(160, (f.body || "").length), is_owner: !!f.is_owner, sombra: true };
+}
+// Lo que solo ve quien tiene pase (o el creador).
+const SOLO_ADENTRO = new Set(["comment", "comment_liked", "tip", "pinned", "unpinned", "raise_hand", "palabra", "invitado", "invitados", "invitado_tamano", "invitado_acomodo", "invitado_pantalla", "escena"]);
+const VISTA_MAX = 12_000;
 const CHAT_MAX = 6000;
 const CHAT_PAGINA = 80;
 const CHAT_INICIO = 60;
@@ -122,6 +134,8 @@ export class RoomDurableObject implements DurableObject {
   chatSeq = 0;
   invitados: Record<string, Invitado> = {};
   escena: Escena = "fichas";
+  /** Miniatura difuminada del video del creador (data:image/jpeg), solo en memoria. */
+  private vista: string | null = null;
   // freno por persona (en memoria: si el DO hiberna, se perdona)
   private ultimoComentario = new Map<string, number>();
   private idASeq: Map<string, number> | null = null;
@@ -234,6 +248,7 @@ export class RoomDurableObject implements DurableObject {
     this.ownerOfflineSince = 0;
     this.invitados = {};
     this.escena = "fichas";
+    this.vista = null;
     await this.borrarChat(); // nada se graba: el chat se va con la transmisión
     await this.persist();
     return summary;
@@ -356,12 +371,43 @@ export class RoomDurableObject implements DurableObject {
 
   broadcast(msg: unknown) {
     const data = JSON.stringify(msg);
+    const m = msg as { type?: string; name?: string; seq?: number };
+    // A la puerta: lo de adentro llega como sombra o no llega.
+    let puerta: string | null = data;
+    if (m && typeof m.type === "string" && SOLO_ADENTRO.has(m.type)) {
+      if (m.type === "comment") puerta = JSON.stringify({ type: "comment", ...sombraDe(msg as FilaChat) });
+      else if (m.type === "tip" && (msg as { fila?: FilaChat }).fila) puerta = JSON.stringify({ type: "comment", ...sombraDe((msg as { fila: FilaChat }).fila) });
+      else puerta = null;
+    } else if (m && m.type === "entrada") {
+      puerta = JSON.stringify({ ...(msg as object), name: "" });
+    }
     for (const ws of this.state.getWebSockets()) {
+      const adentro = this.tieneAcceso(ws);
+      const salida = adentro ? data : puerta;
+      if (!salida) continue;
       try {
-        ws.send(data);
+        ws.send(salida);
       } catch {
         // socket muerto, se limpia solo al hibernar/cerrar
       }
+    }
+  }
+
+  private tieneAcceso(ws: WebSocket): boolean {
+    try {
+      const a = ws.deserializeAttachment() as { isOwner?: boolean; acceso?: boolean } | null;
+      return !!(a && (a.isOwner || a.acceso));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Solo a la puerta (quien no tiene pase). */
+  private aLaPuerta(msg: unknown) {
+    const data = JSON.stringify(msg);
+    for (const ws of this.state.getWebSockets()) {
+      if (this.tieneAcceso(ws)) continue;
+      try { ws.send(data); } catch {}
     }
   }
 
@@ -381,7 +427,9 @@ export class RoomDurableObject implements DurableObject {
       const uid = url.searchParams.get("uid");
       const cid = url.searchParams.get("cid");
       const isOwner = url.searchParams.get("owner") === "1";
-      if (uid && cid) server.serializeAttachment({ uid, cid, isOwner });
+      const acceso = isOwner || url.searchParams.get("acceso") === "1";
+      // Sin cuenta también se etiqueta: así la puerta sabe que está afuera.
+      server.serializeAttachment({ uid: uid || null, cid: cid || null, isOwner, acceso });
       const count = this.viewerCount();
       this.peakViewers = Math.max(this.peakViewers, count);
       if (isOwner && this.ownerOfflineSince) {
@@ -395,14 +443,18 @@ export class RoomDurableObject implements DurableObject {
       // entra tarde o se reconecta no ve un chat vacío.
       try {
         const { mensajes, hayMas } = await this.leerChat(this.chatSeq + 1, CHAT_INICIO);
-        server.send(JSON.stringify({ type: "chat_inicio", mensajes, hayMas, seq: this.chatSeq, inicio: this.startedAtMs, ahora: Date.now() }));
+        server.send(JSON.stringify({ type: "chat_inicio", mensajes: acceso ? mensajes : mensajes.map(sombraDe), hayMas: acceso ? hayMas : false, seq: this.chatSeq, inicio: this.startedAtMs, ahora: Date.now(), puerta: !acceso }));
       } catch {
         // si falla, el cliente lo pide por /chat
       }
-      // Quién tiene la palabra ahora mismo, para que quien entra tarde también
-      // los vea y los oiga.
-      const alAire = this.invitadosAlAire();
-      if (alAire.length || this.escena !== "fichas") server.send(JSON.stringify({ type: "invitados", lista: alAire, escena: this.escena }));
+      if (acceso) {
+        // Quién tiene la palabra ahora mismo, para que quien entra tarde también
+        // los vea y los oiga.
+        const alAire = this.invitadosAlAire();
+        if (alAire.length || this.escena !== "fichas") server.send(JSON.stringify({ type: "invitados", lista: alAire, escena: this.escena }));
+      } else if (this.vista && this.sessionId) {
+        server.send(JSON.stringify({ type: "vista", img: this.vista }));
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -680,6 +732,16 @@ export class RoomDurableObject implements DurableObject {
         this.hearts++;
         await this.persist();
         this.broadcast({ type: "hearts", count: this.hearts });
+      }
+      // La miniatura difuminada del video: solo la manda el creador, chica y
+      // ya borrosa desde su aparato; aquí solo se reenvía a la puerta.
+      if (data.type === "vista") {
+        const attachment = ws.deserializeAttachment() as { isOwner?: boolean } | null;
+        const img = typeof data.img === "string" ? data.img : "";
+        if (attachment?.isOwner && this.sessionId && img.startsWith("data:image/jpeg;base64,") && img.length <= VISTA_MAX) {
+          this.vista = img;
+          this.aLaPuerta({ type: "vista", img });
+        }
       }
       if (data.type === "raise_hand") {
         // Quién levanta la mano sale de la etiqueta real de la conexión, no
