@@ -18,7 +18,11 @@ No hay umbral de "necesitas 1,000 seguidores" ni "$100 mínimo para retirar" ni 
 **🎉 Retirar se siente como ganar, no como llenar un formulario.**
 Tu balance baja animado, una ráfaga de billetes flota en pantalla, el celular vibra, y si es tu primer retiro de la vida, te lo decimos — es un momento que se recuerda, no un trámite bancario. Y siempre ves cuánto llevas retirado en total: un número que solo crece, y que da ganas de hacerlo crecer más.
 
-**💰 Dos formas de ganar, cada hora que transmites.** Entrar a tu sala cuesta $20 MXN la hora — **$10 son tuyos al instante**, apenas alguien cruza la puerta. Y en cualquier momento tu audiencia puede mandarte una propina con un mensaje, que aparece en pantalla como una banda elegante para todos — de cada $10 en propinas, **$9 son tuyos**.
+**💰 Tres formas de ganar.** Tú pones el precio de tu hora, de $20 a $500 MXN, y **de cada 5 pesos, 4 son tuyos al instante**, apenas alguien cruza la puerta ($16 de cada $20, $80 de cada $100). En cualquier momento tu gente te puede mandar dinero con un mensaje que aparece en pantalla para todos, y **eso te llega completo**: de cada $10, $10 son tuyos, incluso la propina de despedida hasta 10 minutos después de cerrar. Y si quieres gente fija, la membresía mensual (de $99 a $999) les deja entrar todas las veces que quieran durante 30 días, con la misma regla de 4 de cada 5.
+
+**📈 Lo ves subir mientras hablas.** Tu monedero abierto se actualiza solo en el instante en que alguien te paga: el número se pone dorado, crece, sube contando y vuelve a su verde, con quién pagó y su mensaje. El Modo marcador lo pone en grande en tu segundo monitor, por transmisión, por día o desde siempre.
+
+**🎚️ Suenas como tú quieres.** «Tu voz» te deja elegir cómo suenas y cuánto ruido de fondo se va, en vivo y sin cortar. Le das la palabra a quien levante la mano, con su voz o con voz y cámara, y puedes hacer una llamada con la sala de otra persona.
 
 **👀 Tu audiencia se siente cerca, de verdad.** Sabes cuánta gente hay contigo en este momento. Cuando alguien manda un corazón, todos lo ven flotar en la pantalla — así el chat de texto se queda libre para preguntas de verdad, en vez de llenarse de "jaja" y "+1" como en cualquier videollamada genérica. Puedes fijar el comentario de alguien mientras lo respondes en voz, para que sepa que de verdad lo escuchaste. Y cuando tú hablas en el chat, tu mensaje se resalta al instante — todos saben que es el creador quien está hablando.
 
@@ -32,10 +36,12 @@ Tu balance baja animado, una ráfaga de billetes flota en pantalla, el celular v
 
 ## Para quien entra a ver
 
-- Entras con tu cuenta de Google en un tap. $20 MXN por una hora en la sala del creador que quieras ver — sin publicidad, sin que un algoritmo decida qué te muestra.
-- Mandas dinero al creador cuando quieras, con un mensaje que aparece en pantalla. Doble-tap en el video para mandar un corazón — así de simple.
+- Entras con tu cuenta de Google en un tap y pagas una hora en la sala que quieras ver, al precio que puso el creador (de $20 a $500 MXN), o su membresía del mes. Sin publicidad y sin que un algoritmo decida qué te muestra.
+- Mandas dinero al creador cuando quieras, con un mensaje que aparece en pantalla, y le llega completo. Doble-tap en el video para mandar un corazón — así de simple.
+- Levantas la mano y, si el creador te da la palabra, entras con tu voz o con voz y cámara.
+- «Tu vista» lo acomoda a ti: video en Auto, Alta, Media o Baja, o apagado para quedarte solo con el sonido; sonido en Alta (128 kb/s) o Media (48 kb/s), volumen, brillo, qué tan transparente es el chat, ventanita y la tele. Lo que acomodas se queda guardado.
 - Comentas con total confianza: nada de lo que pasa en la sala se graba. Cuando cierra, se esfuma.
-- Sabes cuánta gente más está viendo contigo — nunca estás solo en un Room.
+- Sabes cuánta gente más está viendo contigo: siempre hay compañía en la sala.
 
 ---
 
@@ -44,7 +50,8 @@ Tu balance baja animado, una ráfaga de billetes flota en pantalla, el celular v
 | | |
 |---|---|
 | 🔴 **Transmitir** | Cámara o pantalla, en vivo en 30 segundos |
-| 💵 **Cobrar** | $20/hora automático + propinas 90/10, sin fricción |
+| 💵 **Cobrar** | Tu precio por hora ($20 a $500), 4 de cada 5 pesos tuyos; lo que te mandan adentro llega completo |
+| 📈 **Verlo subir** | Monedero en vivo y Modo marcador para el segundo monitor |
 | 🏦 **Retirar** | A tu banco de verdad, desde $10 pesos, con celebración incluida |
 | 📊 **Medir** | Ganancias, top de donadores y transacciones exportables en tiempo real |
 | 🛡️ **Controlar** | Bloqueas a quien quieras, un solo dispositivo activo por cuenta, cero grabaciones |
