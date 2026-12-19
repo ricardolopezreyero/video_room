@@ -2272,7 +2272,10 @@ body.puerta .overlay {
 .net-grafica { display: block; width: 100%; height: 70px; margin: 12px 0 6px; }
 .net-estado { min-height: 20px; font-size: 13px; color: #c9d1dc; font-variant-numeric: tabular-nums; }
 .net-estado b { color: var(--green); }
-.net-boton { width: 100%; margin-top: 10px; }
+/* Secundario: contorno, sin peso de botón principal. */
+.net-boton { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: transparent; color: inherit; font: 600 13px/1 inherit; font-family: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.net-boton:hover { border-color: var(--green); background: rgba(86,239,159,.08); }
+.net-boton:disabled { opacity: .6; cursor: default; }
 .net-nota { font-size: 12px; margin: 8px 0 0; }
 .net-veredicto { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; font-size: 13px; color: #c9d1dc; }
 .net-veredicto b { color: #fff; }
@@ -2354,13 +2357,6 @@ body.acomodando #mi-aire { opacity: 0; pointer-events: none; }
 .invitado.cam-apagada video { opacity: 0; }
 .invitado.yo .invitado-x { display: none; }
 @media (max-width: 380px) { #mi-aire { gap: 4px; } #mi-aire button { width: 36px; height: 36px; font-size: 16px; } #mi-aire .mi-aire-onda { width: 56px; } }
-.voz-hoja .voz-perfiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 10px 0 14px; }
-.voz-hoja .voz-perfiles button { text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font-family: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
-.voz-hoja .voz-perfiles button small { opacity: .7; font-size: 12px; }
-.voz-hoja .voz-perfiles button.active { border-color: var(--green); background: rgba(86,239,159,.14); }
-.voz-hoja .voz-fila { display: grid; grid-template-columns: 82px 1fr 52px; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
-.voz-hoja .voz-fila input { width: 100%; accent-color: var(--green); }
-.voz-hoja .voz-fila output { text-align: right; font-variant-numeric: tabular-nums; opacity: .8; font-size: 13px; }
 
 /* ---- 📣 Invitar a los que no han entrado (RLR) ---- */
 .invitar-hoja .inv-puntos { display: flex; align-items: center; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
@@ -2373,3 +2369,33 @@ body.acomodando #mi-aire { opacity: 0; pointer-events: none; }
 .invitar-hoja .inv-foto input { width: 20px; height: 20px; accent-color: var(--green); }
 .invitar-hoja .inv-mandar { width: 100%; padding: 14px; border-radius: 14px; border: none; background: var(--green); color: var(--navy); font-weight: 800; font-size: 16px; font-family: inherit; cursor: pointer; }
 .invitar-hoja .inv-mandar:disabled { opacity: .55; cursor: default; }
+
+/* ---- 🎚️ Tu voz (RLR) ---- */
+.voz-hoja { max-height: 88vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.voz-hoja .voz-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.voz-hoja .voz-cabeza h3 { margin: 0; }
+.voz-hoja .voz-onda { width: 110px; height: 30px; flex: none; }
+.voz-hoja .voz-sec { margin: 16px 0 8px; font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: #9aa1b0; }
+.voz-hoja .voz-perfiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.voz-hoja .voz-perfiles button, .voz-hoja .voz-fondos button { padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: #e6e9ef; font: 600 14px/1 inherit; font-family: inherit; cursor: pointer; transition: background .18s ease, border-color .18s ease, color .18s ease, transform .12s ease; -webkit-tap-highlight-color: transparent; }
+.voz-hoja .voz-perfiles button:active, .voz-hoja .voz-fondos button:active { transform: scale(.96); }
+.voz-hoja .voz-perfiles button.active, .voz-hoja .voz-fondos button.active { background: var(--green); border-color: var(--green); color: var(--navy); font-weight: 800; box-shadow: 0 0 0 4px rgba(86,239,159,.18); }
+.voz-hoja .voz-desc { min-height: 18px; margin: 8px 2px 2px; font-size: 13px; color: #9aa1b0; transition: opacity .2s; }
+.voz-hoja .voz-fino { margin-top: 6px; transition: opacity .25s ease; }
+.voz-hoja .voz-fino.descansa { opacity: .35; pointer-events: none; }
+.voz-hoja .voz-fila { display: grid; grid-template-columns: 104px 1fr 62px; align-items: center; gap: 12px; padding: 8px 0; }
+.voz-hoja .voz-nombre { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.voz-hoja .voz-nombre small { font-size: 11px; color: #7c8696; line-height: 1.2; }
+.voz-hoja .voz-fila output { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.voz-hoja .voz-fila output b { font-size: 14px; color: #fff; }
+.voz-hoja .voz-fila output small { font-size: 11px; color: #7c8696; }
+.voz-hoja input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
+.voz-hoja input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, rgba(255,255,255,.12) var(--a, 50%), var(--green) var(--a, 50%), var(--green) var(--z, 50%), rgba(255,255,255,.12) var(--z, 50%)); }
+.voz-hoja input[type=range]::-moz-range-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, rgba(255,255,255,.12) var(--a, 50%), var(--green) var(--a, 50%), var(--green) var(--z, 50%), rgba(255,255,255,.12) var(--z, 50%)); }
+.voz-hoja input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%; background: #fff; border: 3px solid var(--green); box-shadow: 0 2px 8px rgba(0,0,0,.35); transition: transform .12s ease, box-shadow .12s ease; }
+.voz-hoja input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); box-shadow: 0 0 0 8px rgba(86,239,159,.2); }
+.voz-hoja input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 3px solid var(--green); }
+.voz-hoja .voz-fondos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.voz-hoja .voz-fondos button { border-radius: 14px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.voz-hoja .voz-fondos button span { font-size: 20px; }
+.invitar-hoja .inv-mandar.hecho { background: var(--green); opacity: 1; }

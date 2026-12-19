@@ -178,10 +178,10 @@ window.Medidor = (() => {
         <div class="net-dato" data-f="subida"><b id="net-sub">—</b><span>Mb/s de subida</span></div>
         <div class="net-dato" data-f="ping"><b id="net-ping">—</b><span>ms de ping</span></div>
       </div>
-      <canvas class="net-grafica" id="net-graf" aria-hidden="true"></canvas>
+      <canvas class="net-grafica" id="net-graf" aria-hidden="true" hidden></canvas>
       <div class="net-estado" id="net-estado" aria-live="polite"></div>
       <div id="net-veredicto"></div>
-      <button type="button" class="btn-primary net-boton" id="net-medir">📶 Medir mi internet</button>
+      <button type="button" class="net-boton" id="net-medir">📶 Medir mi internet</button>
       <p class="muted net-nota">Tarda unos ${SEG * 2 + 2} s y usa hasta 100 MB de datos; con wifi, mejor.</p>
       <details class="net-registro" id="net-registro"><summary>Registro</summary><ul></ul></details>`;
     const $ = (id) => el.querySelector("#" + id);
@@ -197,6 +197,8 @@ window.Medidor = (() => {
     $("net-medir").onclick = async () => {
       const b = $("net-medir");
       b.disabled = true; b.textContent = "Midiendo…";
+      $("net-graf").hidden = false; // la gráfica sale solo al medir
+      graf.medir && graf.medir();
       el.querySelectorAll(".net-dato b").forEach((x) => (x.textContent = "—"));
       el.querySelectorAll(".net-dato").forEach((x) => x.classList.remove("activo"));
       $("net-veredicto").innerHTML = "";

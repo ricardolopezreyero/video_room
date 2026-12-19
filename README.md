@@ -264,15 +264,31 @@ correos salen en lotes de 100 con encabezado de baja en un clic. Tabla
 `invitaciones_vivo` (migración 0023). Código: `src/lib/invitar-vivo.ts`.
 
 **Voz viva: ecualizador sin retraso (`public/voz-viva.js`).** En la plática
-la voz de quien habla (creador e invitados) pasa solo por filtros de respuesta
-inmediata: corte de retumbo a 80 Hz, graves, cuerpo, presencia y aire, y un
-recorte suave. Sin compresor ni puerta (esos esperan unos milisegundos para
-ver qué viene). Medido en Chrome: el paso por Web Audio agrega ~16–20 ms.
-«Auto» escucha la voz unos segundos y acomoda los cuatro filtros hacia una
-voz de referencia (±6 dB, despacio): una voz opaca gana presencia y aire, una
-chillona gana cuerpo. Perfiles: Directo (sin filtros, 0 ms), Auto, Natural,
-Cálida, Clara y Radio, más ajuste fino; se guarda en el aparato. El invitado
-lo abre con 🎚️ en su barra; el creador, en ⋯ → «Tu voz en la plática».
+la voz de quien habla (creador e invitados) pasa solo por cosas que no
+esperan: corte de retumbo a 80 Hz, una compuerta suave (AudioWorklet, dentro
+del bloque de 128 muestras), graves, cuerpo, presencia, aire y un recorte
+suave. Medido en Chrome con todo puesto: 18 ms de más por el paso de Web
+Audio; «Directo» se salta todo (0 ms).
+
+- **Tono:** Auto (escucha la voz y la acomoda poquito, ±4 dB), Natural,
+  Cálida, Clara, Cercana, Radio, Personal y Directo. Las cuatro barras van en
+  % con curva: cerca del centro cada paso son décimas de dB (detalle), en las
+  orillas llegan a ±8 dB (creativo). Tocar una barra pasa a «Personal»
+  partiendo de lo que sonaba. Al elegir un perfil las barras se deslizan a su
+  lugar; en Auto se mueven solas mientras hablas.
+- **Ruido de fondo:** Fuera (el teléfono limpia el ruido y entre frases baja
+  el ambiente 18 dB), De fondo (el ambiente se queda, 8 dB abajo en las
+  pausas) y Completo (todo entra: pájaros, grillos, la calle). Medido con
+  voz en ráfagas y ambiente constante: en las pausas Completo −45 dB, De
+  fondo −51 dB, Fuera −57 dB; la voz igual en los tres.
+- Todo se guarda en el aparato y aplica a la vez a cada voz viva abierta.
+  El invitado lo abre con 🎚️ en su barra; el creador, en ⋯ → «Tu voz»
+  (cuando no está en plática, se guarda y se usa al dar la palabra).
+
+**Lo que el creador acomoda se queda.** En este aparato y por sala: el lugar
+y tamaño de la 1.ª a la 4.ª persona que toma la palabra, fichas o mesa, la
+cámara (frontal o trasera) y si el chat va abierto. La siguiente vez cada
+quien cae donde estuvo su lugar. El invitado recuerda su cámara.
 
 **La barra de quien tiene la palabra.** Abajo al centro: su onda, 🎙️ pausar
 voz, 📷 apagar cámara, 🔄 voltear cámara, 🖥️ pantalla (en computadora), 🎚️ su

@@ -51,7 +51,7 @@
   let sessionEnded = false;
   let ownerStreamStopped = false;
   let tipOptions = [2000, 5000, 10000, 20000];
-  let chatVisible = true;
+  let chatVisible = localStorage.getItem("vr_chat_visible") !== "0";
   let waveformStarted = false;
   let connectingTimer = null;
 
@@ -65,7 +65,7 @@
   let micOn = true;
   let camOn = true;
   let usingScreenShare = false;
-  let preferredFacing = "user";
+  let preferredFacing = localStorage.getItem("vr_camara_frente") === "environment" ? "environment" : "user";
   let shownMicToast = false;
   let shownCamToast = false;
   let shownBadConnToast = false;
@@ -784,6 +784,7 @@
   function revealChatUI() {
     $("btn-chat").style.display = "flex";
     $("chat-panel").style.display = chatVisible ? "flex" : "none";
+    $("btn-chat").classList.toggle("active", chatVisible);
   }
 
   // La onda: la misma del Teleprompter (barras espejadas desde el centro,
@@ -1150,12 +1151,12 @@
       .filter(([id]) => { const b = $(id); return b && b.style.display !== "none"; });
     const sheet = document.createElement("div");
     sheet.className = "sheet";
-    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button>${isOwner && conversando ? `<button data-id="voz"><span>🎚️</span>Tu voz en la plática</button>` : ""}${isOwner && cameraTrack ? `<button data-id="invitar"><span>📣</span>Invitar a los que no han entrado</button>` : ""}</div><button id="mas-cerrar">Cerrar</button></div>`;
+    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button>${isOwner && micTrackCrudo ? `<button data-id="voz"><span>🎚️</span>Tu voz</button>` : ""}${isOwner && cameraTrack ? `<button data-id="invitar"><span>📣</span>Invitar a los que no han entrado</button>` : ""}</div><button id="mas-cerrar">Cerrar</button></div>`;
     document.body.appendChild(sheet);
     const cerrar = () => sheet.remove();
     sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
     sheet.querySelector("#mas-cerrar").onclick = cerrar;
-    sheet.querySelectorAll(".mas-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (b.dataset.id === "senal") abrirSenal(); else if (b.dataset.id === "voz") abrirHojaVoz(vozCreador); else if (b.dataset.id === "invitar") abrirHojaInvitar(); else $(b.dataset.id).click(); }; });
+    sheet.querySelectorAll(".mas-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (b.dataset.id === "senal") abrirSenal(); else if (b.dataset.id === "voz") abrirHojaVoz(vozCreador, micTrackCrudo); else if (b.dataset.id === "invitar") abrirHojaInvitar(); else $(b.dataset.id).click(); }; });
   }
 
   // ---- 📣 Invitar a los que no han entrado ----
@@ -1212,8 +1213,10 @@
         try { r = await api(`/api/rooms/${slug}/invitar-vivo`, { body: conFoto && conFoto.checked ? { foto } : {} }); } catch { r = { error: "red" }; }
         if (r.error) { toast(r.error === "ya_son_tres" ? "Ya mandaste las 3 de esta transmisión." : r.error === "espera" ? "Espera un momento antes de la siguiente." : "No se pudo mandar. Intenta de nuevo.", 4000); try { st = await api(`/api/rooms/${slug}/invitar-vivo`); } catch {} return pintar(); }
         buzz(12);
-        toast(`📣 Invitación ${r.numero} de 3 en camino a ${r.gente} ${r.gente === 1 ? "persona" : "personas"}.`, 5000);
-        cerrar();
+        b.classList.add("hecho"); b.textContent = `✓ Enviada a ${r.gente}`;
+        const p = sheet.querySelector(`.inv-punto:nth-child(${r.numero})`); if (p) { p.classList.add("hecho"); p.textContent = "✓"; }
+        toast(`📣 Invitación ${r.numero} de 3 en camino a ${r.gente} ${r.gente === 1 ? "persona" : "personas"}. La siguiente, en 1 min.`, 4000);
+        setTimeout(cerrar, 900);
       };
     };
     pintar();
@@ -1484,6 +1487,29 @@
   const escenarioEl = $("escenario");
   const NOMBRE_TAMANO = { 1: "Ficha", 2: "Mediana", 3: "A dúo", 4: "Protagonista" };
   let escena = "fichas"; // "fichas" (cada quien su tamaño o su lugar) | "mesa" (todos parejos)
+  // Lo que el creador acomoda se recuerda para la siguiente transmisión:
+  // el lugar y tamaño de la 1.ª, 2.ª, 3.ª y 4.ª persona que tome la palabra,
+  // y si la sala va en fichas o en mesa. En este aparato, por sala.
+  const MEM_MESA = `vr_mesa_${slug}`;
+  const memMesa = (() => { try { return JSON.parse(localStorage.getItem(MEM_MESA) || "{}") || {}; } catch { return {}; } })();
+  if (!Array.isArray(memMesa.lugares)) memMesa.lugares = [];
+  const guardarMesa = () => { try { localStorage.setItem(MEM_MESA, JSON.stringify(memMesa)); } catch {} };
+  const lugarDe = (uid) => [...invitados.keys()].indexOf(uid);
+  function recordarLugar(uid, cambio) {
+    if (!isOwner) return;
+    const i = lugarDe(uid); if (i < 0 || i > 3) return;
+    memMesa.lugares[i] = Object.assign({}, memMesa.lugares[i] || {}, cambio);
+    guardarMesa();
+  }
+  // Al llegar alguien nuevo, se pone donde estuvo su lugar la vez pasada.
+  function ponerEnSuLugar(uid, info) {
+    if (!isOwner || info.acomodo || (info.tamano || 1) !== 1) return;
+    const i = lugarDe(uid), m = memMesa.lugares[i];
+    if (i === 0 && memMesa.escena === "mesa" && escena !== "mesa") api(`/api/rooms/${slug}/palabra/escena`, { body: { modo: "mesa" } }).catch(() => {});
+    if (!m) return;
+    if (m.acomodo) api(`/api/rooms/${slug}/palabra/acomodo`, { body: { user_id: uid, acomodo: m.acomodo } }).catch(() => {});
+    else if (m.tamano && m.tamano !== 1) api(`/api/rooms/${slug}/palabra/tamano`, { body: { user_id: uid, tamano: m.tamano } }).catch(() => {});
+  }
   const appEl = $("app");
   const escTxt = (t) => String(t ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const inicialDe = (n) => ((n || "").trim().charAt(0) || "?").toUpperCase();
@@ -1612,6 +1638,7 @@
     const entrada = { info, pc: npc, el, sfu: info.sfuSessionId, nivelTimer: null, stream: new MediaStream() };
     invitados.set(info.user_id, entrada);
     conPalabra.add(info.user_id);
+    ponerEnSuLugar(info.user_id, info);
     npc.ontrack = (ev) => {
       if (!entrada.stream.getTrackById(ev.track.id)) entrada.stream.addTrack(ev.track);
       conectarMediosFicha(entrada);
@@ -1860,10 +1887,12 @@
   async function cambiarTamano(uid, t) {
     const r = await api(`/api/rooms/${slug}/palabra/tamano`, { body: { user_id: uid, tamano: t } });
     if (r.error) return toast("No se pudo cambiar el tamaño.", 3000);
+    recordarLugar(uid, { tamano: t, acomodo: null });
   }
   async function cambiarEscena(modo) {
     const r = await api(`/api/rooms/${slug}/palabra/escena`, { body: { modo } });
     if (r.error) return toast("No se pudo cambiar el acomodo.", 3000);
+    memMesa.escena = modo; guardarMesa();
     toast(modo === "mesa" ? "⊞ Mesa: todos parejos, tú incluido. Así lo ve toda la sala." : "Fichas: cada quien a su tamaño o donde la pongas.", 3500);
   }
 
@@ -1908,6 +1937,7 @@
       if (!fin && ahora - ultimoEnvio < 150) return;
       ultimoEnvio = ahora;
       api(`/api/rooms/${slug}/palabra/acomodo`, { body: { user_id: uid, acomodo: redondea(a) } }).catch(() => {});
+      if (fin) recordarLugar(uid, { acomodo: redondea(a), tamano: 1 });
     };
     const rectActual = () => { const r = el.getBoundingClientRect(), a = appEl.getBoundingClientRect(); return { x: r.left - a.left, y: r.top - a.top, w: r.width, h: r.height }; };
     const dist = () => { const [p, q] = [...dedos.values()]; return Math.hypot(p.x - q.x, p.y - q.y); };
@@ -2076,7 +2106,7 @@
       const MS = window.MotorSincronia;
       stream = await withTimeout(navigator.mediaDevices.getUserMedia({
         audio: MS ? MS.capturaVoz() : { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: conVideo ? (MS ? MS.capturaCamara() : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: "user" }) : false,
+        video: conVideo ? Object.assign(MS ? MS.capturaCamara() : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, { facingMode: localStorage.getItem("vr_invitado_frente") === "environment" ? "environment" : "user" }) : false,
       }), 15000);
     } catch {
       return toast("No pudimos usar tu micrófono. Revisa los permisos del navegador y pide la palabra otra vez.", 6000);
@@ -2120,7 +2150,7 @@
     const el = fichaInvitado({ user_id: me.id, name: me.name, avatar_url: me.avatar_url || null }, { yo: true });
     if (videoTrack) ponerVideoEnFicha(el, new MediaStream([videoTrack]), { muted: true, espejo: true });
     const medidor = medidorLocal(audioTrack);
-    miPalabra = { pc: npc, stream, el, mudo: false, medidor, nivelTimer: null, videoSender: vTx ? vTx.sender : null, tamano: 1, pantalla: null, camara: videoTrack, sincPrincipal: null, voz, camApagada: false, frente: "user" };
+    miPalabra = { pc: npc, stream, el, mudo: false, medidor, nivelTimer: null, videoSender: vTx ? vTx.sender : null, tamano: 1, pantalla: null, camara: videoTrack, sincPrincipal: null, voz, camApagada: false, frente: localStorage.getItem("vr_invitado_frente") === "environment" ? "environment" : "user" };
     miPalabra.nivelTimer = vigilarVoz(el, () => (miPalabra && miPalabra.mudo ? 0 : medidor.nivel()));
     if (miPalabra.videoSender && window.MotorSincronia) MotorSincronia.emisor(miPalabra.videoSender, 1);
     armarBarraAire();
@@ -2206,7 +2236,7 @@
         else if (a === "cam") alternarMiCamara();
         else if (a === "voltear") voltearMiCamara();
         else if (a === "pantalla") alternarPantallaInvitado(x);
-        else if (a === "eq") abrirHojaVoz(miPalabra && miPalabra.voz);
+        else if (a === "eq") abrirHojaVoz(miPalabra && miPalabra.voz, miPalabra && miPalabra.stream.getAudioTracks()[0]);
         else if (a === "salir") dejarPalabra();
       };
     });
@@ -2247,6 +2277,7 @@
     nuevo.enabled = !miPalabra.camApagada;
     const s = nuevo.getSettings ? nuevo.getSettings() : {};
     miPalabra.frente = s.facingMode || otra;
+    try { localStorage.setItem("vr_invitado_frente", miPalabra.frente); } catch {}
     miPalabra.stream.getVideoTracks().forEach((t) => miPalabra.stream.removeTrack(t));
     miPalabra.stream.addTrack(nuevo);
     miPalabra.camara = nuevo;
@@ -2255,34 +2286,105 @@
   }
 
   // ---- Mi voz: el ecualizador (invitado y creador) ----
-  function abrirHojaVoz(voz) {
-    if (!voz || !window.VozViva) return toast("El ecualizador se enciende cuando estás al aire en una plática.", 3500);
-    const st = voz.estado();
+  // Tono (perfiles finos y cuatro barras en %), ruido de fondo (fuera, de
+  // fondo, completo) y la onda viva. Cada cambio se oye al instante, se ve
+  // (verde el elegido, las barras se deslizan) y se avisa; todo queda
+  // guardado en el aparato para la siguiente vez. Ver voz-viva.js.
+  function abrirHojaVoz(voz, trackParaOnda) {
+    if (!window.VozViva) return;
+    const A = VozViva.Ajustes;
     const sheet = document.createElement("div");
     sheet.className = "sheet";
-    const perfiles = Object.entries(VozViva.PERFILES).map(([id, p]) => `<button data-p="${id}" class="${st.perfil === id ? "active" : ""}"><b>${p.nombre}</b><small>${p.desc}</small></button>`).join("");
-    const filas = VozViva.BANDAS.map((b) => `<label class="voz-fila"><span>${b.nombre}</span><input type="range" min="-6" max="6" step="1" value="${st.fino[b.id] || 0}" data-b="${b.id}"><output>${st.final[b.id].toFixed(0)} dB</output></label>`).join("");
+    const chips = Object.entries(VozViva.PERFILES).map(([id, p]) => `<button data-p="${id}" title="${p.desc}">${p.nombre}</button>`).join("");
+    const filas = VozViva.BANDAS.map((b) => `<label class="voz-fila" data-b="${b.id}"><span class="voz-nombre"><b>${b.nombre}</b><small>${b.que}</small></span><input type="range" min="-100" max="100" step="1" value="0"><output><b>0 %</b><small>0 dB</small></output></label>`).join("");
+    const fondos = Object.entries(VozViva.FONDOS).map(([id, f]) => `<button data-f="${id}"><span>${f.icono}</span>${f.nombre}</button>`).join("");
     sheet.innerHTML = `<div class="sheet-inner voz-hoja">
-      <h3>🎚️ Tu voz</h3>
-      <p class="sheet-sub">Filtros que no esperan: mejor sonido por ~15 ms. «Directo» los salta.</p>
-      <div class="voz-perfiles">${perfiles}</div>
+      <div class="voz-cabeza"><h3>🎚️ Tu voz</h3><canvas class="voz-onda" aria-hidden="true"></canvas></div>
+      <p class="sheet-sub">${voz ? "Cada cambio se oye al instante." : "Se usa cuando platicas con alguien al aire."} Queda guardado para la próxima vez.</p>
+      <div class="voz-sec">Tono</div>
+      <div class="voz-perfiles">${chips}</div>
+      <div class="voz-desc" id="voz-desc-perfil"></div>
       <div class="voz-fino">${filas}</div>
+      <div class="voz-sec">Ruido de fondo</div>
+      <div class="voz-fondos">${fondos}</div>
+      <div class="voz-desc" id="voz-desc-fondo"></div>
       <button id="voz-cerrar">Listo</button>
     </div>`;
     document.body.appendChild(sheet);
-    const cerrar = () => { clearInterval(t); sheet.remove(); };
+    requestAnimationFrame(() => sheet.classList.add("abierta"));
+    let onda = null, oidoPropio = null;
+    const an = voz ? voz.analizador : (trackParaOnda && window.Onda && (oidoPropio = Onda.analizadorDe(trackParaOnda)) ? oidoPropio.an : null);
+    if (window.Onda && an) onda = new Onda.Onda(sheet.querySelector(".voz-onda"), an);
+    const cerrar = () => { clearInterval(sigue); if (onda) onda.apagar(); if (oidoPropio) oidoPropio.cerrar(); sheet.remove(); };
     sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
     sheet.querySelector("#voz-cerrar").onclick = cerrar;
+
+    const filasEl = [...sheet.querySelectorAll(".voz-fila")];
+    let arrastrando = null;
+    const pintarFila = (f, db) => {
+      const pct = Math.round(VozViva.dbAPct(db));
+      f.querySelector("output b").textContent = `${pct > 0 ? "+" : ""}${pct} %`;
+      f.querySelector("output small").textContent = `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
+      const pos = (pct + 100) / 2;
+      f.style.setProperty("--a", `${Math.min(50, pos)}%`); f.style.setProperty("--z", `${Math.max(50, pos)}%`);
+      return pct;
+    };
+    // Las barras se deslizan a su lugar (250 ms), no brincan.
+    const animar = (curva) => {
+      filasEl.forEach((f) => {
+        if (f.dataset.b === arrastrando) return;
+        const r = f.querySelector("input"), desde = Number(r.value), hasta = Math.round(VozViva.dbAPct(curva[f.dataset.b] || 0));
+        const t0 = performance.now();
+        const paso = (t) => {
+          const k = Math.min(1, (t - t0) / 250), e = 1 - Math.pow(1 - k, 3);
+          r.value = String(Math.round(desde + (hasta - desde) * e));
+          const pos = (Number(r.value) + 100) / 2;
+          f.style.setProperty("--a", `${Math.min(50, pos)}%`); f.style.setProperty("--z", `${Math.max(50, pos)}%`);
+          if (k < 1) requestAnimationFrame(paso);
+        };
+        requestAnimationFrame(paso);
+        const db = curva[f.dataset.b] || 0, pct = Math.round(VozViva.dbAPct(db));
+        f.querySelector("output b").textContent = `${pct > 0 ? "+" : ""}${pct} %`;
+        f.querySelector("output small").textContent = `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
+      });
+    };
+    const pintar = (avisarCambio) => {
+      sheet.querySelectorAll(".voz-perfiles button").forEach((b) => b.classList.toggle("active", b.dataset.p === A.perfil));
+      sheet.querySelector('.voz-perfiles [data-p="personal"]').hidden = A.perfil !== "personal" && !Object.values(A.personal).some((v) => v);
+      sheet.querySelectorAll(".voz-fondos button").forEach((b) => b.classList.toggle("active", b.dataset.f === A.fondo));
+      sheet.querySelector("#voz-desc-perfil").textContent = A.perfil === "directo" ? "Sin filtros: lo más rápido posible. Las barras descansan." : A.perfil === "auto" ? `${VozViva.PERFILES.auto.desc} Mira cómo se acomodan mientras hablas.` : VozViva.PERFILES[A.perfil].desc;
+      sheet.querySelector("#voz-desc-fondo").textContent = VozViva.FONDOS[A.fondo].desc;
+      sheet.querySelector(".voz-fino").classList.toggle("descansa", A.perfil === "directo");
+      if (avisarCambio) animar(A.curva(A.perfil, voz));
+    };
     sheet.querySelectorAll(".voz-perfiles button").forEach((b) => b.onclick = () => {
-      voz.setPerfil(b.dataset.p);
-      sheet.querySelectorAll(".voz-perfiles button").forEach((x) => x.classList.toggle("active", x === b));
+      if (A.perfil === b.dataset.p) return;
+      A.setPerfil(b.dataset.p); buzz(8); pintar(true);
+      toast(`🎚️ ${VozViva.PERFILES[b.dataset.p].nombre} · ${VozViva.PERFILES[b.dataset.p].desc}`, 2200);
     });
-    sheet.querySelectorAll(".voz-fino input").forEach((r) => r.oninput = () => voz.setFino(r.dataset.b, r.value));
-    // Los números muestran lo que de verdad está sonando (Auto se mueve solo).
-    const t = setInterval(() => {
-      const f = voz.estado().final;
-      sheet.querySelectorAll(".voz-fino input").forEach((r) => { r.nextElementSibling.textContent = `${f[r.dataset.b] > 0 ? "+" : ""}${f[r.dataset.b].toFixed(0)} dB`; });
-    }, 400);
+    sheet.querySelectorAll(".voz-fondos button").forEach((b) => b.onclick = () => {
+      if (A.fondo === b.dataset.f) return;
+      A.setFondo(b.dataset.f); buzz(8); pintar(false);
+      const f = VozViva.FONDOS[b.dataset.f];
+      toast(`${f.icono} Ruido de fondo: ${f.nombre.toLowerCase()}`, 2200);
+    });
+    filasEl.forEach((f) => {
+      const r = f.querySelector("input");
+      r.addEventListener("pointerdown", () => { arrastrando = f.dataset.b; });
+      const soltar = () => { if (arrastrando) { arrastrando = null; toast("🎚️ Personal · guardado para la próxima vez", 1800); } };
+      r.addEventListener("pointerup", soltar); r.addEventListener("change", soltar);
+      r.addEventListener("input", () => {
+        const antes = A.perfil;
+        const db = VozViva.pctADb(Number(r.value));
+        A.setBanda(f.dataset.b, db);
+        pintarFila(f, db);
+        if (antes !== "personal") pintar(false);
+      });
+    });
+    // En Auto las barras siguen lo que va aprendiendo de tu voz.
+    const sigue = setInterval(() => { if (A.perfil === "auto" && voz && !arrastrando) animar(A.curva("auto", voz)); }, 500);
+    filasEl.forEach((f) => { const db = A.curva(A.perfil, voz)[f.dataset.b] || 0; f.querySelector("input").value = String(Math.round(VozViva.dbAPct(db))); pintarFila(f, db); });
+    pintar(false);
   }
 
   // Si quien tiene la palabra cierra la pestaña, la suelta de una vez (sin
@@ -2429,7 +2531,7 @@
 
   async function switchCamera({ flip, deviceId }) {
     if (usingScreenShare) return; // no aplica mientras comparte pantalla
-    if (flip) preferredFacing = preferredFacing === "user" ? "environment" : "user";
+    if (flip) { preferredFacing = preferredFacing === "user" ? "environment" : "user"; try { localStorage.setItem("vr_camara_frente", preferredFacing); } catch {} }
     const constraints = flip ? { ...videoConstraints() } : { ...videoConstraints(), deviceId: { exact: deviceId } };
     let newStream;
     try {
@@ -3102,6 +3204,7 @@
     $("call-close").addEventListener("click", terminarLlamada);
     guarded($("btn-chat"), async () => {
       chatVisible = !chatVisible;
+      try { localStorage.setItem("vr_chat_visible", chatVisible ? "1" : "0"); } catch {}
       $("chat-panel").style.display = chatVisible ? "flex" : "none";
       $("btn-chat").classList.toggle("active", chatVisible);
     });
