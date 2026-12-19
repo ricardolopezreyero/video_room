@@ -978,7 +978,7 @@
       micTrack: micTrackCrudo,
       modo: audioModo,
       onModoAuto: (n) => { const m = MotorAudio.MODOS[n]; toast(`🎧 Auto: ${m ? m.icono + " " + m.nombre : n}. ${m ? m.desc : ""}`, 5000); pintarAudioEnHoja(); },
-      onListo: (procesado) => { micTrack = procesado; if (audioSender) audioSender.replaceTrack(procesado).catch(() => {}); if (audioLoSender) { try { micTrackLo = procesado.clone(); audioLoSender.replaceTrack(micTrackLo).catch(() => {}); } catch {} } },
+      onListo: (procesado) => { micTrack = procesado; if (audioSender && !conversando) audioSender.replaceTrack(procesado).catch(() => {}); if (audioLoSender && !conversando) { try { micTrackLo = procesado.clone(); audioLoSender.replaceTrack(micTrackLo).catch(() => {}); } catch {} } },
     });
     micTrack = motorAudio.track;
     try { micTrack.contentHint = /musica|concierto/.test(audioModo) ? "music" : "speech"; } catch {}
@@ -1082,11 +1082,14 @@
     audioLoSender = audioLoTx.sender;
     if (viejo && viejo !== nuevoPc) { try { viejo.close(); } catch {} }
     vigilarConexionCreador(nuevoPc);
+    MotorVideo.prioridadVoz && MotorVideo.prioridadVoz(audioSender);
+    MotorVideo.prioridadVoz && MotorVideo.prioridadVoz(audioLoSender);
+    if (conversando) aplicarDirecto(true);
     if (motor) {
       motor.setPc(pc, videoSender, audioSender);
     } else {
       motor = new MotorVideo.MotorPublicador({ pc, sender: videoSender, audioSender, track: cameraTrack, codec: codecNombre, onCambio: pintarCalidadCreador });
-      motor.arrancar().catch(() => {});
+      motor.arrancar().then(() => { if (conversando && motor.setConversacion) motor.setConversacion(true); }).catch(() => {});
     }
   }
 
@@ -1639,7 +1642,7 @@
     }
     entrada.nivelTimer = vigilarVoz(el, nivelDeReceptor(npc));
     armarSincronia(entrada);
-    cancelarEco();
+    ajustarConversacion();
     el.classList.toggle("pantalla", !!info.pantalla);
     acomodar();
     if (isOwner) toast(`🎙️ ${info.name} está al aire. Toca su ficha para elegir tamaño; arrástrala para moverla.`, 5000);
@@ -1654,6 +1657,40 @@
     entrada.sinc = (isOwner || miPalabra) ? MotorSincronia.conversacion(entrada.pc, { onEstado }) : (pc ? MotorSincronia.alineado(pc, entrada.pc, { onEstado }) : null);
   }
   function rearmarSincronias() { for (const e of invitados.values()) armarSincronia(e); }
+  // ---- Modo conversación (creador) ----
+  // Mientras alguien tiene la palabra, lo que importa es que la plática se
+  // sienta en el mismo cuarto. Tres cosas cambian solas y regresan al soltar:
+  //  · Directo: la voz sale del micrófono tal cual, con el procesado nativo
+  //    del teléfono (eco, ruido, volumen), sin pasar por nuestra cadena de
+  //    efectos en Web Audio, que agrega retraso.
+  //  · Video a 720p y 30 fps: se codifica más rápido y hay menos paquetes
+  //    haciendo fila; el audio nunca baja de 64 kb/s.
+  //  · Eco: el cancelador se prende siempre (ver cancelarEco).
+  let conversando = false, micLoDirecto = null;
+  function aplicarDirecto(on) {
+    if (!isOwner || !audioSender || !micTrackCrudo) return;
+    try {
+      if (on) {
+        try { micTrackCrudo.contentHint = "speech"; } catch {}
+        audioSender.replaceTrack(micTrackCrudo).catch(() => {});
+        if (audioLoSender) { if (!micLoDirecto) micLoDirecto = micTrackCrudo.clone(); audioLoSender.replaceTrack(micLoDirecto).catch(() => {}); }
+      } else {
+        audioSender.replaceTrack(micTrack).catch(() => {});
+        if (audioLoSender && micTrackLo) audioLoSender.replaceTrack(micTrackLo).catch(() => {});
+        if (micLoDirecto) { try { micLoDirecto.stop(); } catch {} micLoDirecto = null; }
+      }
+    } catch {}
+  }
+  function ajustarConversacion() {
+    if (!isOwner) return;
+    const on = invitados.size > 0;
+    if (on === conversando) return;
+    conversando = on;
+    if (on) cancelarEco();
+    aplicarDirecto(on);
+    if (motor && motor.setConversacion) motor.setConversacion(on);
+  }
+
   // Con alguien al aire, la voz del invitado sale por la bocina del creador y
   // su micrófono la volvería a mandar: la sala la oiría dos veces, desfasada.
   // Los modos Música y Concierto apagan el cancelador de eco; aquí se prende
@@ -1950,6 +1987,7 @@
     try { e.pc.close(); } catch {}
     e.el.remove();
     acomodar();
+    ajustarConversacion();
     if (!silencioso && isOwner) toast(`${e.info.name} dejó la palabra.`, 3000);
   }
   function recibirInvitado(info) {
@@ -2072,7 +2110,10 @@
       try { npc.close(); } catch {}
       return toast(res.error === "sin_palabra" ? "El creador ya retomó la palabra." : "No se pudo entrar al aire. Intenta de nuevo.", 5000);
     }
-    try { await npc.setRemoteDescription({ type: "answer", sdp: window.MotorSincronia ? MotorSincronia.sdpVozConversacion(res.answer_sdp) : res.answer_sdp }); } catch {
+    try {
+      await npc.setRemoteDescription({ type: "answer", sdp: window.MotorSincronia ? MotorSincronia.sdpVozConversacion(res.answer_sdp) : res.answer_sdp });
+      if (window.MotorVideo && MotorVideo.prioridadVoz) MotorVideo.prioridadVoz(aTx.sender);
+    } catch {
       stream.getTracks().forEach((t) => t.stop());
       try { npc.close(); } catch {}
       return toast("No se pudo entrar al aire. Intenta de nuevo.", 5000);

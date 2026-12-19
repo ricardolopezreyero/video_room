@@ -248,6 +248,19 @@ puede estar en grande y el tamaño también manda cómo codifica la persona
 invitada: 360p en ficha, 720p a dúo o de protagonista. Quien entró con cámara
 y está en escritorio puede compartir su pantalla desde su propia ficha (🖥️).
 
+**Modo conversación (lo más cerca del tiempo real).** Mientras alguien
+tiene la palabra, el creador cambia solo a: voz *directa* (el micrófono con
+el procesado nativo del teléfono, sin la cadena de efectos de Web Audio que
+agrega retraso), video con techo de 720p a 30 fps (se codifica más rápido y
+hay menos paquetes haciendo fila) y audio que nunca baja de 64 kb/s (antes,
+con 1080p60, el reparto dejaba la voz en 32 kb/s). Al soltar la palabra
+regresa todo. Siempre, para el creador y los invitados: cuadros de Opus de
+10 ms (`a=ptime:10`, 10 ms menos por paquete), corrección de errores dentro
+del paquete, sin recorte de silencios y prioridad alta de red para la voz
+(`priority`/`networkPriority`). Lo que no se puede bajar desde el navegador:
+el viaje por la red y el colchón mínimo del receptor; el resto ya está al
+mínimo.
+
 **El acomodo: un solo motor (`acomodar()` en `room.js`).** Dónde va cada
 video no está en CSS fijo: se calcula en píxeles midiendo la zona libre
 entre las barras de arriba (estudio, presencia, solo audio) y el dock, con 8

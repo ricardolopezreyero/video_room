@@ -63,9 +63,10 @@ window.MotorSincronia = (() => {
   // paquete (FEC) y sin silencios "recortados" (DTX apaga el flujo y al volver
   // cuesta un cuadro). Se escribe en la respuesta del SFU porque el
   // codificador obedece lo que el otro lado dice que quiere.
-  const OPUS_VOZ = { stereo: "0", "sprop-stereo": "0", maxaveragebitrate: "64000", useinbandfec: "1", usedtx: "0", maxplaybackrate: "48000", cbr: "0" };
+  const OPUS_VOZ = { stereo: "0", "sprop-stereo": "0", maxaveragebitrate: "64000", useinbandfec: "1", usedtx: "0", maxplaybackrate: "48000", cbr: "0", minptime: "10" };
   function sdpVozConversacion(sdp) {
     if (!sdp) return sdp;
+    if (window.MotorVideo && MotorVideo.ptime10) sdp = MotorVideo.ptime10(sdp);
     const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
     if (!m) return sdp;
     const pt = m[1];

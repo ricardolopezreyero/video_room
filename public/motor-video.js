@@ -136,9 +136,19 @@ window.MotorVideo = (() => {
   // aplica a la oferta y a la respuesta: la respuesta es la que gobierna lo
   // que nuestro codificador manda. El SFU solo reenvía paquetes, así que no
   // le afecta.
-  const OPUS_EXTRA = { stereo: "1", "sprop-stereo": "1", maxaveragebitrate: "128000", useinbandfec: "1", usedtx: "0", maxplaybackrate: "48000" };
+  const OPUS_EXTRA = { stereo: "1", "sprop-stereo": "1", maxaveragebitrate: "128000", useinbandfec: "1", usedtx: "0", maxplaybackrate: "48000", minptime: "10" };
+  // Cuadros de Opus de 10 ms en vez de 20: el audio sale 10 ms antes de
+  // cada paquete. Cuesta unos kb/s más de encabezados; vale la inmediatez.
+  function ptime10(sdp) {
+    return sdp.split(/(?=^m=)/m).map((sec) => {
+      if (!/^m=audio/.test(sec)) return sec;
+      sec = sec.replace(/^a=ptime:\d+\r?\n/gm, "").replace(/^a=maxptime:\d+\r?\n/gm, "");
+      return sec.replace(/(\r?\n)$/, "$1a=ptime:10$1");
+    }).join("");
+  }
   function mejorarAudioSdp(sdp) {
     if (!sdp) return sdp;
+    sdp = ptime10(sdp);
     const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
     if (!m) return sdp;
     const pt = m[1];
@@ -209,6 +219,16 @@ window.MotorVideo = (() => {
       this.timer = setInterval(() => this.paso().catch(() => {}), 2000);
     }
     detener() { clearInterval(this.timer); this.timer = null; }
+    // Conversación (alguien tiene la palabra): techo de 720p a 30 fps (se
+    // codifica más rápido y hay menos paquetes haciendo fila en la red) y el
+    // audio nunca baja de 64 kb/s: en una plática la voz manda sobre la imagen.
+    setConversacion(on) {
+      this.conversacion = !!on;
+      const i = this.peld ? this.peld.findIndex((p) => p.h <= 720 && p.fps <= 30) : -1;
+      this.techoConv = i < 0 ? (this.peld ? this.peld.length - 1 : 0) : i;
+      if (this.conversacion && this.indice != null && this.indice < this.techoConv) this.aplicar(this.techoConv, "conversación").catch(() => {});
+      if (this.conversacion && this.audioSender && (this.audioKbps || 0) < 64) this.ajustarAudio(64).catch(() => {});
+    }
     setPc(pc, sender, audioSender) { this.pc = pc; this.sender = sender; this.audioSender = audioSender || this.audioSender; this.bytesPrev = null; this.ema = null; }
 
     async leer() {
@@ -261,7 +281,7 @@ window.MotorVideo = (() => {
       const buena = (l.perdida == null || l.perdida < 0.01) && (l.rtt == null || l.rtt < 0.2) && l.limitacion === "none";
       if (mala) { this.malas++; this.buenas = 0; } else if (buena) { this.buenas++; this.malas = 0; } else { this.malas = 0; this.buenas = 0; }
 
-      objetivo = Math.max(objetivo, this.techoCpu, this.techoAparato);
+      objetivo = Math.max(objetivo, this.techoCpu, this.techoAparato, this.conversacion ? this.techoConv || 0 : 0);
       const actual = this.indice == null ? this.peld.length - 1 : this.indice;
       const desde = Date.now() - this.ultimoCambio;
       if (objetivo > actual || (mala && this.malas >= 2)) {
@@ -277,7 +297,8 @@ window.MotorVideo = (() => {
       // Audio: escalón según ancho de banda sobrante (nunca menos de 32 kb/s).
       if (this.audioSender && presupuesto != null) {
         const sobra = presupuesto - (this.actual ? this.actual.kbps * PESO_CAPAS : 0);
-        const kb = sobra > 600 ? 128 : sobra > 300 ? 96 : sobra > 150 ? 64 : sobra > 60 ? 48 : 32;
+        let kb = sobra > 600 ? 128 : sobra > 300 ? 96 : sobra > 150 ? 64 : sobra > 60 ? 48 : 32;
+        if (this.conversacion) kb = Math.max(64, kb);
         if (kb !== this.audioKbps) await this.ajustarAudio(kb);
       }
       this.onCambio(this.actual, { codec: this.codec, kbps: this.kbpsReal, disponible: this.ema, limitacion: l.limitacion, rtt: l.rtt, perdida: l.perdida, motivo: null });
@@ -467,5 +488,16 @@ window.MotorVideo = (() => {
     };
   }
 
-  return { escalera, kbps, etiqueta, elegirCodecs, techoCodificacion, mejorarAudioSdp, AUDIO_KBPS, MotorPublicador, LectorEntrada, techoDecodificacion, ajustarColchon, FILTROS, crearFiltro, _rev };
+  // La voz primero en la red: el navegador le da prioridad alta a sus
+  // paquetes (y donde la red lo respeta, la marca como tráfico de voz).
+  async function prioridadVoz(sender) {
+    if (!sender || !sender.getParameters) return;
+    try {
+      const p = sender.getParameters();
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      p.encodings.forEach((e) => { e.priority = "high"; e.networkPriority = "high"; });
+      await sender.setParameters(p);
+    } catch {}
+  }
+  return { ptime10, prioridadVoz, escalera, kbps, etiqueta, elegirCodecs, techoCodificacion, mejorarAudioSdp, AUDIO_KBPS, MotorPublicador, LectorEntrada, techoDecodificacion, ajustarColchon, FILTROS, crearFiltro, _rev };
 })();
