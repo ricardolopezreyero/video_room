@@ -20,7 +20,7 @@ describe("bloqueo de espectadores", () => {
 
   it("un espectador bloqueado no puede comprar pase ni comentar, y se desbloquea con /unblock", async () => {
     const owner = await createUser();
-    const room = await createRoom(owner);
+    const room = await createRoom(owner, `sala-bloqueo-${Date.now()}`);
     await createLiveSession(room.id);
     const viewer = await createUser({ balanceCents: 10000 });
     const ownerCookie = await cookieFor(owner);
@@ -37,8 +37,15 @@ describe("bloqueo de espectadores", () => {
       { method: "POST", headers: { Cookie: viewerCookie, "Content-Type": "application/json" }, body: JSON.stringify({ device_id: "web" }) },
       env
     );
-    expect(passRes.status).toBe(403);
-    expect((await passRes.json()) as { error: string }).toEqual({ error: "bloqueado" });
+    // Para quien está bloqueado la sala no existe: 404, sin decir por qué.
+    expect(passRes.status).toBe(404);
+
+    // La página del link lo regresa al inicio, y el intento queda anotado.
+    const pagina = await app.request(`/${room.slug}`, { headers: { Cookie: viewerCookie } }, env);
+    expect(pagina.status).toBe(302);
+    expect(pagina.headers.get("location")).toBe("/");
+    const b = await env.DB.prepare("SELECT intentos, origen FROM bloqueos WHERE user_id = ?").bind(viewer).first<{ intentos: number; origen: string }>();
+    expect(b?.origen).toBe("sala");
 
     // Se desbloquea y ya puede entrar normalmente.
     await app.request(

@@ -80,7 +80,7 @@
       return {
         titulo: "Botón «En vivo» para tu sitio",
         escena: '<div class="tx-escena tx-nav"><div class="tx-barra"><i></i><i></i><i></i><span>tusitio.com</span></div><div class="tx-pagina"><div class="tx-renglon w70"></div><div class="tx-renglon w90"></div><div class="tx-renglon w50"></div>' +
-          '<div class="tx-badge"><span class="tx-pulso"></span>En vivo · <b data-cuenta>12</b> viendo <span>→</span></div><div class="tx-renglon w80"></div><div class="tx-renglon w60"></div></div><div class="tx-dedo">👆</div></div>',
+          '<div class="tx-boton-vivo"><span class="tx-pulso"></span>En vivo · <b data-cuenta>12</b> viendo <span>→</span></div><div class="tx-renglon w80"></div><div class="tx-renglon w60"></div></div><div class="tx-dedo">👆</div></div>',
         texto: "Una línea en tu página y aparece un botón que se prende solo cuando transmites y cuenta a la gente adentro. Quien lo toca entra directo a tu sala.",
         pasos: ["Toca «Copiar» para copiar la línea.", "Pégala en tu página: en WordPress, Webflow, Wix o Carrd va en un bloque de HTML.", "Listo: cuando transmites se prende solo y cuenta a la gente.", "Quien lo toca entra directo a " + host + "/" + (slug || "tu-sala") + "."],
       };

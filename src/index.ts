@@ -16,6 +16,8 @@ import { leerTema } from "./lib/tema";
 import { revisarTraspasos } from "./lib/heredable";
 import { copiarFotosPendientes } from "./lib/fotos";
 import { revisarTramo, tramoActual } from "./lib/tarifa";
+import { bitacora } from "./routes/bitacora";
+import { bloqueoPorSlug, anotarIntento } from "./lib/puerta";
 import { quienEs, puedeVer, leerAbierta, etiquetaRobots, rastreando, robotsTxt, BUSCADORES } from "./lib/visibilidad";
 import { paginaNoEncontrada } from "./lib/rescate";
 import { vencerOfertas } from "./lib/compraventa";
@@ -78,6 +80,10 @@ app.use(async (c, next) => {
 // 404 que si la sala no existiera. A las personas no les cuesta nada: solo se
 // consulta la base cuando quien pide es un robot.
 app.use("/api/rooms/:slug/*", async (c, next) => {
+  // Bloqueado por el dueño: para esa cuenta, la sala no existe (nada de lo de
+  // adentro, ni de la puerta). Solo cuesta una consulta a quien trae sesión.
+  const uid = await sessionUid(c);
+  if (uid && (await bloqueoPorSlug(c.env.DB, c.req.param("slug"), uid))) return c.json({ error: "not_found" }, 404);
   const q = quienEs(c.req.header("user-agent"));
   if (q.tipo === "persona" || q.tipo === "vista_previa") return next();
   const r = await c.env.DB.prepare("SELECT abierta_a FROM rooms WHERE slug = ?").bind(c.req.param("slug").toLowerCase()).first<{ abierta_a: string | null }>();
@@ -128,6 +134,7 @@ app.route("/", phrase);
 app.route("/", apiV1);
 app.route("/", velocidad);
 app.route("/", cuenta);
+app.route("/", bitacora);
 
 // Quien ya entró no necesita que le expliquen qué es veme.la: el home lo
 // manda a su monedero (con ?ver=1 se queda a verlo). El service worker puede
@@ -407,6 +414,7 @@ app.get("/ws/room/:slug", async (c) => {
     currentUser(c),
   ]);
   if (!room) return c.notFound();
+  if (user && user.id !== room.owner_id && (await bloqueoPorSlug(c.env.DB, slug, user.id))) return c.notFound();
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
   const doUrl = new URL("https://do/ws");
   if (user) doUrl.searchParams.set("uid", user.id);
@@ -468,6 +476,16 @@ app.get("/:slug", async (c) => {
   if (!esDueno && quien.tipo !== "persona" && quien.tipo !== "vista_previa" && (!room || !puedeVer(quien, abierta))) return noExiste(c, raw);
   if (!user && (!room || !abierta.length) && quien.tipo !== "vista_previa" && (await rastreando(c))) return noExiste(c, raw);
   if (!room) return rescatar(c);
+  // Bloqueado: con sesión, de regreso al inicio sin decirle nada; el intento
+  // queda anotado en la bitácora del creador. Sin sesión no se sabe quién es:
+  // ve la puerta, y al ingresar vuelve aquí y sale al inicio.
+  if (user && user.id !== room.owner_id) {
+    const b = await bloqueoPorSlug(c.env.DB, slug, user.id);
+    if (b) {
+      afterResponse(c, anotarIntento(c.env.DB, b.id));
+      return c.redirect("/", 302);
+    }
+  }
   if (slug !== raw) return c.redirect(`/${slug}${search}`, 301);
   c.header("X-Robots-Tag", etiquetaRobots(abierta));
 

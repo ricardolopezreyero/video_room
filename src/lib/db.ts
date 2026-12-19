@@ -46,6 +46,8 @@ export interface Room {
   /** Compraventa del link (lib/compraventa.ts). */
   venta_abierta?: number;
   venta_precio_cents?: number | null;
+  /** «libre» o «espera» (ver lib/puerta.ts). */
+  puerta?: "libre" | "espera";
 }
 
 export interface Session {
@@ -57,7 +59,10 @@ export interface Session {
 }
 
 export async function isBlocked(db: D1Database, roomId: string, userId: string): Promise<boolean> {
-  const row = await db.prepare("SELECT 1 FROM blocked_viewers WHERE room_id = ? AND user_id = ?").bind(roomId, userId).first();
+  // El bloqueo es del creador: vale en todas sus salas (ver lib/puerta.ts).
+  const row = await db.prepare(
+    "SELECT 1 FROM bloqueos b JOIN rooms r ON r.owner_id = b.owner_id WHERE r.id = ? AND b.user_id = ? AND b.quitado_at IS NULL LIMIT 1"
+  ).bind(roomId, userId).first();
   return !!row;
 }
 
@@ -87,22 +92,29 @@ export async function debitarGastable(
   idemKey: string
 ): Promise<boolean> {
   if (amountCents <= 0) return false;
-  const existing = await db.prepare("SELECT id FROM ledger WHERE idem_key = ?").bind(idemKey).first();
-  if (existing) return false;
   for (let intento = 0; intento < 2; intento++) {
     const u = await db.prepare("SELECT balance_cents, creator_balance_cents FROM users WHERE id = ?").bind(userId).first<{ balance_cents: number; creator_balance_cents: number }>();
     if (!u || gastable(u) < amountCents) return false;
     const deRecarga = Math.min(u.balance_cents, amountCents);
     const deGanado = amountCents - deRecarga;
-    const r = await db.prepare(
-      "UPDATE users SET balance_cents = balance_cents - ?, creator_balance_cents = creator_balance_cents - ? WHERE id = ? AND balance_cents = ? AND creator_balance_cents = ?"
-    ).bind(deRecarga, deGanado, userId, u.balance_cents, u.creator_balance_cents).run();
-    if (r.meta.changes === 1) {
-      await db.prepare(
-        "INSERT INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key) VALUES (?, ?, ?, ?, ?, ?)"
-      ).bind(newId("ldg"), userId, -amountCents, type, refId, idemKey).run();
-      return true;
-    }
+    // Una sola transacción: el apunte (con su llave) y el descuento pasan
+    // juntos o no pasa ninguno. Dos toques al mismo tiempo con la misma
+    // llave nunca cobran dos veces.
+    const ledgerId = newId("ldg");
+    const [, upd] = await db.batch([
+      db.prepare(
+        `INSERT INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key)
+         SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM ledger WHERE idem_key = ?)
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND balance_cents = ? AND creator_balance_cents = ?)`
+      ).bind(ledgerId, userId, -amountCents, type, refId, idemKey, idemKey, userId, u.balance_cents, u.creator_balance_cents),
+      db.prepare(
+        `UPDATE users SET balance_cents = balance_cents - ?, creator_balance_cents = creator_balance_cents - ?
+          WHERE id = ? AND balance_cents = ? AND creator_balance_cents = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`
+      ).bind(deRecarga, deGanado, userId, u.balance_cents, u.creator_balance_cents, ledgerId),
+    ]);
+    if (upd.meta.changes === 1) return true;
+    // ¿Ya estaba cobrado con esta llave? Entonces no se vuelve a intentar.
+    if (await db.prepare("SELECT 1 FROM ledger WHERE idem_key = ?").bind(idemKey).first()) return false;
   }
   return false;
 }

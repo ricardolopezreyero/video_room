@@ -27,7 +27,7 @@ export async function genteSinEntrar(env: Env, room: Room, session: Session): Pr
           UNION SELECT p.user_id FROM passes p JOIN sessions s ON s.id = p.session_id WHERE s.room_id = ?1
           UNION SELECT user_id FROM memberships WHERE room_id = ?1)
         AND u.id != ?2
-        AND u.id NOT IN (SELECT user_id FROM blocked_viewers WHERE room_id = ?1)
+        AND u.id NOT IN (SELECT user_id FROM bloqueos WHERE owner_id = ?2 AND quitado_at IS NULL)
         AND u.id NOT IN (SELECT user_id FROM avisos_bajas WHERE room_id = ?1)
         AND u.id NOT IN (SELECT user_id FROM passes WHERE session_id = ?3 AND expires_at > unixepoch())`
   ).bind(room.id, room.owner_id, session.id).all<Invitable>();
@@ -81,7 +81,10 @@ export async function guardarFotoInvitacion(env: Env, sessionId: string, numero:
   let bytes: Uint8Array;
   try { bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)); } catch { return null; }
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null; // no es JPEG
-  const archivo = `${sessionId}-${numero}.jpg`;
+  // Con un sufijo al azar: el id de la transmisión es público y la foto no
+  // debe poder adivinarse sin tener el correo.
+  const azar = Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => (b % 36).toString(36)).join("") + Date.now().toString(36).slice(-3);
+  const archivo = `${sessionId}-${numero}-${azar}.jpg`;
   await env.MEDIOS.put(`invitaciones/${archivo}`, bytes, { httpMetadata: { contentType: "image/jpeg", cacheControl: "public, max-age=604800" } });
   return `${env.APP_URL}/invitacion-foto/${archivo}`;
 }

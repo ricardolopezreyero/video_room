@@ -33,6 +33,18 @@ export async function avisarMonedero(env: Env, ownerId: string, ev: Omit<EventoM
   }
 }
 
+/** La bitácora en vivo: entradas, minutos, bloqueos y quién toca la puerta.
+ *  Va por el mismo WebSocket del monedero; solo lo oye el dueño. */
+export async function avisarBitacora(env: Env, ownerId: string, aviso: Record<string, unknown> & { type: string }): Promise<void> {
+  if (!env.MONEDERO_DO) return;
+  try {
+    const stub = env.MONEDERO_DO.get(env.MONEDERO_DO.idFromName(ownerId));
+    await stub.fetch("https://do/aviso", { method: "POST", body: JSON.stringify(aviso) });
+  } catch (err) {
+    console.error("bitácora en vivo", err);
+  }
+}
+
 export interface Marcador {
   ganado_cents: number;
   transmision_cents: number;

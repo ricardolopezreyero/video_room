@@ -2,6 +2,7 @@
 import type { Env } from "../env";
 import type { Room, Session } from "../lib/db";
 import { endLiveSession } from "../lib/room-lifecycle";
+import { PuertaSala, type Espera, type SesionVista } from "./puerta-sala";
 
 interface TipEvent {
   from: string;
@@ -143,9 +144,12 @@ export class RoomDurableObject implements DurableObject {
   private idASeq: Map<string, number> | null = null;
   private ready: Promise<void>;
 
+  private puerta: PuertaSala;
+
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
     this.env = env;
+    this.puerta = new PuertaSala(state, env);
     this.ready = this.state.blockConcurrencyWhile(async () => {
       const stored = await this.state.storage.get<PersistedState>("state");
       if (stored) {
@@ -179,6 +183,13 @@ export class RoomDurableObject implements DurableObject {
       return;
     }
     await this.soltarAusentes();
+    // Minutos de cada quien y la hora pagada: lo que se acabó, se corta.
+    try {
+      await this.puerta.sumarMinutos(this.sessionId, this.state.getWebSockets());
+      await this.puerta.revisarPases(this.sessionId, (uid) => this.aCuenta(uid, { type: "pase_vencido" }, 4002));
+    } catch (err) {
+      console.error("puerta", err);
+    }
     const minute = Math.max(0, Math.round((Date.now() - this.startedAtMs) / SAMPLE_EVERY_MS));
     const heartsDelta = Math.max(0, this.hearts - this.sampledHearts);
     const commentsDelta = Math.max(0, this.comments - this.sampledComments);
@@ -230,6 +241,8 @@ export class RoomDurableObject implements DurableObject {
       console.error("sample-final", err);
     }
     await this.state.storage.deleteAlarm();
+    if (this.sessionId) await this.puerta.sumarMinutos(this.sessionId, this.state.getWebSockets()).catch(() => {});
+    await this.puerta.olvidarTodo().catch(() => {});
     this.broadcast({ type: "ended" });
     for (const ws of this.state.getWebSockets()) {
       try {
@@ -382,6 +395,27 @@ export class RoomDurableObject implements DurableObject {
     }).length;
   }
 
+  /** Solo a las pestañas del creador. */
+  private alCreador(msg: unknown) {
+    const data = JSON.stringify(msg);
+    for (const ws of this.state.getWebSockets()) {
+      try { if ((ws.deserializeAttachment() as { isOwner?: boolean } | null)?.isOwner) ws.send(data); } catch {}
+    }
+  }
+
+  /** A todas las pestañas de una cuenta; con código, además se cierran. */
+  private aCuenta(uid: string, msg: unknown, cerrar?: number) {
+    const data = JSON.stringify(msg);
+    for (const ws of this.state.getWebSockets()) {
+      try {
+        const a = ws.deserializeAttachment() as { uid?: string; isOwner?: boolean } | null;
+        if (a?.uid !== uid || a.isOwner) continue;
+        ws.send(data);
+        if (cerrar) ws.close(cerrar, "puerta");
+      } catch {}
+    }
+  }
+
   broadcast(msg: unknown) {
     const data = JSON.stringify(msg);
     const m = msg as { type?: string; name?: string; seq?: number };
@@ -442,7 +476,8 @@ export class RoomDurableObject implements DurableObject {
       const isOwner = url.searchParams.get("owner") === "1";
       const acceso = isOwner || url.searchParams.get("acceso") === "1";
       // Sin cuenta también se etiqueta: así la puerta sabe que está afuera.
-      server.serializeAttachment({ uid: uid || null, cid: cid || null, isOwner, acceso });
+      // «cuenta»: desde cuándo se le cuentan minutos (bitácora del creador).
+      server.serializeAttachment({ uid: uid || null, cid: cid || null, isOwner, acceso, cuenta: acceso && uid && !isOwner ? Date.now() : undefined });
       if (uid && this.invitados[uid]?.fueraDesde) { delete this.invitados[uid].fueraDesde; await this.persist(); }
       const count = this.viewerCount();
       this.peakViewers = Math.max(this.peakViewers, count);
@@ -469,6 +504,10 @@ export class RoomDurableObject implements DurableObject {
       } else if (this.vista && this.sessionId) {
         server.send(JSON.stringify({ type: "vista", img: this.vista }));
       }
+      if (isOwner) {
+        const lista = await this.puerta.lista();
+        if (lista.length) server.send(JSON.stringify({ type: "espera", lista }));
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -476,6 +515,35 @@ export class RoomDurableObject implements DurableObject {
     // dispositivo a la vez — cuando uno nuevo empieza a ver, se avisa y se
     // cierra la conexión vieja de esa misma cuenta (no cobra de nuevo, solo
     // deja de recibir video ahí).
+    // ── Vistas en el SFU (ver puerta-sala.ts) ──
+    if (url.pathname === "/vista-registrar" && request.method === "POST") {
+      const b = await request.json<{ uid: string; room_id: string; owner_id: string } & SesionVista>();
+      await this.puerta.registrar(b.uid, { sfu: b.sfu, mids: b.mids ?? [], tipo: b.tipo, at: Date.now() }, b.room_id, b.owner_id);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/vista-de") {
+      return Response.json({ uid: await this.puerta.deQuien(url.searchParams.get("sfu") ?? "") });
+    }
+    if (url.pathname === "/vista-cortar" && request.method === "POST") {
+      const { uid } = await request.json<{ uid: string }>();
+      return Response.json({ cortadas: await this.puerta.cortar(uid) });
+    }
+    // ── Sala de espera ──
+    if (url.pathname === "/espera") return Response.json({ lista: await this.puerta.lista() });
+    if (url.pathname === "/espera-poner" && request.method === "POST") {
+      const e = await request.json<Espera>();
+      const lista = await this.puerta.poner(e);
+      this.alCreador({ type: "espera", lista, nuevo: e.uid });
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/espera-quitar" && request.method === "POST") {
+      const { uid, decision } = await request.json<{ uid: string; decision?: "pasa" | "no" }>();
+      const lista = await this.puerta.quitar(uid);
+      this.alCreador({ type: "espera", lista });
+      if (decision) this.aCuenta(uid, { type: "puerta", decision });
+      return Response.json({ ok: true });
+    }
+
     if (url.pathname === "/kick-other-devices" && request.method === "POST") {
       const { uid, keep_cid } = await request.json<{ uid: string; keep_cid: string }>();
       for (const ws of this.state.getWebSockets()) {
@@ -505,6 +573,7 @@ export class RoomDurableObject implements DurableObject {
       this.ownerOfflineSince = 0;
       this.invitados = {};
       this.escena = "fichas";
+      await this.puerta.olvidarTodo();
       await this.borrarChat();
       await this.anotarChat({ kind: "aviso", id: null, user_id: null, name: "", avatar_url: null, mark: null, body: "Aquí empezó la transmisión", is_owner: false });
       await this.persist();
@@ -603,6 +672,8 @@ export class RoomDurableObject implements DurableObject {
     if (url.pathname === "/kick-user" && request.method === "POST") {
       const { user_id, reason } = await request.json<{ user_id: string; reason?: string }>();
       await this.quitarPalabra(user_id);
+      // Sacar es de verdad: también se corta lo que recibía del SFU.
+      await this.puerta.cortar(user_id);
       for (const ws of this.state.getWebSockets()) {
         const attachment = ws.deserializeAttachment() as { uid?: string; isOwner?: boolean } | null;
         if (attachment?.uid === user_id && !attachment.isOwner) {
@@ -800,6 +871,7 @@ export class RoomDurableObject implements DurableObject {
   // Si el que se desconectó es el creador (y no queda otra pestaña suya), su
   // público se entera al instante y empieza el tiempo de gracia.
   private async socketCerrado(ws: WebSocket): Promise<void> {
+    if (this.sessionId) await this.puerta.sumarMinutos(this.sessionId, [ws], true).catch(() => {});
     let attachment: { isOwner?: boolean; uid?: string } | null = null;
     try { attachment = ws.deserializeAttachment() as { isOwner?: boolean; uid?: string } | null; } catch {}
     // Quien tenía la palabra y se fue del todo (ninguna otra pestaña suya) la

@@ -6,15 +6,25 @@ import { afterResponse } from "../lib/segundo-plano";
 
 export const calls = new Hono<{ Bindings: Env }>();
 
-function callsUrl(env: Env, path: string): string {
-  return `https://rtc.live.cloudflare.com/v1/apps/${env.CALLS_APP_ID}${path}`;
+import { callsUrl, callsHeaders } from "../lib/calls-api";
+
+/** Anota la sesión del SFU con su dueño (ver durable/puerta-sala.ts): así se
+ *  le puede cortar al bloquearlo, al vencerse su hora o al abrir otro aparato. */
+async function anotarVista(stub: DurableObjectStub, room: Room, uid: string, sfu: string, mids: (string | undefined)[], tipo: "principal" | "invitado"): Promise<void> {
+  await stub.fetch("https://do/vista-registrar", {
+    method: "POST",
+    body: JSON.stringify({ uid, room_id: room.id, owner_id: room.owner_id, sfu, mids: mids.filter(Boolean), tipo }),
+  });
 }
 
-function callsHeaders(env: Env): Record<string, string> {
-  return {
-    Authorization: `Bearer ${env.CALLS_APP_TOKEN}`,
-    "Content-Type": "application/json",
-  };
+/** Solo quien abrió una sesión del SFU puede renegociarla o cambiarle la capa. */
+async function esSuVista(env: Env, slug: string, uid: string, sfu: string): Promise<boolean> {
+  if (!sfu) return false;
+  const room = await env.DB.prepare("SELECT id FROM rooms WHERE slug = ?").bind(slug).first<{ id: string }>();
+  if (!room) return false;
+  const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(room.id));
+  const r = await stub.fetch(`https://do/vista-de?sfu=${encodeURIComponent(sfu)}`).then((x) => x.json<{ uid: string | null }>()).catch(() => ({ uid: null }));
+  return r.uid === uid;
 }
 
 async function newCallsSession(env: Env): Promise<string> {
@@ -149,6 +159,8 @@ calls.post("/api/rooms/:slug/subscribe", async (c) => {
     tracks?: { mid?: string; trackName?: string; error?: unknown }[];
   }>();
   const videoMid = json.tracks?.find((t) => t.trackName === "video" && t.mid)?.mid ?? null;
+  // Una cuenta, un aparato: si ya veía desde otro, aquel se corta en el SFU.
+  await anotarVista(stub, room, user.id, viewerSessionId, (json.tracks ?? []).map((t) => t.mid), "principal");
 
   return c.json({
     viewer_session_id: viewerSessionId,
@@ -167,6 +179,7 @@ calls.post("/api/rooms/:slug/layer", async (c) => {
   if (!user) return c.json({ error: "no_session" }, 401);
   const { session_id, mid, rid } = await c.req.json<{ session_id: string; mid: string; rid: string }>().catch(() => ({ session_id: "", mid: "", rid: "" }));
   if (!session_id || !mid || !["f", "h", "q"].includes(rid)) return c.json({ error: "parametros" }, 400);
+  if (!(await esSuVista(c.env, c.req.param("slug"), user.id, session_id))) return c.json({ error: "no_es_tuya" }, 403);
   const res = await fetch(callsUrl(c.env, `/sessions/${session_id}/tracks/update`), {
     method: "PUT",
     headers: callsHeaders(c.env),
@@ -179,7 +192,8 @@ calls.post("/api/rooms/:slug/layer", async (c) => {
 calls.post("/api/rooms/:slug/renegotiate", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const { session_id, sdp } = await c.req.json<{ session_id: string; sdp: string }>();
+  const { session_id, sdp } = await c.req.json<{ session_id: string; sdp: string }>().catch(() => ({ session_id: "", sdp: "" }));
+  if (!sdp || !(await esSuVista(c.env, c.req.param("slug"), user.id, session_id))) return c.json({ error: "no_es_tuya" }, 403);
   const res = await fetch(callsUrl(c.env, `/sessions/${session_id}/renegotiate`), {
     method: "PUT",
     headers: callsHeaders(c.env),
@@ -267,7 +281,8 @@ calls.post("/api/rooms/:slug/invitado/subscribe", async (c) => {
     body: JSON.stringify({ tracks: inv.tracks.map((t) => ({ location: "remote", sessionId: inv.sfuSessionId, trackName: t.trackName })) }),
   });
   if (!res.ok) return c.json({ error: "calls_error", detail: await res.text() }, 502);
-  const json = await res.json<{ sessionDescription?: { sdp: string } }>();
+  const json = await res.json<{ sessionDescription?: { sdp: string }; tracks?: { mid?: string }[] }>();
+  await anotarVista(stub, room, user.id, sessionId, (json.tracks ?? []).map((t) => t.mid), "invitado");
   return c.json({ session_id: sessionId, offer_sdp: json.sessionDescription?.sdp ?? null, video: inv.video });
 });
 

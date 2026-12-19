@@ -21,7 +21,8 @@ import { endLiveSession } from "../lib/room-lifecycle";
 import type { Env } from "../env";
 import { afterResponse } from "../lib/segundo-plano";
 import { tramoActual } from "../lib/tarifa";
-import { avisarMonedero } from "../lib/monedero-vivo";
+import { avisarMonedero, avisarBitacora } from "../lib/monedero-vivo";
+import { bloquear, quitarBloqueo, esConocido, anotarEntrada, PUERTAS, type Puerta } from "../lib/puerta";
 import { genteSinEntrar, mandarInvitacion, guardarFotoInvitacion, MAX_INVITACIONES, ESPERA_ENTRE_INVITACIONES_S } from "../lib/invitar-vivo";
 
 export const rooms = new Hono<{ Bindings: Env }>();
@@ -67,6 +68,7 @@ rooms.get("/api/rooms/mine", async (c) => {
     membership_options_cents: MEMBERSHIP_OPTIONS_CENTS,
     split: entrySplit(room.price_cents || 2000, tramo),
     membership_split: room.membership_cents ? membershipSplit(room.membership_cents, tramo) : null,
+    puerta: room.puerta ?? "libre",
   });
 });
 
@@ -132,7 +134,7 @@ rooms.post("/api/rooms/:slug/invitar-vivo", async (c) => {
 });
 rooms.get("/invitacion-foto/:archivo", async (c) => {
   const archivo = c.req.param("archivo");
-  if (!/^[A-Za-z0-9_-]+-[123]\.jpg$/.test(archivo)) return c.notFound();
+  if (!/^[A-Za-z0-9_-]+-[123](-[a-z0-9]{12})?\.jpg$/.test(archivo)) return c.notFound();
   const obj = c.env.MEDIOS ? await c.env.MEDIOS.get(`invitaciones/${archivo}`) : null;
   if (!obj) return c.notFound();
   return new Response(obj.body, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=604800" } });
@@ -242,7 +244,7 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   const [user, room, body] = await Promise.all([
     currentUser(c),
     c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(slug).first<Room>(),
-    c.req.json<{ device_id?: string }>().catch(() => ({ device_id: "web" })),
+    c.req.json<{ device_id?: string; renovar?: boolean }>().catch(() => ({ device_id: "web", renovar: false })),
   ]);
   if (!user) return c.json({ error: "no_session" }, 401);
   if (!room) return c.json({ error: "not_found" }, 404);
@@ -268,11 +270,14 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   ]);
   if (!session) return c.json({ error: "sala_cerrada" }, 400);
   if (blocked) return c.json({ error: "bloqueado" }, 403);
-  if (session.pass_expires) return c.json({ ok: true, expires_at: session.pass_expires, charged: false });
+  // Renovar: en los últimos 10 minutos de la hora se puede comprar la
+  // siguiente, que empieza donde termina esta (no se pierde ni un minuto).
+  const renovando = !!session.pass_expires && !!body.renovar && session.pass_expires - now <= 600;
+  if (session.pass_expires && !renovando) return c.json({ ok: true, expires_at: session.pass_expires, charged: false });
 
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
   const passId = newId("pass");
-  const expiresAt = now + 3600;
+  const expiresAt = renovando ? session.pass_expires! + 3600 : now + 3600;
   // De dónde vino (UTM atados a ESTA sala): va en toda entrada, pagada o no,
   // para que las analíticas del creador cuenten a todos los que llegaron.
   const utm = readUtmCookie(c, slug);
@@ -291,12 +296,38 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   // pase igual (cuenta como entrada en estadísticas, con $0); no se mueve
   // dinero, así que no hay recibo.
   const cortesia = !membership && entradaGratis(owner?.email, user.email);
+
+  // La puerta: con sala de espera, los conocidos pasan directo y los demás
+  // esperan a que el creador los deje pasar. Nadie paga mientras espera.
+  let paso: "libre" | "conocido" | "admitido" = "libre";
+  if (!renovando && room.puerta === "espera" && !membership && !cortesia) {
+    if (await esConocido(c.env.DB, room.owner_id, user.email)) paso = "conocido";
+    else {
+      const sol = await c.env.DB.prepare("SELECT estado FROM solicitudes WHERE session_id = ? AND user_id = ?").bind(session.id, user.id).first<{ estado: string }>();
+      if (sol?.estado === "admitida") paso = "admitido";
+      else if (sol && sol.estado !== "pendiente") return c.json({ error: "no_paso" }, 403);
+      else {
+        await c.env.DB.prepare("INSERT OR IGNORE INTO solicitudes (id, room_id, session_id, user_id) VALUES (?, ?, ?, ?)").bind(newId("sol"), room.id, session.id, user.id).run();
+        await stub.fetch("https://do/espera-poner", {
+          method: "POST",
+          body: JSON.stringify({ uid: user.id, nombre: user.name, avatar_url: user.avatar_url ?? null, email: user.email, conocido: false, at: now }),
+        });
+        return c.json({ ok: false, error: "en_espera", price_cents: room.price_cents || 2000 }, 202);
+      }
+    }
+  }
+  const entrada = (como: "pago" | "miembro" | "cortesia", pagado: number) =>
+    anotarEntrada(c.env, { session_id: session.id, user_id: user.id, room_id: room.id, room_slug: room.slug, owner_id: room.owner_id, como, paso, nombre: user.name, email: user.email, avatar_url: user.avatar_url ?? null, pagado_cents: pagado, transmision_at: session.started_at })
+      .then((fila) => afterResponse(c, avisarBitacora(c.env, room.owner_id, { type: "entrada", fila })))
+      .catch((err) => console.error("asistencia", err));
+
   if (membership || cortesia) {
     await Promise.all([
       c.env.DB.prepare(
         "INSERT INTO passes (id, session_id, user_id, expires_at, device_id, amount_cents, creator_cents, utm_source, utm_medium, utm_campaign, utm_content, utm_term) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)"
       ).bind(passId, session.id, user.id, expiresAt, device_id, ...utmCols).run(),
       stub.fetch("https://do/entrada", { method: "POST", body: JSON.stringify({ name: user.name, creator_cents: 0, member: !!membership, cortesia }) }),
+      entrada(membership ? "miembro" : "cortesia", 0),
     ]);
     return c.json({ ok: true, expires_at: expiresAt, charged: false, member: !!membership, cortesia });
   }
@@ -307,7 +338,9 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
 
   // Idem key atada a sesión+usuario+segundo: dos clics dobles en el mismo segundo
   // (el caso real de doble-tap) chocan en esta llave y solo uno se cobra.
-  const debited = await debitarGastable(c.env.DB, user.id, price, "entrada", passId, `entrada:${session.id}:${user.id}:${now}`);
+  // Al renovar, la llave es la hora que se compra: dos toques nunca cobran dos veces la misma.
+  const llave = renovando ? `renovar:${session.id}:${user.id}:${session.pass_expires}` : `entrada:${session.id}:${user.id}:${Math.floor(now / 30)}`;
+  const debited = await debitarGastable(c.env.DB, user.id, price, "entrada", passId, llave);
   if (!debited) {
     const racedPass = await c.env.DB.prepare(
       "SELECT id, expires_at FROM passes WHERE session_id = ? AND user_id = ? AND expires_at > ? ORDER BY expires_at DESC LIMIT 1"
@@ -321,13 +354,14 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
       `INSERT INTO passes (id, session_id, user_id, expires_at, device_id, amount_cents, creator_cents, utm_source, utm_medium, utm_campaign, utm_content, utm_term)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(passId, session.id, user.id, expiresAt, device_id, price, split.creator, ...utmCols).run(),
+    entrada("pago", price),
   ]);
 
   // Aviso a la sala (el creador ve caer el dinero) y hitos que esta entrada
   // pudo desbloquear: para el espectador (primera entrada, madrugador, fiel)
   // y para el creador (primer peso). Todo a la vez.
   // Y al monedero abierto del creador, donde esté: el peso sube en vivo.
-  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "entrada", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "" }));
+  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "entrada", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "", email: user.email, sala: room.slug }));
   const [, newRelics] = await Promise.all([
     stub.fetch("https://do/entrada", { method: "POST", body: JSON.stringify({ name: user.name, creator_cents: split.creator }) }),
     evaluateRelics(c.env, user.id, { sessionId: session.id }),
@@ -405,7 +439,7 @@ rooms.post("/api/rooms/:slug/tip", async (c) => {
     "INSERT INTO tips (id, session_id, from_user, to_user, amount_cents, message, kind) VALUES (?, ?, ?, ?, ?, ?, 'tip')"
   ).bind(tipId, session.id, user.id, room.owner_id, amount_cents, texto).run();
 
-  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "propina", cents: creatorCut, monto_cents: amount_cents, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: texto }));
+  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "propina", cents: creatorCut, monto_cents: amount_cents, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: texto, email: user.email, sala: room.slug }));
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
   if (session.status === "live") {
     // Si trae mensaje, queda fijado arriba del chat un minuto, gratis: el
@@ -470,7 +504,7 @@ rooms.post("/api/rooms/:slug/membership", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO memberships (id, room_id, user_id, price_cents, creator_cents, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
   ).bind(id, room.id, user.id, price, split.creator, expiresAt).run();
-  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "membresia", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "" }));
+  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "membresia", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "", email: user.email, sala: room.slug }));
   await emitEvent(c.env, room.owner_id, "tip.received", {
     kind: "membership", from: { id: user.id, name: user.name }, amount_cents: price, creator_cut_cents: split.creator, expires_at: expiresAt,
   });
@@ -524,14 +558,61 @@ rooms.post("/api/rooms/:slug/settings", async (c) => {
   const slug = c.req.param("slug");
   const room = await c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(slug).first<Room>();
   if (!room || room.owner_id !== user.id) return c.json({ error: "forbidden" }, 403);
-  const body = await c.req.json<{ price_cents?: number; membership_cents?: number | null }>().catch(() => ({} as { price_cents?: number; membership_cents?: number | null }));
+  const body = await c.req.json<{ price_cents?: number; membership_cents?: number | null; puerta?: Puerta }>().catch(() => ({} as { price_cents?: number; membership_cents?: number | null; puerta?: Puerta }));
+  const puerta = body.puerta ?? room.puerta ?? "libre";
+  if (!PUERTAS.includes(puerta)) return c.json({ error: "puerta_invalida", allowed: PUERTAS }, 400);
   const price = body.price_cents ?? room.price_cents;
   if (!isPriceOption(price)) return c.json({ error: "precio_invalido", allowed: PRICE_OPTIONS_CENTS }, 400);
   const membership = body.membership_cents === undefined ? room.membership_cents : body.membership_cents;
   if (membership !== null && !isMembershipOption(membership)) return c.json({ error: "membresia_invalida", allowed: MEMBERSHIP_OPTIONS_CENTS }, 400);
   // La meta de propinas se retiró (pedir no es nuestro estilo); la columna queda en cero.
-  await c.env.DB.prepare("UPDATE rooms SET price_cents = ?, membership_cents = ?, tip_goal_cents = NULL WHERE id = ?").bind(price, membership, room.id).run();
-  return c.json({ ok: true, price_cents: price, membership_cents: membership, split: entrySplit(price, await tramoActual(c.env.DB)), membership_split: membership ? membershipSplit(membership, await tramoActual(c.env.DB)) : null });
+  await c.env.DB.prepare("UPDATE rooms SET price_cents = ?, membership_cents = ?, puerta = ?, tip_goal_cents = NULL WHERE id = ?").bind(price, membership, puerta, room.id).run();
+  // Si abre la puerta mientras hay gente esperando, pasan todos.
+  if (puerta === "libre" && room.puerta === "espera") afterResponse(c, dejarPasarATodos(c.env, room));
+  return c.json({ ok: true, price_cents: price, membership_cents: membership, puerta, split: entrySplit(price, await tramoActual(c.env.DB)), membership_split: membership ? membershipSplit(membership, await tramoActual(c.env.DB)) : null });
+});
+
+// ── Sala de espera: el creador ve quién toca y decide ──
+async function dejarPasarATodos(env: Env, room: Room): Promise<number> {
+  const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(room.id));
+  const { lista } = await (await stub.fetch("https://do/espera")).json<{ lista: { uid: string }[] }>();
+  const live = await env.DB.prepare("SELECT id FROM sessions WHERE room_id = ? AND status = 'live'").bind(room.id).first<{ id: string }>();
+  if (!live || !lista.length) return 0;
+  await env.DB.prepare("UPDATE solicitudes SET estado = 'admitida', resuelta_at = unixepoch() WHERE session_id = ? AND estado = 'pendiente'").bind(live.id).run();
+  await Promise.all(lista.map((e) => stub.fetch("https://do/espera-quitar", { method: "POST", body: JSON.stringify({ uid: e.uid, decision: "pasa" }) })));
+  return lista.length;
+}
+
+rooms.get("/api/rooms/:slug/espera", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const room = await c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(c.req.param("slug")).first<Room>();
+  if (!room || room.owner_id !== user.id) return c.json({ error: "forbidden" }, 403);
+  const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
+  return c.json(await (await stub.fetch("https://do/espera")).json(), 200, { "Cache-Control": "no-store" });
+});
+
+rooms.post("/api/rooms/:slug/espera", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const room = await c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(c.req.param("slug")).first<Room>();
+  if (!room || room.owner_id !== user.id) return c.json({ error: "forbidden" }, 403);
+  const { user_id, accion } = await c.req.json<{ user_id: string; accion: "pasar" | "negar" | "bloquear" }>().catch(() => ({ user_id: "", accion: "" as never }));
+  if (!["pasar", "negar", "bloquear"].includes(accion)) return c.json({ error: "accion_invalida" }, 400);
+  if (accion === "pasar" && user_id === "todos") return c.json({ ok: true, pasaron: await dejarPasarATodos(c.env, room) });
+  if (!user_id || user_id === user.id) return c.json({ error: "user_id_requerido" }, 400);
+  const live = await c.env.DB.prepare("SELECT id FROM sessions WHERE room_id = ? AND status = 'live'").bind(room.id).first<{ id: string }>();
+  const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
+  if (accion === "bloquear") {
+    await bloquear(c.env, room.owner_id, user_id, { room_id: room.id, room_slug: room.slug, session_id: live?.id ?? null, origen: "espera" });
+    return c.json({ ok: true });
+  }
+  if (live) {
+    await c.env.DB.prepare("UPDATE solicitudes SET estado = ?, resuelta_at = unixepoch() WHERE session_id = ? AND user_id = ?")
+      .bind(accion === "pasar" ? "admitida" : "rechazada", live.id, user_id).run();
+  }
+  await stub.fetch("https://do/espera-quitar", { method: "POST", body: JSON.stringify({ uid: user_id, decision: accion === "pasar" ? "pasa" : "no" }) });
+  return c.json({ ok: true });
 });
 
 const MAX_COMMENT_LENGTH = 240;
@@ -633,18 +714,12 @@ rooms.post("/api/rooms/:slug/block", async (c) => {
 
   const { user_id: targetUserId } = await c.req.json<{ user_id: string }>().catch(() => ({ user_id: "" }));
   if (!targetUserId) return c.json({ error: "user_id_requerido" }, 400);
-  // Bloquear es permanente: además de impedir que vuelva a entrar (ya
-  // validado en /pass y /comment vía isBlocked), se le quita cualquier aviso
-  // pendiente y se corta su conexión en vivo ahora mismo — "no le vuelve a
-  // mandar nada" no puede ser parcial.
-  await c.env.DB.batch([
-    c.env.DB.prepare("INSERT OR IGNORE INTO blocked_viewers (room_id, user_id) VALUES (?, ?)").bind(room.id, targetUserId),
-    c.env.DB.prepare("DELETE FROM notify_me WHERE room_id = ? AND user_id = ?").bind(room.id, targetUserId),
-  ]);
-
-  const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
-  await stub.fetch("https://do/kick-user", { method: "POST", body: JSON.stringify({ user_id: targetUserId, reason: "blocked" }) });
-
+  // Bloquear es completo y para todas sus salas: se corta su video y su
+  // audio en el SFU, se le vence la hora y su link le deja de existir. Queda
+  // en la bitácora con fecha, sala y transmisión (ver lib/puerta.ts).
+  const live = await c.env.DB.prepare("SELECT id FROM sessions WHERE room_id = ? AND status = 'live'").bind(room.id).first<{ id: string }>();
+  const fila = await bloquear(c.env, room.owner_id, targetUserId, { room_id: room.id, room_slug: room.slug, session_id: live?.id ?? null, origen: "sala" });
+  if (!fila) return c.json({ error: "no_se_puede" }, 400);
   return c.json({ ok: true });
 });
 
@@ -657,7 +732,8 @@ rooms.post("/api/rooms/:slug/unblock", async (c) => {
 
   const { user_id: targetUserId } = await c.req.json<{ user_id: string }>().catch(() => ({ user_id: "" }));
   if (!targetUserId) return c.json({ error: "user_id_requerido" }, 400);
-  await c.env.DB.prepare("DELETE FROM blocked_viewers WHERE room_id = ? AND user_id = ?").bind(room.id, targetUserId).run();
+  const b = await c.env.DB.prepare("SELECT id FROM bloqueos WHERE owner_id = ? AND user_id = ? AND quitado_at IS NULL").bind(room.owner_id, targetUserId).first<{ id: string }>();
+  if (b) await quitarBloqueo(c.env, room.owner_id, b.id);
   return c.json({ ok: true });
 });
 
@@ -871,8 +947,8 @@ rooms.get("/api/rooms/:slug/viewers", async (c) => {
     c.env.DB.prepare(
       `SELECT from_user as user_id, COALESCE(SUM(amount_cents), 0) as cents FROM tips WHERE session_id = ? AND from_user IN (${placeholders}) GROUP BY from_user`
     ).bind(session.id, ...uids).all<{ user_id: string; cents: number }>(),
-    c.env.DB.prepare(`SELECT user_id FROM blocked_viewers WHERE room_id = ? AND user_id IN (${placeholders})`)
-      .bind(room.id, ...uids).all<{ user_id: string }>(),
+    c.env.DB.prepare(`SELECT user_id FROM bloqueos WHERE owner_id = ? AND quitado_at IS NULL AND user_id IN (${placeholders})`)
+      .bind(room.owner_id, ...uids).all<{ user_id: string }>(),
     c.env.DB.prepare(`SELECT user_id FROM muted_viewers WHERE room_id = ? AND user_id IN (${placeholders})`)
       .bind(room.id, ...uids).all<{ user_id: string }>(),
   ]);

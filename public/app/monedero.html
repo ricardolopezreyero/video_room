@@ -62,6 +62,7 @@
   <a href="/?ver=1">Inicio</a>
   <a href="/app/estadisticas">Estadísticas</a>
   <a href="/app/transacciones">Transacciones</a>
+  <a href="/app/bitacora">Bitácora</a>
   <a href="/app/materiales">Materiales</a>
   <a href="/app/faq">FAQ</a>
 </div>
@@ -433,6 +434,23 @@ function renderRoom(room) {
       </div>
     </div>
     <div style="margin-top:22px; padding-top:20px; border-top:.5px solid color-mix(in srgb, var(--tinta) 8%, transparent);">
+      <div class="label">Quién entra</div>
+      <p class="muted" style="margin:4px 0 12px;">Tú decides si tu link está abierto o si tú dejas pasar a cada quien. Nadie paga mientras espera.</p>
+      <div class="price-grid puerta-grid" id="puerta-grid">
+        <button data-puerta="libre" class="${(room.puerta || 'libre') === 'libre' ? 'active' : ''}"><strong>Entrada libre</strong><span>quien tiene tu link paga y entra</span></button>
+        <button data-puerta="espera" class="${room.puerta === 'espera' ? 'active' : ''}"><strong>Sala de espera</strong><span>tocan la puerta y tú los dejas pasar</span></button>
+      </div>
+      <div id="conocidos" class="conocidos" ${room.puerta === 'espera' ? '' : 'hidden'}>
+        <div class="label" style="margin-top:16px;">Tus conocidos <span class="muted" style="font-weight:400">(pasan directo, pagan igual)</span></div>
+        <div class="conocidos-alta">
+          <input id="conocidos-input" type="text" inputmode="email" autocomplete="off" placeholder="correo@ejemplo.com, otro@ejemplo.com">
+          <button class="btn-navy" id="conocidos-agregar">Agregar</button>
+        </div>
+        <ul class="conocidos-lista" id="conocidos-lista"></ul>
+      </div>
+      <p class="muted" style="margin:12px 0 0;">¿Quién ha entrado, cuánto se quedó y a quién bloqueaste? Todo está en tu <a class="app-nav-link" href="/app/bitacora">Bitácora →</a></p>
+    </div>
+    <div style="margin-top:22px; padding-top:20px; border-top:.5px solid color-mix(in srgb, var(--tinta) 8%, transparent);">
       <div class="label">Avisar que ya casi empiezas</div>
       <p class="muted" style="margin:4px 0 12px;">
         Tienes <strong style="color:var(--tinta);">${room.notify_count}</strong> persona${room.notify_count === 1 ? '' : 's'} esperando que le${room.notify_count === 1 ? '' : 's'} avises.
@@ -490,6 +508,56 @@ function renderRoom(room) {
     if (j.error) return alert('No se pudo cambiar la URL.');
     loadRoom(false);
   };
+
+  // La puerta: libre o con sala de espera; con espera, la lista de conocidos.
+  document.querySelectorAll('#puerta-grid button').forEach((b) => {
+    b.onclick = async () => {
+      const puerta = b.dataset.puerta;
+      if (puerta === (room.puerta || 'libre')) return;
+      const ok = await saveSettings({ puerta }, puerta === 'espera'
+        ? '🚪 Listo: ahora tú dejas pasar a cada quien. Tus conocidos pasan directo.'
+        : '✅ Entrada libre: quien tiene tu link paga y entra.');
+      if (!ok) return;
+      room.puerta = puerta;
+      document.querySelectorAll('#puerta-grid button').forEach((x) => x.classList.toggle('active', x === b));
+      document.getElementById('conocidos').hidden = puerta !== 'espera';
+      if (puerta === 'espera') cargarConocidos();
+    };
+  });
+  const escCo = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  async function cargarConocidos() {
+    const ul = document.getElementById('conocidos-lista');
+    const r = await fetch('/api/cuenta/conocidos').then((x) => x.json()).catch(() => ({ conocidos: [] }));
+    const lista = r.conocidos || [];
+    ul.innerHTML = lista.length
+      ? lista.map((c) => `<li><span>${escCo(c.email)}</span><button type="button" aria-label="Quitar ${escCo(c.email)}" data-email="${escCo(c.email)}">×</button></li>`).join('')
+      : '<li class="vacio">Todavía no tienes conocidos. Los que agregues no esperan en la puerta.</li>';
+    ul.querySelectorAll('button[data-email]').forEach((x) => {
+      x.onclick = async () => {
+        await fetch('/api/cuenta/conocidos?email=' + encodeURIComponent(x.dataset.email), { method: 'DELETE' });
+        cargarConocidos();
+      };
+    });
+  }
+  const coInput = document.getElementById('conocidos-input');
+  const coBtn = document.getElementById('conocidos-agregar');
+  async function agregarConocidos() {
+    const correos = coInput.value.trim();
+    if (!correos || coBtn.disabled) return;
+    coBtn.disabled = true;
+    const r = await fetch('/api/cuenta/conocidos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correos }) }).then((x) => x.json()).catch(() => ({}));
+    coBtn.disabled = false;
+    if (r.error === 'demasiados') return showToast(`Hasta ${r.max.toLocaleString('es-MX')} conocidos.`, 4000);
+    if (!r.ok) return showToast('No se pudo guardar.');
+    coInput.value = (r.invalidos || []).join(', ');
+    showToast(r.invalidos && r.invalidos.length
+      ? `Agregados: ${r.agregados}. Revisa estos: ${r.invalidos.join(', ')}`
+      : `✅ ${r.agregados === 1 ? 'Agregado' : `Agregados: ${r.agregados}`}.`, 4200);
+    cargarConocidos();
+  }
+  coBtn.onclick = agregarConocidos;
+  coInput.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); agregarConocidos(); } };
+  if (room.puerta === 'espera') cargarConocidos();
 
   // Precio, membresía y meta: un toque y queda guardado.
   async function saveSettings(patch, okMsg) {

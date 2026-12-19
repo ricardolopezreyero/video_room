@@ -133,6 +133,8 @@
     pintar();
   }
   let miPase = null; // lo que contestó /pass al entrar: hasta cuándo vale, cortesía, miembro
+  // La puerta: sala de espera (quien ve) y quién está tocando (el creador).
+  let esperandoPuerta = false, renovTimer = null, precioHoraCents = 2000, listaEspera = [];
   let relojVistaTimer = null;
   let handRaiseTimer = null;
 
@@ -295,6 +297,8 @@
   }
 
   function handleKicked(reason) {
+    // Bloqueado: sin aviso, de regreso al inicio (el link ya no existe para esta cuenta).
+    if (reason === "blocked") { location.replace("/"); return; }
     limpiarPalabra();
     if (pc) { try { pc.close(); } catch {} pc = null; }
     stopViewerQualityMonitor();
@@ -310,6 +314,12 @@
       $("btn-enter").style.display = "none";
       $("btn-notify").style.display = "none";
       toast("🚫 El anfitrión te bloqueó de esta sala.", 6000);
+    } else if (reason === "vencido") {
+      clearTimeout(renovTimer);
+      quitarBandaHora();
+      sub.textContent = "Tu hora terminó. Si quieres seguir, toca para otra hora.";
+      $("btn-enter").textContent = `Otra hora · ${pesosHora()}`;
+      $("btn-enter").style.display = "block";
     } else if (reason === "kicked") {
       sub.textContent = "El anfitrión te sacó de la sala en vivo. Puedes volver a entrar si quieres.";
       $("btn-enter").style.display = "block";
@@ -319,6 +329,165 @@
       $("btn-enter").style.display = "block";
       toast("📱 Otro dispositivo con tu cuenta empezó a ver esta sala.", 6000);
     }
+  }
+
+  // ── La puerta, del lado de quien entra ──
+  function pesosHora() { return "$" + Math.round(precioHoraCents / 100).toLocaleString("es-MX"); }
+  function esperarEnLaPuerta() {
+    esperandoPuerta = true;
+    overlay.style.display = "flex";
+    sub.textContent = "Tocaste la puerta. En cuanto te dejen pasar, entras solo. No se te cobra nada mientras esperas.";
+    const be = $("btn-enter");
+    be.style.display = "block";
+    be.disabled = true;
+    be.textContent = "Esperando a que te dejen pasar…";
+    be.classList.add("tocando");
+  }
+  function enLaPuerta(decision) {
+    if (!esperandoPuerta) return;
+    esperandoPuerta = false;
+    const be = $("btn-enter");
+    be.classList.remove("tocando");
+    be.disabled = false;
+    if (decision === "pasa") {
+      be.textContent = enterLabel;
+      toast("🚪 Te dejaron pasar. Entrando…", 3500);
+      be.click();
+    } else noPaso();
+  }
+  function noPaso() {
+    esperandoPuerta = false;
+    sub.textContent = "Esta vez no se pudo entrar a esta transmisión. No se te cobró nada.";
+    $("btn-enter").style.display = "none";
+  }
+
+  // ── La hora: 5 minutos antes de que termine se ofrece la siguiente. Miembros
+  // y cortesía la renuevan solos, sin pagar. Al terminar, el servidor corta.
+  function programarRenovacion() {
+    clearTimeout(renovTimer);
+    if (isOwner || !miPase || !miPase.expires_at) return;
+    const falta = miPase.expires_at * 1000 - Date.now() - 5 * 60 * 1000;
+    renovTimer = setTimeout(async () => {
+      if (miPase.member || miPase.cortesia) {
+        const r = await api(`/api/rooms/${slug}/pass`, { body: { device_id: "web", renovar: true } }).catch(() => ({}));
+        if (r.ok && r.expires_at) { miPase = Object.assign({}, miPase, { expires_at: r.expires_at }); programarRenovacion(); }
+        return;
+      }
+      mostrarBandaHora();
+    }, Math.max(1000, falta));
+  }
+  function quitarBandaHora() { const b = $("banda-hora"); if (b) b.remove(); }
+  function mostrarBandaHora() {
+    quitarBandaHora();
+    const b = document.createElement("div");
+    b.id = "banda-hora";
+    b.className = "banda-hora";
+    b.setAttribute("role", "status");
+    b.innerHTML = `<span>Tu hora termina a las <b>${horaCDMX(miPase.expires_at)}</b>.</span>
+      <button type="button" class="banda-hora-si">Seguir otra hora · ${pesosHora()}</button>
+      <button type="button" class="banda-hora-x" aria-label="Cerrar">×</button>`;
+    document.body.appendChild(b);
+    b.querySelector(".banda-hora-x").onclick = quitarBandaHora;
+    const si = b.querySelector(".banda-hora-si");
+    si.onclick = async () => {
+      if (si.disabled) return;
+      si.disabled = true;
+      const r = await api(`/api/rooms/${slug}/pass`, { body: { device_id: "web", renovar: true } }).catch(() => ({ error: "red" }));
+      si.disabled = false;
+      if (r.error === "saldo_insuficiente") {
+        const falta = Math.max(0, precioHoraCents - gastableDe(me, r));
+        toast(`Te faltan ${pesos(falta)} para otra hora. Te llevamos a recargar y te regresamos aquí.`, 5000);
+        return irARecargar(falta);
+      }
+      if (r.error || !r.expires_at) return toast("No se pudo. No se te cobró nada; intenta de nuevo.");
+      miPase = Object.assign({}, miPase, { expires_at: r.expires_at });
+      if (r.charged) restarGastable(precioHoraCents);
+      quitarBandaHora();
+      programarRenovacion();
+      toast(`🎟️ Listo: sigues hasta las ${horaCDMX(r.expires_at)}. Tu recibo va en camino.`, 5000);
+    };
+  }
+
+  // ── La puerta, del lado del creador: quién está tocando ──
+  function actualizarEspera(lista, nuevo) {
+    listaEspera = lista;
+    let btn = $("btn-espera");
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.id = "btn-espera";
+      btn.type = "button";
+      btn.className = "btn-espera";
+      btn.title = "Quién está tocando la puerta";
+      btn.onclick = abrirEspera;
+      studioBar.appendChild(btn);
+    }
+    btn.textContent = `🚪 ${lista.length}`;
+    btn.style.display = lista.length ? "" : "none";
+    const quien = nuevo && lista.find((e) => e.uid === nuevo);
+    if (quien) toast(`🚪 ${quien.nombre} está tocando la puerta.`, 4500);
+    if ($("espera-sheet")) pintarEspera();
+  }
+  function abrirEspera() {
+    let sheet = $("espera-sheet");
+    if (!sheet) {
+      sheet = document.createElement("div");
+      sheet.id = "espera-sheet";
+      sheet.className = "sheet";
+      sheet.innerHTML = `<div class="sheet-inner">
+        <h3>🚪 Tocando la puerta</h3>
+        <p class="espera-nota">Nadie paga hasta que lo dejas pasar. Bloquear es para siempre y en todas tus salas.</p>
+        <ul id="espera-list" class="donor-list"></ul>
+        <div class="espera-pie"><button type="button" id="espera-todos">Dejar pasar a todos</button><button type="button" id="espera-cerrar">Cerrar</button></div>
+      </div>`;
+      document.body.appendChild(sheet);
+      $("espera-cerrar").onclick = () => sheet.remove();
+      $("espera-todos").onclick = async () => {
+        await api(`/api/rooms/${slug}/espera`, { body: { user_id: "todos", accion: "pasar" } });
+        toast("🚪 Pasaron todos.");
+      };
+    }
+    sheet.style.display = "flex";
+    pintarEspera();
+  }
+  function pintarEspera() {
+    const ul = $("espera-list");
+    if (!ul) return;
+    ul.innerHTML = "";
+    if (!listaEspera.length) {
+      ul.innerHTML = '<p class="viewers-empty">Nadie está tocando ahora.</p>';
+      $("espera-todos").style.display = "none";
+      return;
+    }
+    $("espera-todos").style.display = "";
+    listaEspera.forEach((e) => {
+      const li = document.createElement("li");
+      li.className = "donor-row";
+      const av = e.avatar_url ? Object.assign(document.createElement("img"), { src: e.avatar_url }) : document.createElement("div");
+      av.className = "donor-avatar";
+      li.appendChild(av);
+      const info = document.createElement("div");
+      info.className = "donor-info";
+      const n = document.createElement("div"); n.className = "donor-name"; n.textContent = e.nombre;
+      const m = document.createElement("div"); m.className = "espera-correo"; m.textContent = e.email;
+      info.append(n, m);
+      li.appendChild(info);
+      const acc = document.createElement("div");
+      acc.className = "viewer-row-actions espera-acciones";
+      const decidir = async (accion) => {
+        if (accion === "bloquear" && !confirm(`¿Bloquear a ${e.nombre} (${e.email})? No podrá volver a entrar a ninguna de tus salas. Queda anotado en tu bitácora.`)) return;
+        acc.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        await api(`/api/rooms/${slug}/espera`, { body: { user_id: e.uid, accion } });
+        toast(accion === "pasar" ? `✅ ${e.nombre} pasa.` : accion === "negar" ? `${e.nombre} no pasa esta vez.` : `🚫 ${e.nombre} quedó bloqueado.`);
+      };
+      [["pasar", "Pasar", "si"], ["negar", "No esta vez", ""], ["bloquear", "Bloquear", "danger"]].forEach(([a, t, cls]) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = t; if (cls) b.className = cls;
+        b.onclick = () => decidir(a);
+        acc.appendChild(b);
+      });
+      li.appendChild(acc);
+      ul.appendChild(li);
+    });
   }
 
   function requireLogin() {
@@ -381,6 +550,12 @@
         else presenceCountEl.textContent = msg.count;
       } else if (msg.type === "kicked") {
         handleKicked(msg.reason);
+      } else if (msg.type === "puerta") {
+        enLaPuerta(msg.decision);
+      } else if (msg.type === "pase_vencido") {
+        handleKicked("vencido");
+      } else if (msg.type === "espera") {
+        if (isOwner) actualizarEspera(msg.lista || [], msg.nuevo);
       } else if (msg.type === "entrada") {
         if (isOwner) {
           toast(msg.cortesia ? `${msg.name} entró (cortesía)` : msg.member ? `${msg.name} entró (miembro)` : `+${pesos(msg.creator_cents ?? 1000)} · ${msg.name} entró`);
@@ -3345,6 +3520,9 @@
       tipOptions = offer.tip_options_cents || tipOptions;
       const price = Math.round((offer.price_cents || 2000) / 100);
       $("btn-enter").textContent = offer.member_until ? "Entrar · eres miembro" : offer.cortesia || !offer.price_cents ? "Entrar · gratis" : `Entrar · $${price} la hora`;
+      precioHoraCents = offer.price_cents || 2000;
+      // Sala con sala de espera: se toca la puerta (nadie paga mientras espera).
+      if (status.room.puerta === "espera" && !offer.member_until && !offer.cortesia && !isOwner) $("btn-enter").textContent = `Tocar la puerta · ${pesosHora()} la hora`;
       enterLabel = $("btn-enter").textContent;
       // Volvió del login con la intención de entrar: si la entrada no cuesta
       // (cortesía o miembro), entra sola; si cuesta, se queda a un toque.
@@ -3419,8 +3597,12 @@
         return irARecargar(falta);
       }
       if (res.error === "sala_cerrada") { endConnecting(); return toast("La sala cerró hace un momento. No se te cobró nada."); }
+      if (res.error === "en_espera") { endConnecting(); return esperarEnLaPuerta(); }
+      if (res.error === "no_paso") { endConnecting(); return noPaso(); }
+      if (res.error === "not_found") { location.replace("/"); return; }
       if (res.error) { endConnecting(); return toast("No se pudo entrar. No se te cobró nada; intenta de nuevo."); }
       miPase = res;
+      programarRenovacion();
       reabrirWs();
       await startSubscribing();
       if (res.charged && res.expires_at) toast(`🎟️ Adentro. Tu hora vale hasta las ${horaCDMX(res.expires_at)}; puedes salir y volver. Tu recibo va en camino a tu correo.`, 6500);
@@ -3634,7 +3816,7 @@
       chat: () => chat,
       hojaDinero: (o) => openTipSheet(o || {}),
       // La vista de quien ve, sin servidor de video (el video lo pone la prueba).
-      comoEspectador: (pase) => { miPase = pase || miPase; overlay.style.display = "none"; document.body.classList.remove("puerta"); mostrarVistaEspectador(); },
+      comoEspectador: (pase) => { miPase = pase || miPase; programarRenovacion(); overlay.style.display = "none"; document.body.classList.remove("puerta"); mostrarVistaEspectador(); },
       vista: () => abrirHojaVista(),
       sinVideo: (on) => { effectiveTier = on ? "off" : "low"; pintarSinVideo(); },
       sonido: () => ({ silenciado, volumen, audioCalidad, muted: player.muted, volume: player.volume }),

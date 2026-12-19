@@ -14,6 +14,9 @@ export interface EventoMonedero {
   nombre: string;
   avatar_url: string | null;
   mensaje: string;
+  /** Para la bitácora: correo de quien pagó y en qué sala. */
+  email?: string;
+  sala?: string;
   /** Lo que tiene ganado después de este peso. */
   ganado_cents: number;
   /** Segundos Unix. */
@@ -44,6 +47,14 @@ export class MonederoDurableObject {
         try { ws.send(data); a++; } catch { /* se limpia solo */ }
       }
       return Response.json({ ok: true, avisados: a });
+    }
+    // Avisos de la bitácora (entradas, minutos, bloqueos): tal cual, a sus pantallas.
+    if (url.pathname === "/aviso" && request.method === "POST") {
+      const data = await request.text();
+      for (const ws of this.state.getWebSockets()) {
+        try { ws.send(data); } catch { /* se limpia solo */ }
+      }
+      return Response.json({ ok: true });
     }
     if (url.pathname === "/conectados") return Response.json({ n: this.state.getWebSockets().length });
     return new Response("not found", { status: 404 });

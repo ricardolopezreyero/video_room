@@ -23,7 +23,7 @@ describe("invitar a los que no han entrado", () => {
       env.DB.prepare("INSERT INTO passes (id, session_id, user_id, expires_at, device_id) VALUES ('p3', ?, ?, unixepoch() - 10, 'd')").bind(vieja, bloqueado),
       env.DB.prepare("INSERT INTO memberships (id, room_id, user_id, price_cents, creator_cents, expires_at) VALUES ('m1', ?, ?, 10000, 8000, unixepoch() + 86400)").bind(room.id, miembro),
       env.DB.prepare("INSERT INTO avisos_bajas (room_id, user_id) VALUES (?, ?)").bind(room.id, baja),
-      env.DB.prepare("INSERT INTO blocked_viewers (room_id, user_id) VALUES (?, ?)").bind(room.id, bloqueado),
+      env.DB.prepare("INSERT INTO bloqueos (id, owner_id, user_id) VALUES ('blq_t', ?, ?)").bind(owner, bloqueado),
     ]);
     void ajeno;
     const r = await env.DB.prepare("SELECT * FROM rooms WHERE id = ?").bind(room.id).first<Room>();
@@ -41,7 +41,11 @@ describe("invitar a los que no han entrado", () => {
     const jpeg = "data:image/jpeg;base64," + btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 0xff, 0xd9));
     const uno = await post({ foto: jpeg });
     expect(await uno.json()).toMatchObject({ ok: true, numero: 1, gente: 3, con_foto: true, restantes: 2 });
-    const foto = await app.request(`/invitacion-foto/${sesion}-1.jpg`, {}, env);
+    // El nombre adivinable (id público + número) ya no existe; el real lleva un sufijo al azar.
+    expect((await app.request(`/invitacion-foto/${sesion}-1.jpg`, {}, env)).status).toBe(404);
+    const guardada = (await (env as unknown as { MEDIOS: R2Bucket }).MEDIOS.list({ prefix: `invitaciones/${sesion}-1-` })).objects[0];
+    expect(guardada?.key).toMatch(/-1-[a-z0-9]{12}\.jpg$/);
+    const foto = await app.request(`/invitacion-foto/${guardada.key.slice("invitaciones/".length)}`, {}, env);
     expect(foto.status).toBe(200);
     expect(foto.headers.get("content-type")).toBe("image/jpeg");
     expect((await app.request(`/invitacion-foto/..%2Fmusica-1.jpg`, {}, env)).status).toBe(404);

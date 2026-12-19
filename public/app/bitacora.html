@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Bitácora — veme.la</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://login.capitaltorreon.com">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="/style.css">
+<script src="/veloz.js"></script>
+</head>
+<body class="app-shell">
+<!-- RLR · La bitácora del creador: quién entró, cuánto se quedó, cada peso y cada bloqueo. En vivo. -->
+<nav class="nav">
+  <a class="logo" href="/app/monedero"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></a>
+  <div style="display:flex; align-items:center; gap:10px;">
+    <div class="user-chip" id="user-chip" style="display:none;">
+      <img class="user-avatar" id="user-avatar" src="" alt="" onerror="this.style.visibility='hidden'">
+      <span class="user-name" id="user-name"></span>
+      <button class="icon-btn" id="btn-logout" title="Cerrar sesión" aria-label="Cerrar sesión">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+      </button>
+    </div>
+  </div>
+</nav>
+<div class="app-subnav">
+  <a href="/?ver=1">Inicio</a>
+  <a href="/app/monedero">Monedero</a>
+  <a href="/app/estadisticas">Estadísticas</a>
+  <a href="/app/transacciones">Transacciones</a>
+  <a href="/app/materiales">Materiales</a>
+  <a href="/app/faq">FAQ</a>
+</div>
+<div class="app-wrap bt-wrap" id="app">
+  <div class="bt-cabeza">
+    <h1>Bitácora</h1>
+    <span class="bt-vivo" id="bt-vivo" hidden><i></i>En vivo</span>
+  </div>
+  <p class="muted" style="margin-top:-8px;">Quién entró a tus salas, cuánto tiempo se quedó, cada peso que te dio y a quién bloqueaste. Se mueve sola mientras pasa. Es tuya: la descargas completa cuando quieras.</p>
+  <div id="content">Cargando…</div>
+</div>
+<div class="app-toast" id="app-toast"></div>
+<script>
+(function () {
+  "use strict";
+  var _k = "eye", _rev = 181218;
+
+  function showToast(msg, ms) {
+    var el = document.getElementById('app-toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    setTimeout(function () { el.classList.remove('show'); }, ms || 3200);
+  }
+  function esc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  }
+  function pesos(cents) {
+    var c = Math.round(Number(cents) || 0);
+    return '$' + (c / 100).toLocaleString('es-MX', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+  }
+  function fecha(s) {
+    if (!s) return '—';
+    return new Date(s * 1000).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+  function fechaCorta(s) {
+    if (!s) return '—';
+    return new Date(s * 1000).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function tiempo(seg, medido) {
+    if (!medido) return '<span class="bt-dim" title="Antes de que la bitácora midiera el tiempo">sin medir</span>';
+    seg = Number(seg) || 0;
+    if (seg < 60) return seg ? seg + ' s' : '0 min';
+    var h = Math.floor(seg / 3600), m = Math.round((seg % 3600) / 60);
+    return h ? h + ' h ' + m + ' min' : m + ' min';
+  }
+  function persona(nombre, email) {
+    return '<div class="bt-persona"><b>' + esc(nombre || 'Sin nombre') + '</b><span>' + esc(email || '') + '</span></div>';
+  }
+  function sala(slug) { return slug ? '<a class="bt-sala" href="/' + esc(slug) + '">/' + esc(slug) + '</a>' : '—'; }
+
+  var COMO = { pago: 'Pagó', miembro: 'Miembro', cortesia: 'Cortesía' };
+  var PASO = { libre: '', conocido: 'Conocido', admitido: 'Lo dejaste pasar' };
+  var TIPO = { ganancia_entrada: 'Entrada', propina_recibida: 'Propina', ganancia_membresia: 'Membresía', entrada: 'Entrada', propina: 'Propina', membresia: 'Membresía' };
+  var ORIGEN = { sala: 'En vivo', espera: 'Sala de espera', bitacora: 'Bitácora' };
+
+  var TABLAS = {
+    entradas: {
+      titulo: 'Entradas', vacio: 'Aquí aparece cada persona que entra a tus transmisiones.',
+      cols: ['Entró', 'Persona', 'Sala', 'Transmisión', 'Cómo entró', 'Tiempo', 'Pagó', 'Propinas'],
+      clave: function (f) { return f.session_id + '|' + f.user_id; },
+      fila: function (f) {
+        var como = (COMO[f.como] || '') + (PASO[f.paso] ? ' · ' + PASO[f.paso] : '');
+        return '<td>' + fecha(f.entro_at) + '</td><td>' + persona(f.nombre, f.email) + '</td><td>' + sala(f.room_slug) + '</td><td>' + fechaCorta(f.transmision_at) + '</td>' +
+          '<td><span class="tx-badge">' + esc(como) + '</span></td><td class="bt-tiempo">' + tiempo(f.segundos, f.medido) + '</td>' +
+          '<td class="tx-amount pos">' + (f.pagado_cents ? pesos(f.pagado_cents) : '—') + '</td><td class="tx-amount pos">' + (f.propinas_cents ? pesos(f.propinas_cents) : '—') + '</td>';
+      },
+    },
+    dinero: {
+      titulo: 'Dinero', vacio: 'Aquí aparece cada peso que te dan: entradas, propinas y membresías, con su hora exacta.',
+      cols: ['Fecha y hora', 'Qué fue', 'Persona', 'Sala', 'Pagó', 'Te tocó', 'Mensaje'],
+      clave: function (f) { return f.id; },
+      fila: function (f) {
+        return '<td>' + fecha(f.created_at) + '</td><td><span class="tx-badge">' + esc(TIPO[f.type] || '') + '</span></td><td>' + persona(f.nombre, f.email) + '</td><td>' + sala(f.room_slug) + '</td>' +
+          '<td>' + pesos(f.pago_cents) + '</td><td class="tx-amount pos">+' + pesos(f.te_toca_cents) + '</td><td class="bt-mensaje">' + esc(f.mensaje || '') + '</td>';
+      },
+    },
+    bloqueados: {
+      titulo: 'Bloqueados', vacio: 'Nadie bloqueado. Si bloqueas a alguien (en vivo o desde la sala de espera), queda aquí con la fecha, la sala y la transmisión.',
+      cols: ['Cuándo', 'Persona', 'Sala', 'Desde', 'Intentos de volver', 'Estado', ''],
+      clave: function (f) { return f.id; },
+      fila: function (f) {
+        var intento = f.intentos ? f.intentos + (f.ultimo_intento_at ? ' · último ' + fechaCorta(f.ultimo_intento_at) : '') : '0';
+        var estado = f.quitado_at ? '<span class="bt-dim">Quitado ' + fechaCorta(f.quitado_at) + '</span>' : '<span class="tx-badge bt-bloq">Bloqueado</span>';
+        var accion = f.quitado_at ? '' : '<button class="btn-ghost bt-quitar" data-quitar="' + esc(f.id) + '" data-nombre="' + esc(f.nombre || f.email || '') + '">Quitar bloqueo</button>';
+        return '<td>' + fecha(f.created_at) + '</td><td>' + persona(f.nombre, f.email) + '</td><td>' + sala(f.room_slug) + '</td><td>' + esc(ORIGEN[f.origen] || '') + '</td>' +
+          '<td>' + intento + '</td><td>' + estado + '</td><td>' + accion + '</td>';
+      },
+    },
+  };
+
+  var POR_PAGINA = 50;
+  var estado = { tab: 'entradas', pagina: 1, total: 0, filas: [] };
+  var nuevos = { entradas: 0, dinero: 0, bloqueados: 0 };
+  var resumen = {};
+
+  function tabDeHash() {
+    var h = (location.hash || '').slice(1);
+    return TABLAS[h] ? h : 'entradas';
+  }
+
+  function pintarResumen() {
+    var horas = Math.round((resumen.segundos || 0) / 360) / 10;
+    document.getElementById('bt-resumen').innerHTML =
+      '<div><b>' + (resumen.personas || 0).toLocaleString('es-MX') + '</b><span>personas</span></div>' +
+      '<div><b>' + (resumen.entradas || 0).toLocaleString('es-MX') + '</b><span>entradas</span></div>' +
+      '<div><b>' + horas.toLocaleString('es-MX') + ' h</b><span>vistas</span></div>' +
+      '<div><b>' + pesos(resumen.cents || 0) + '</b><span>recibido</span></div>' +
+      '<div><b>' + (resumen.bloqueados || 0).toLocaleString('es-MX') + '</b><span>bloqueados</span></div>';
+  }
+
+  function pintarTabs() {
+    document.querySelectorAll('.bt-tab').forEach(function (b) {
+      var t = b.dataset.tab;
+      b.classList.toggle('active', t === estado.tab);
+      b.setAttribute('aria-selected', t === estado.tab ? 'true' : 'false');
+      var n = b.querySelector('i');
+      n.textContent = nuevos[t] ? '+' + nuevos[t] : '';
+      n.hidden = !nuevos[t];
+    });
+  }
+
+  function htmlFila(tab, f, vivo) {
+    var def = TABLAS[tab];
+    return '<tr data-k="' + esc(def.clave(f)) + '"' + (vivo ? ' class="tx-live"' : '') + '>' + def.fila(f) + '</tr>';
+  }
+
+  function pintarTabla() {
+    var def = TABLAS[estado.tab];
+    document.getElementById('bt-thead').innerHTML = '<tr>' + def.cols.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr>';
+    var tbody = document.getElementById('bt-tbody');
+    tbody.innerHTML = estado.filas.length
+      ? estado.filas.map(function (f) { return htmlFila(estado.tab, f, false); }).join('')
+      : '<tr><td colspan="' + def.cols.length + '" class="tx-empty">' + def.vacio + '</td></tr>';
+    var paginas = Math.max(1, Math.ceil(estado.total / POR_PAGINA));
+    document.getElementById('bt-pagina').textContent = 'Página ' + estado.pagina.toLocaleString('es-MX') + ' de ' + paginas.toLocaleString('es-MX') + ' · ' + estado.total.toLocaleString('es-MX') + ' en total';
+    document.getElementById('bt-prev').disabled = estado.pagina <= 1;
+    document.getElementById('bt-next').disabled = estado.pagina >= paginas;
+    document.getElementById('bt-csv').href = '/api/bitacora/' + estado.tab + '/csv';
+  }
+
+  function cargar(tab, pagina) {
+    estado.tab = tab; estado.pagina = pagina || 1;
+    nuevos[tab] = 0;
+    pintarTabs();
+    return fetch('/api/bitacora/' + tab + '?pagina=' + estado.pagina).then(function (r) { return r.json(); }).then(function (j) {
+      if (estado.tab !== tab) return;
+      estado.filas = j.filas || []; estado.total = j.total || 0;
+      pintarTabla();
+    });
+  }
+
+  // ── En vivo: lo que llega se acomoda arriba y empuja lo demás hacia abajo.
+  // Se junta lo que llegue en el mismo instante y se pinta de un jalón, así
+  // una sala con mucha gente no ahoga la pantalla.
+  var cola = [], programado = false;
+  function encolar(tab, fila, reemplaza) {
+    cola.push({ tab: tab, fila: fila, reemplaza: reemplaza });
+    if (!programado) { programado = true; setTimeout(function () { requestAnimationFrame(vaciar); }, 250); }
+  }
+  function vaciar() {
+    programado = false;
+    var lote = cola.splice(0, cola.length);
+    var tbody = document.getElementById('bt-tbody');
+    lote.forEach(function (it) {
+      var def = TABLAS[it.tab];
+      var k = def.clave(it.fila);
+      var vista = it.tab === estado.tab && estado.pagina === 1;
+      var i = estado.filas.findIndex(function (f) { return def.clave(f) === k; });
+      if (i >= 0 && vista) {
+        estado.filas[i] = Object.assign({}, estado.filas[i], it.fila);
+        var tr = tbody.querySelector('tr[data-k="' + CSS.escape(k) + '"]');
+        if (tr) { tr.innerHTML = def.fila(estado.filas[i]); tr.classList.remove('bt-toque'); void tr.offsetWidth; tr.classList.add('bt-toque'); }
+        return;
+      }
+      if (it.reemplaza) return;
+      if (!vista) { nuevos[it.tab]++; return; }
+      estado.filas.unshift(it.fila);
+      estado.total++;
+      if (tbody.querySelector('.tx-empty')) tbody.innerHTML = '';
+      var wrap = document.createElement('tbody');
+      wrap.innerHTML = htmlFila(it.tab, it.fila, true);
+      tbody.prepend(wrap.firstElementChild);
+      while (estado.filas.length > POR_PAGINA) {
+        estado.filas.pop();
+        var ult = tbody.lastElementChild;
+        if (ult) { ult.classList.add('tx-leaving'); (function (u) { setTimeout(function () { u.remove(); }, 420); })(ult); }
+      }
+    });
+    if (estado.tab) {
+      var paginas = Math.max(1, Math.ceil(estado.total / POR_PAGINA));
+      document.getElementById('bt-pagina').textContent = 'Página ' + estado.pagina.toLocaleString('es-MX') + ' de ' + paginas.toLocaleString('es-MX') + ' · ' + estado.total.toLocaleString('es-MX') + ' en total';
+      document.getElementById('bt-next').disabled = estado.pagina >= paginas;
+    }
+    pintarTabs();
+    pintarResumen();
+  }
+
+  function recibir(m) {
+    if (m.type === 'dinero') {
+      var tipo = m.tipo === 'propina' ? 'propina_recibida' : m.tipo === 'membresia' ? 'ganancia_membresia' : 'ganancia_entrada';
+      resumen.cents = (resumen.cents || 0) + (m.cents || 0);
+      encolar('dinero', { id: 'vivo_' + m.at + '_' + Math.random().toString(36).slice(2, 8), type: tipo, created_at: m.at, nombre: m.nombre, email: m.email || '', room_slug: m.sala || '', pago_cents: m.monto_cents, te_toca_cents: m.cents, mensaje: m.mensaje || '' });
+    } else if (m.type === 'entrada' && m.fila) {
+      var f = m.fila;
+      var ya = estado.tab === 'entradas' && estado.filas.find(function (x) { return x.session_id === f.session_id && x.user_id === f.user_id; });
+      if (ya) {
+        // Renovó la hora: se suma a lo que pagó, la fila no se repite.
+        encolar('entradas', Object.assign({}, ya, { pagado_cents: (ya.pagado_cents || 0) + (f.pagado_cents || 0) }), true);
+      } else {
+        resumen.entradas = (resumen.entradas || 0) + 1;
+        encolar('entradas', Object.assign({ propinas_cents: 0 }, f));
+      }
+    } else if (m.type === 'minutos' && m.filas) {
+      m.filas.forEach(function (x) {
+        var prev = estado.tab === 'entradas' && estado.filas.find(function (f) { return f.session_id === m.session_id && f.user_id === x.user_id; });
+        if (prev) {
+          resumen.segundos = (resumen.segundos || 0) + Math.max(0, x.segundos - (prev.segundos || 0));
+          encolar('entradas', Object.assign({}, prev, { segundos: x.segundos, medido: 1 }), true);
+        }
+      });
+    } else if (m.type === 'bloqueo' && m.fila) {
+      resumen.bloqueados = Math.max(0, (resumen.bloqueados || 0) + (m.fila.quitado_at ? -1 : 1));
+      var esta = estado.tab === 'bloqueados' && estado.filas.some(function (x) { return x.id === m.fila.id; });
+      encolar('bloqueados', m.fila, !!esta);
+    }
+  }
+
+  var ws = null, latido = null;
+  function conectar() {
+    var proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(proto + '://' + location.host + '/api/wallet/vivo');
+    ws.onopen = function () {
+      document.getElementById('bt-vivo').hidden = false;
+      clearInterval(latido);
+      latido = setInterval(function () { try { ws.send('ping'); } catch (e) {} }, 30000);
+    };
+    ws.onmessage = function (ev) {
+      if (ev.data === 'pong') return;
+      try { recibir(JSON.parse(ev.data)); } catch (e) {}
+    };
+    ws.onclose = function () {
+      document.getElementById('bt-vivo').hidden = true;
+      clearInterval(latido);
+      setTimeout(conectar, 3000);
+    };
+  }
+
+  async function main() {
+    var res = await fetch('/api/wallet/me');
+    var content = document.getElementById('content');
+    if (!res.ok) {
+      content.innerHTML = '<p class="muted">Necesitas ingresar.</p><a href="/login?next=/app/bitacora"><button class="btn-primary">Ingresar con Google</button></a>';
+      return;
+    }
+    var me = await res.json();
+    document.getElementById('user-avatar').src = me.avatar_url || '';
+    document.getElementById('user-name').textContent = me.name || '';
+    document.getElementById('user-chip').style.display = 'flex';
+    document.getElementById('btn-logout').onclick = function () { window.location.href = '/auth/logout'; };
+
+    content.innerHTML =
+      '<div class="bt-resumen" id="bt-resumen"></div>' +
+      '<div class="balance-box">' +
+        '<div class="bt-barra">' +
+          '<div class="bt-tabs" role="tablist">' +
+            Object.keys(TABLAS).map(function (t) { return '<button type="button" role="tab" class="bt-tab" data-tab="' + t + '">' + TABLAS[t].titulo + ' <i hidden></i></button>'; }).join('') +
+          '</div>' +
+          '<a class="btn-navy bt-csv" id="bt-csv" href="#" download>⬇ Descargar todo (CSV)</a>' +
+        '</div>' +
+        '<div class="tx-scroll"><table class="tx-table bt-table"><thead id="bt-thead"></thead><tbody id="bt-tbody"></tbody></table></div>' +
+        '<div class="tx-pager"><button class="btn-ghost" id="bt-prev">← Anterior</button><span id="bt-pagina"></span><button class="btn-ghost" id="bt-next">Siguiente →</button></div>' +
+      '</div>';
+
+    document.querySelectorAll('.bt-tab').forEach(function (b) {
+      b.onclick = function () { history.replaceState(null, '', '#' + b.dataset.tab); cargar(b.dataset.tab, 1); };
+    });
+    document.getElementById('bt-prev').onclick = function () { cargar(estado.tab, estado.pagina - 1); };
+    document.getElementById('bt-next').onclick = function () { cargar(estado.tab, estado.pagina + 1); };
+    document.getElementById('bt-tbody').addEventListener('click', async function (e) {
+      var b = e.target.closest('[data-quitar]');
+      if (!b) return;
+      if (!confirm('¿Quitar el bloqueo a ' + b.dataset.nombre + '? Podrá volver a entrar a tus salas. El registro se queda en tu bitácora.')) return;
+      b.disabled = true;
+      var r = await fetch('/api/bitacora/bloqueados/' + encodeURIComponent(b.dataset.quitar) + '/quitar', { method: 'POST' }).then(function (x) { return x.json(); }).catch(function () { return {}; });
+      if (!r.ok) { b.disabled = false; return showToast('No se pudo. Intenta de nuevo.'); }
+      showToast('Bloqueo quitado. Queda el registro.');
+    });
+
+    resumen = await fetch('/api/bitacora/resumen').then(function (r) { return r.json(); }).catch(function () { return {}; });
+    pintarResumen();
+    await cargar(tabDeHash(), 1);
+    conectar();
+  }
+  window.addEventListener('hashchange', function () { var t = tabDeHash(); if (t !== estado.tab) cargar(t, 1); });
+  main();
+})();
+</script>
+<!-- RLR · Login de CapitalTorreon: todo funciona sin entrar; entrar solo agrega -->
+<div data-login-ct style="position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:9999"></div>
+<script src="/puente-login.js"></script>
+<script src="https://login.capitaltorreon.com/login.js" data-prefs="vr_audio_modo,vr_quality,vr_notify_minutes" defer></script>
+</body>
+</html>

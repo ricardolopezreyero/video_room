@@ -138,13 +138,13 @@ export function renderRoomPage(opts: {
       ${statusHtml}
       <p id="sub">${desc}</p>
       <div id="connect-spinner" class="connect-spinner" style="display:none"><span></span><span></span><span></span></div>
-      <button id="btn-enter" class="btn-primary" style="display:${live ? "block" : "none"}">${priceCents ? `Entrar · ${price} la hora` : "Entrar · gratis"}</button>
+      <button id="btn-enter" class="btn-primary" style="display:${live ? "block" : "none"}">${priceCents ? `${room.puerta === "espera" ? "Tocar la puerta" : "Entrar"} · ${price} la hora` : "Entrar · gratis"}</button>
       <button id="btn-membership" class="btn-ghost" style="display:none"></button>
       <button id="btn-notify" class="btn-ghost" style="display:${live ? "none" : "block"}">🔔 Avísame cuando abra</button>
       <button id="btn-start" class="btn-primary" style="display:none">🔴 Transmitir en esta sala</button>
       <p class="fineprint">${live
         ? priceCents
-          ? `Ingresas con Google en un toque. Tu hora empieza cuando cruzas la puerta y puedes salir y volver sin pagar de nuevo. De tu entrada, <strong>${paraCreador} le llegan a ${safeTitle}</strong> en ese mismo segundo; lo que le mandes adentro le llega completo. Los dos reciben su recibo por correo.`
+          ? `Ingresas con Google en un toque. Tu hora empieza cuando cruzas la puerta y puedes salir y volver sin pagar de nuevo. De tu entrada, <strong>${paraCreador} le llegan a ${safeTitle}</strong> en ese mismo segundo; lo que le mandes adentro le llega completo. Los dos reciben su recibo por correo. ${room.puerta === "espera" ? "Esta sala tiene sala de espera: tocas la puerta y no se te cobra nada hasta que te dejan pasar. " : ""}Quien transmite ve tu nombre, tu correo y cuánto tiempo estuviste.`
           : `Ingresas con Google en un toque y entras sin pagar: esta sala es cortesía de la casa. Puedes salir y volver cuando quieras. Nada se graba.`
         : "Te llega un correo y una notificación en el momento en que entre en vivo."}</p>
       ${room.venta_abierta && room.venta_precio_cents ? `<p class="sala-venta"><a href="/app/monedero?comprar=${encodeURIComponent(room.slug)}#compraventa">Este link acepta ofertas · ${pesos(room.venta_precio_cents)}</a></p>` : ""}

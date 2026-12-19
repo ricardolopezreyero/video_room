@@ -859,6 +859,39 @@ con «reducir movimiento»): el robot que rebota en el candado, el botón que se
 prende en un sitio, la llave que llena un tablero, los avisos que llegan, la
 terminal que responde.
 
+## Quién entra, quién espera y quién ya no vuelve (la puerta y la Bitácora)
+
+Si tienes el link, entras pagando. Nadie entra sin pagar, y nadie bloqueado sigue viendo.
+
+**Quién entra** (monedero → tarjeta de tu sala). Hay dos puertas:
+- **Entrada libre**: así nace la sala. Quien tiene el link paga su hora y entra.
+- **Sala de espera**: quien llega «toca la puerta» y no paga nada mientras espera. Quien transmite ve en vivo 🚪 N y decide por persona: **Pasar**, **No esta vez** o **Bloquear**. También puede **dejar pasar a todos**. Sus **conocidos** (una lista de correos, hasta 5,000) pasan directo y pagan igual.
+
+**Bloquear es completo y para siempre.**
+- Vale para todas las salas del creador.
+- Al momento se cortan el video y el audio de esa persona en el SFU, aunque su navegador no coopere. También se le vence la hora que había pagado y se le cierra el chat.
+- Para esa cuenta, el link deja de existir: la página la regresa al inicio sin aviso, y la API y el WebSocket responden 404.
+- Sin sesión no se sabe quién es; al ingresar, vuelve al link y sale al inicio.
+- Cada intento de volver queda anotado. Quitar un bloqueo solo le pone fecha: el registro se queda.
+
+**La hora se respeta.**
+- Cinco minutos antes de que termine se ofrece «Seguir otra hora». La nueva empieza donde acaba la anterior, y dos toques nunca cobran dos veces.
+- Al terminar, si no se renovó, el servidor corta el video (un minuto de gracia) y la conexión vuelve a la puerta.
+- Los miembros y la cortesía se renuevan solos, sin pagar.
+
+**Una cuenta, un aparato.** Cada sesión del SFU queda anotada con su dueño en el Durable Object de la sala (`src/durable/puerta-sala.ts`). Si la misma cuenta abre otro aparato, la sesión anterior se cierra en el SFU. Nadie puede renegociar ni cambiar la capa de una sesión que no abrió.
+
+**La Bitácora** (`/app/bitacora`, en el menú junto a Transacciones) tiene tres pestañas:
+- **Entradas**: quién entró, a qué sala y transmisión, cómo pasó, cuántos minutos se quedó, cuánto pagó y qué propinas dio.
+- **Dinero**: cada peso, con su hora exacta, quién lo dio y lo que te tocó.
+- **Bloqueados**: cuándo, desde dónde, intentos de volver, y quitar el bloqueo.
+
+Es una tabla viva: lo nuevo entra arriba y empuja lo demás hacia abajo, sin notificaciones, por el mismo WebSocket del monedero. Si llegan muchos eventos a la vez, se pintan juntos cada 250 ms. Va paginada de 50 en 50, y cada pestaña se descarga completa en CSV, en partes, sin importar el tamaño.
+
+La asistencia guarda el dueño al momento de la transmisión: si el link cambia de manos, la historia se queda con quien la vivió. Los minutos los cuenta el Durable Object cada minuto, sin contar doble dos pestañas de la misma cuenta.
+
+El aviso de privacidad y los términos lo dicen claro: quien transmite ve el nombre, el correo, el tiempo y lo que le dio cada quien. La puerta de la sala lo avisa antes de entrar.
+
 ## Monetización: tres capas, una regla por capa (historia)
 
 Revisión del 10-oct-2026 (`src/lib/pricing.ts` es la única fuente):

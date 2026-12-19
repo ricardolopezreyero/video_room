@@ -38,9 +38,12 @@ auth.post("/auth/ct", async (c) => {
   const { pase } = await c.req.json<{ pase?: string }>().catch(() => ({ pase: undefined }));
   // El pase viene emitido para el host que ve el navegador. En local, wrangler
   // pone en la URL el dominio de producción, así que también vale el Host real.
-  // "localhost" también vale siempre: un pase para localhost solo lo tiene quien
-  // entró desde su propia máquina, y abre su propia cuenta, nada más.
-  const hosts = Array.from(new Set([new URL(c.req.url).hostname, (c.req.header("host") || "").split(":")[0], "localhost", "127.0.0.1"].filter(Boolean)));
+  // Un pase emitido para localhost solo vale cuando de verdad se está en
+  // local: en producción no se acepta (un pase filtrado de una app en
+  // desarrollo no abre nada aquí).
+  const hostReal = (c.req.header("host") || "").split(":")[0];
+  const enLocal = hostReal === "localhost" || hostReal === "127.0.0.1";
+  const hosts = Array.from(new Set([new URL(c.req.url).hostname, hostReal, ...(enLocal ? ["localhost", "127.0.0.1"] : [])].filter(Boolean)));
   const quien = await verificarPase(pase, hosts);
   if (!quien) return c.json({ error: "pase_invalido" }, 401);
   const { userId, isNewUser } = await entrarConPerfil(c, { sub: quien.sub, email: quien.email, name: quien.name || quien.email.split("@")[0], picture: quien.picture || "" });
