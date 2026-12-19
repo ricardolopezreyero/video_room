@@ -66,7 +66,7 @@ export async function sendEmail(
  *  mandan uno por uno: que un correo nunca se pierda por culpa del otro. */
 export async function sendEmails(
   apiKey: string,
-  mails: { to: string; subject: string; html: string; text: string }[]
+  mails: { to: string; subject: string; html: string; text: string; unsubscribeUrl?: string }[]
 ): Promise<boolean> {
   const reales = mails.filter((m) => sePuedeEnviar(apiKey, m.to));
   if (reales.length !== mails.length) return false;
@@ -74,7 +74,7 @@ export async function sendEmails(
     const res = await fetch(`${RESEND_API}/batch`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(mails.map((m) => ({ from: FROM, to: m.to, subject: m.subject, html: m.html, text: m.text }))),
+      body: JSON.stringify(mails.map((m) => ({ from: FROM, to: m.to, subject: m.subject, html: m.html, text: m.text, ...(m.unsubscribeUrl ? { headers: { "List-Unsubscribe": `<${m.unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } } : {}) }))),
     });
     if (res.ok) return true;
     console.error("resend batch", res.status, await res.text().catch(() => ""));
@@ -216,6 +216,10 @@ interface ShellOpts {
   afterHtml?: string;
   fineprint?: string;
   unsubscribeUrl?: string;
+  /** Por qué le llega (si no es «pediste que te avisáramos»). */
+  motivo?: string;
+  /** Foto grande arriba del texto (URL pública). */
+  foto?: { src: string; alt: string };
   /** Liga al panel de interruptores (correos que se pueden apagar). */
   ajustesUrl?: string;
 }
@@ -280,7 +284,7 @@ export function renderShell(o: ShellOpts): string {
 
   const ligaAjustes = o.ajustesUrl ? `<a href="${escapeHtml(o.ajustesUrl)}" style="color:#7c8696; text-decoration:underline;">Elegir qué correos recibo</a>` : "";
   const footerText = o.unsubscribeUrl
-    ? `Recibes este correo porque pediste que te avisáramos sobre esta sala en Video Room.
+    ? `${o.motivo ? escapeHtml(o.motivo) : "Recibes este correo porque pediste que te avisáramos sobre esta sala en Video Room."}
        <a href="${escapeHtml(o.unsubscribeUrl)}" style="color:#7c8696; text-decoration:underline;">Dejar de recibir avisos de esta sala</a>${ligaAjustes ? ` · ${ligaAjustes}` : ""}.`
     : o.ajustesUrl
       ? `Recibes este correo porque es tu sala en <a href="${escapeHtml(o.appUrl)}" style="color:#7c8696; text-decoration:underline;">Video Room</a>. ${ligaAjustes}: todo empieza prendido y apagas lo que no quieras.`
@@ -319,6 +323,7 @@ export function renderShell(o: ShellOpts): string {
                   <h1 style="margin:0; font-size:24px; line-height:1.25; color:#0D1117; font-weight:800; letter-spacing:-.4px;">${escapeHtml(o.headline)}</h1>
                 </td>
               </tr></table>
+              ${o.foto ? `<img src="${escapeHtml(o.foto.src)}" width="536" alt="${escapeHtml(o.foto.alt)}" style="width:100%; max-width:536px; height:auto; display:block; border:0; border-radius:14px; margin:0 0 20px; background:#0D1117;">` : ""}
               <p style="margin:0 0 22px; font-size:15.5px; line-height:1.65; color:#44505f;">${o.bodyHtml}</p>
               ${statsHtml}
               ${detailsHtml}
@@ -863,4 +868,50 @@ export function corteSemanalEmail(opts: {
     linkUrl: `${appUrl}/app/estadisticas`,
   });
   return { subject, html, text };
+}
+
+// ---------------------------------------------------------------------------
+// «Invitar a los que no han entrado» (en vivo, hasta 3 por transmisión)
+// ---------------------------------------------------------------------------
+export function invitacionVivoEmail(opts: {
+  appUrl: string;
+  numero: 1 | 2 | 3;
+  creatorName: string;
+  creatorAvatar: string | null;
+  roomTitle: string;
+  roomUrl: string;
+  fotoUrl: string | null;
+  unsubscribeUrl: string;
+}): Mail {
+  const { appUrl, numero, creatorName, creatorAvatar, roomTitle, roomUrl, fotoUrl, unsubscribeUrl } = opts;
+  const sala = escapeHtml(roomTitle);
+  const v = {
+    1: { subject: `🔴 ${creatorName} está en vivo ahora`, badge: "🔴 En vivo ahora", head: `${creatorName} está en vivo`, body: `<strong>${sala}</strong> está transmitiendo en este momento y te quiere adentro. Entra con un toque.`, pre: `${creatorName} está transmitiendo ahora mismo.`, tone: "green" as const },
+    2: { subject: `👋 ${creatorName} sigue en vivo`, badge: "👋 Sigue en vivo", head: `Todavía alcanzas`, body: `<strong>${sala}</strong> sigue al aire. Lo que pasa adentro no se graba: si no entras ahora, no se repite.`, pre: `${creatorName} sigue al aire: todavía alcanzas.`, tone: "green" as const },
+    3: { subject: `⏳ Última llamada: ${creatorName} sigue en vivo`, badge: "⏳ Última llamada", head: `Última llamada`, body: `<strong>${sala}</strong> sigue en vivo, pero no por mucho. Es el último aviso de esta transmisión.`, pre: `Último aviso: ${creatorName} sigue en vivo.`, tone: "gold" as const },
+  }[numero];
+  const html = renderShell({
+    appUrl,
+    preheader: v.pre,
+    badgeText: v.badge,
+    tone: v.tone,
+    avatarUrl: creatorAvatar,
+    avatarAlt: creatorName,
+    headline: v.head,
+    foto: fotoUrl ? { src: fotoUrl, alt: `${creatorName} en vivo ahora` } : undefined,
+    bodyHtml: v.body,
+    ctaLabel: "Entrar a la sala",
+    linkUrl: roomUrl,
+    fineprint: "En vivo y sin grabación · puedes salir cuando quieras.",
+    unsubscribeUrl,
+    motivo: "Recibes este correo porque entraste antes a esta sala o pediste que te avisáramos.",
+  });
+  const text = renderText({
+    headline: v.subject,
+    lines: [v.body.replace(/<[^>]+>/g, "").replace(/&#61;/g, "=").replace(/&amp;/g, "&")],
+    ctaLabel: "Entrar a la sala",
+    linkUrl: roomUrl,
+    unsubscribeUrl,
+  });
+  return { subject: v.subject, html, text };
 }

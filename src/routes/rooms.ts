@@ -20,6 +20,7 @@ import {
 import { endLiveSession } from "../lib/room-lifecycle";
 import type { Env } from "../env";
 import { afterResponse } from "../lib/segundo-plano";
+import { genteSinEntrar, mandarInvitacion, guardarFotoInvitacion, MAX_INVITACIONES, ESPERA_ENTRE_INVITACIONES_S } from "../lib/invitar-vivo";
 
 export const rooms = new Hono<{ Bindings: Env }>();
 
@@ -82,6 +83,56 @@ rooms.post("/api/rooms/:slug/notify-starting", async (c) => {
 
   const count = await notifyRoomStartingSoon(c.env, room, minutes, user.name, user.avatar_url, user.email);
   return c.json({ ok: true, count });
+});
+
+// ---- «Invitar a los que no han entrado» (en vivo, hasta 3 por transmisión) ----
+async function invitacionesDe(c: { env: Env }, sessionId: string) {
+  const r = await c.env.DB.prepare("SELECT numero, enviados, con_foto, created_at FROM invitaciones_vivo WHERE session_id = ? ORDER BY numero").bind(sessionId).all<{ numero: number; enviados: number; con_foto: number; created_at: number }>();
+  return r.results;
+}
+rooms.get("/api/rooms/:slug/invitar-vivo", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const room = await c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(c.req.param("slug")).first<Room>();
+  if (!room || room.owner_id !== user.id) return c.json({ error: "forbidden" }, 403);
+  const session = await c.env.DB.prepare("SELECT * FROM sessions WHERE room_id = ? AND status = 'live'").bind(room.id).first<Session>();
+  if (!session) return c.json({ en_vivo: false, gente: 0, enviadas: [], restantes: 0, espera: 0 });
+  const [gente, enviadas] = await Promise.all([genteSinEntrar(c.env, room, session), invitacionesDe(c, session.id)]);
+  const ultima = enviadas.length ? enviadas[enviadas.length - 1].created_at : 0;
+  const espera = ultima ? Math.max(0, ultima + ESPERA_ENTRE_INVITACIONES_S - Math.floor(Date.now() / 1000)) : 0;
+  return c.json({ en_vivo: true, gente: gente.length, enviadas, restantes: MAX_INVITACIONES - enviadas.length, espera });
+});
+rooms.post("/api/rooms/:slug/invitar-vivo", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const room = await c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(c.req.param("slug")).first<Room>();
+  if (!room || room.owner_id !== user.id) return c.json({ error: "forbidden" }, 403);
+  const session = await c.env.DB.prepare("SELECT * FROM sessions WHERE room_id = ? AND status = 'live'").bind(room.id).first<Session>();
+  if (!session) return c.json({ error: "no_en_vivo" }, 409);
+  const enviadas = await invitacionesDe(c, session.id);
+  if (enviadas.length >= MAX_INVITACIONES) return c.json({ error: "ya_son_tres" }, 429);
+  const ultima = enviadas.length ? enviadas[enviadas.length - 1].created_at : 0;
+  if (ultima && Math.floor(Date.now() / 1000) - ultima < ESPERA_ENTRE_INVITACIONES_S) return c.json({ error: "espera", espera: ultima + ESPERA_ENTRE_INVITACIONES_S - Math.floor(Date.now() / 1000) }, 429);
+  const numero = (enviadas.length + 1) as 1 | 2 | 3;
+  const body = await c.req.json<{ foto?: string }>().catch(() => ({} as { foto?: string }));
+  // El número se aparta primero: dos toques al mismo tiempo no mandan doble.
+  try {
+    await c.env.DB.prepare("INSERT INTO invitaciones_vivo (id, session_id, room_id, numero) VALUES (?, ?, ?, ?)").bind(newId("inv"), session.id, room.id, numero).run();
+  } catch {
+    return c.json({ error: "espera", espera: ESPERA_ENTRE_INVITACIONES_S }, 429);
+  }
+  const fotoUrl = body.foto ? await guardarFotoInvitacion(c.env, session.id, numero, body.foto) : null;
+  if (fotoUrl) await c.env.DB.prepare("UPDATE invitaciones_vivo SET con_foto = 1 WHERE session_id = ? AND numero = ?").bind(session.id, numero).run();
+  const gente = await genteSinEntrar(c.env, room, session);
+  afterResponse(c, mandarInvitacion(c.env, room, session, numero, { name: user.name, avatar_url: user.avatar_url }, fotoUrl, gente));
+  return c.json({ ok: true, numero, gente: gente.length, con_foto: !!fotoUrl, restantes: MAX_INVITACIONES - numero });
+});
+rooms.get("/invitacion-foto/:archivo", async (c) => {
+  const archivo = c.req.param("archivo");
+  if (!/^[A-Za-z0-9_-]+-[123]\.jpg$/.test(archivo)) return c.notFound();
+  const obj = c.env.MEDIOS ? await c.env.MEDIOS.get(`invitaciones/${archivo}`) : null;
+  if (!obj) return c.notFound();
+  return new Response(obj.body, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=604800" } });
 });
 
 rooms.post("/api/rooms/:slug/rename", async (c) => {

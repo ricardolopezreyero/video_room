@@ -248,6 +248,21 @@ puede estar en grande y el tamaño también manda cómo codifica la persona
 invitada: 360p en ficha, 720p a dúo o de protagonista. Quien entró con cámara
 y está en escritorio puede compartir su pantalla desde su propia ficha (🖥️).
 
+**📣 Invitar a los que no han entrado.** En vivo, en ⋯ → «Invitar a los que
+no han entrado», el creador manda hasta 3 correos por transmisión (con un
+minuto mínimo entre uno y otro, para que un doble toque no mande doble) a
+toda la gente de su sala que no está adentro: quien pidió «Avísame», quien
+entró en alguna transmisión anterior y sus miembros. Se quedan fuera quien ya
+tiene pase de esta transmisión o está viendo la sala, los bloqueados y quien
+se dio de baja de la sala (`avisos_bajas`, se llena con el mismo link de baja
+de los avisos). Cada envío tiene su texto: 1 «está en vivo ahora», 2 «sigue
+en vivo, todavía alcanzas», 3 «última llamada». Opcional: la foto de cómo se
+ve el creador en ese momento (un cuadro de su cámara, JPEG ≤ 400 KB en R2,
+servido en `/invitacion-foto/<sesión>-<n>.jpg`). También deja la
+notificación en la app; quien apagó «salas que sigo» solo recibe esa. Los
+correos salen en lotes de 100 con encabezado de baja en un clic. Tabla
+`invitaciones_vivo` (migración 0023). Código: `src/lib/invitar-vivo.ts`.
+
 **Voz viva: ecualizador sin retraso (`public/voz-viva.js`).** En la plática
 la voz de quien habla (creador e invitados) pasa solo por filtros de respuesta
 inmediata: corte de retumbo a 80 Hz, graves, cuerpo, presencia y aire, y un

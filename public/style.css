@@ -2361,3 +2361,15 @@ body.acomodando #mi-aire { opacity: 0; pointer-events: none; }
 .voz-hoja .voz-fila { display: grid; grid-template-columns: 82px 1fr 52px; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
 .voz-hoja .voz-fila input { width: 100%; accent-color: var(--green); }
 .voz-hoja .voz-fila output { text-align: right; font-variant-numeric: tabular-nums; opacity: .8; font-size: 13px; }
+
+/* ---- 📣 Invitar a los que no han entrado (RLR) ---- */
+.invitar-hoja .inv-puntos { display: flex; align-items: center; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+.invitar-hoja .inv-punto { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; border: 2px solid rgba(255,255,255,.2); color: #9aa1b0; }
+.invitar-hoja .inv-punto.hecho { background: var(--green); border-color: var(--green); color: var(--navy); }
+.invitar-hoja .inv-punto.sigue { border-color: var(--green); color: var(--green); }
+.invitar-hoja .inv-puntos small { flex-basis: 100%; color: #9aa1b0; font-size: 13px; }
+.invitar-hoja .inv-foto { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 12px; background: rgba(255,255,255,.05); margin: 0 0 12px; cursor: pointer; font-size: 14px; }
+.invitar-hoja .inv-foto img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
+.invitar-hoja .inv-foto input { width: 20px; height: 20px; accent-color: var(--green); }
+.invitar-hoja .inv-mandar { width: 100%; padding: 14px; border-radius: 14px; border: none; background: var(--green); color: var(--navy); font-weight: 800; font-size: 16px; font-family: inherit; cursor: pointer; }
+.invitar-hoja .inv-mandar:disabled { opacity: .55; cursor: default; }

@@ -337,7 +337,11 @@ async function handleUnsubscribe(c: Context<{ Bindings: Env }>) {
   if (!token) return c.html(unsubscribePage("El link no es válido."), 400);
   const data = await verifyUnsubscribeToken(c.env.SESSION_SECRET, token);
   if (!data) return c.html(unsubscribePage("El link no es válido o ya expiró."), 400);
-  await c.env.DB.prepare("DELETE FROM notify_me WHERE room_id = ? AND user_id = ?").bind(data.roomId, data.userId).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM notify_me WHERE room_id = ? AND user_id = ?").bind(data.roomId, data.userId),
+    // Tampoco le llegan las invitaciones en vivo, aunque haya entrado antes.
+    c.env.DB.prepare("INSERT OR IGNORE INTO avisos_bajas (room_id, user_id) VALUES (?, ?)").bind(data.roomId, data.userId),
+  ]);
   return c.html(unsubscribePage("Listo, ya no te avisaremos cuando esta sala abra."));
 }
 

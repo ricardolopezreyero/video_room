@@ -1150,12 +1150,73 @@
       .filter(([id]) => { const b = $(id); return b && b.style.display !== "none"; });
     const sheet = document.createElement("div");
     sheet.className = "sheet";
-    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button>${isOwner && conversando ? `<button data-id="voz"><span>🎚️</span>Tu voz en la plática</button>` : ""}</div><button id="mas-cerrar">Cerrar</button></div>`;
+    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button>${isOwner && conversando ? `<button data-id="voz"><span>🎚️</span>Tu voz en la plática</button>` : ""}${isOwner && cameraTrack ? `<button data-id="invitar"><span>📣</span>Invitar a los que no han entrado</button>` : ""}</div><button id="mas-cerrar">Cerrar</button></div>`;
     document.body.appendChild(sheet);
     const cerrar = () => sheet.remove();
     sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
     sheet.querySelector("#mas-cerrar").onclick = cerrar;
-    sheet.querySelectorAll(".mas-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (b.dataset.id === "senal") abrirSenal(); else if (b.dataset.id === "voz") abrirHojaVoz(vozCreador); else $(b.dataset.id).click(); }; });
+    sheet.querySelectorAll(".mas-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (b.dataset.id === "senal") abrirSenal(); else if (b.dataset.id === "voz") abrirHojaVoz(vozCreador); else if (b.dataset.id === "invitar") abrirHojaInvitar(); else $(b.dataset.id).click(); }; });
+  }
+
+  // ---- 📣 Invitar a los que no han entrado ----
+  // Hasta 3 correos por transmisión a toda la gente de la sala que no está
+  // adentro (quien pidió «Avísame», quien entró antes, miembros). Cada uno
+  // con su texto; opcional, con la foto de cómo te ves ahorita.
+  const TEXTOS_INVITACION = { 1: "«Está en vivo ahora»", 2: "«Sigue en vivo, todavía alcanzas»", 3: "«Última llamada»" };
+  function fotoDeAhorita() {
+    try {
+      const vw = player.videoWidth, vh = player.videoHeight;
+      if (!vw || !vh) return null;
+      const k = Math.min(1, 960 / Math.max(vw, vh));
+      const c = document.createElement("canvas");
+      c.width = Math.round(vw * k); c.height = Math.round(vh * k);
+      c.getContext("2d").drawImage(player, 0, 0, c.width, c.height);
+      for (const q of [0.82, 0.7, 0.55]) { const d = c.toDataURL("image/jpeg", q); if (d.length < 540000) return d; }
+    } catch {}
+    return null;
+  }
+  async function abrirHojaInvitar() {
+    const sheet = document.createElement("div");
+    sheet.className = "sheet";
+    sheet.innerHTML = `<div class="sheet-inner invitar-hoja"><h3>📣 Invita a los que no han entrado</h3><p class="sheet-sub">Contando a tu gente…</p></div>`;
+    document.body.appendChild(sheet);
+    const cerrar = () => { clearInterval(reloj); sheet.remove(); };
+    sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
+    let reloj = null;
+    let st;
+    try { st = await api(`/api/rooms/${slug}/invitar-vivo`); } catch { st = { error: "red" }; }
+    if (!sheet.isConnected) return;
+    const foto = fotoDeAhorita();
+    const pintar = () => {
+      const n = 4 - st.restantes; // la que sigue
+      const puntos = [1, 2, 3].map((i) => { const e = (st.enviadas || []).find((x) => x.numero === i); return `<span class="inv-punto${e ? " hecho" : ""}${i === n ? " sigue" : ""}" title="${e ? `Enviada a ${e.enviados}` : "Pendiente"}">${e ? "✓" : i}</span>`; }).join("");
+      const listo = st.restantes <= 0;
+      sheet.querySelector(".sheet-inner").innerHTML = `
+        <h3>📣 Invita a los que no han entrado</h3>
+        <p class="sheet-sub">${st.error ? "No pudimos contar a tu gente. Intenta de nuevo." : `Le llega un correo con la liga de tu sala a <b>${st.gente} ${st.gente === 1 ? "persona" : "personas"}</b> que no ${st.gente === 1 ? "está" : "están"} adentro: quien pidió «Avísame», quien ya entró antes y tus miembros.`}</p>
+        <div class="inv-puntos">${puntos}<small>${listo ? "Ya mandaste las 3 de esta transmisión." : `Sigue la ${n} de 3: ${TEXTOS_INVITACION[n]}`}</small></div>
+        ${foto && !listo ? `<label class="inv-foto"><input type="checkbox" checked><img src="${foto}" alt=""><span>Con mi foto de ahorita</span></label>` : ""}
+        <button id="inv-mandar" class="inv-mandar" ${listo || st.error || !st.gente ? "disabled" : ""}>${listo ? "Listo por hoy" : !st.gente ? "Toda tu gente ya está adentro 🎉" : `Mandar la ${n} de 3`}</button>
+        <button id="mas-cerrar">Cerrar</button>`;
+      sheet.querySelector("#mas-cerrar").onclick = cerrar;
+      const b = sheet.querySelector("#inv-mandar");
+      if (st.espera > 0 && !listo) {
+        b.disabled = true;
+        const tic = () => { if (st.espera <= 0) { clearInterval(reloj); pintar(); return; } b.textContent = `Espera ${st.espera} s para la ${n}`; st.espera--; };
+        tic(); reloj = setInterval(tic, 1000);
+      }
+      b.onclick = async () => {
+        b.disabled = true; b.textContent = "Mandando…";
+        const conFoto = sheet.querySelector(".inv-foto input");
+        let r;
+        try { r = await api(`/api/rooms/${slug}/invitar-vivo`, { body: conFoto && conFoto.checked ? { foto } : {} }); } catch { r = { error: "red" }; }
+        if (r.error) { toast(r.error === "ya_son_tres" ? "Ya mandaste las 3 de esta transmisión." : r.error === "espera" ? "Espera un momento antes de la siguiente." : "No se pudo mandar. Intenta de nuevo.", 4000); try { st = await api(`/api/rooms/${slug}/invitar-vivo`); } catch {} return pintar(); }
+        buzz(12);
+        toast(`📣 Invitación ${r.numero} de 3 en camino a ${r.gente} ${r.gente === 1 ? "persona" : "personas"}.`, 5000);
+        cerrar();
+      };
+    };
+    pintar();
   }
 
   // El video principal llena la pantalla siempre. iPhone voltea la cámara
@@ -3185,6 +3246,7 @@
         // Simula pistas que llegan una por una, como las manda el servidor.
         // Prueba de la barra de quien tiene la palabra, sin red: arma su ficha
         // y su barra con un audio y (si se da) un video de prueba.
+        invitar: () => abrirHojaInvitar(),
         aire: (audio, video) => {
           if (miPalabra || !me) return false;
           const stream = new MediaStream([audio].concat(video ? [video] : []));
