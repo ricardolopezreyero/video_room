@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Bienvenido a Video Room</title>
+<title>Te damos la bienvenida a Video Room</title>
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://login.capitaltorreon.com">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,24 +14,24 @@
 <div class="onboarding-wrap">
   <div class="onboarding-card">
     <img id="onboard-avatar" class="onboarding-avatar" style="display:none">
-    <div class="onboarding-emoji" id="card-emoji">🔴</div>
-    <h2 id="card-title">Transmite y cobra</h2>
-    <p id="card-desc">Crea tu sala, comparte tu link y cobra por tu hora desde la primera persona. 4 de cada 5 pesos son tuyos, al instante.</p>
+    <div class="onboarding-emoji" id="card-emoji">🔗</div>
+    <h2 id="card-title">Tu link, para siempre</h2>
+    <p id="card-desc">Tu sala ya tiene su propio link. No cambia ni caduca: lo compartes una vez y sirve siempre.</p>
   </div>
   <div class="onboarding-dots" id="dots">
-    <span class="active"></span><span></span><span></span>
+    <span class="active"></span><span></span><span></span><span></span>
   </div>
   <div class="onboarding-progress">
-    <div class="onboarding-step-label" id="step-label">Creando cuenta</div>
+    <div class="onboarding-step-label" id="step-label">Creando tu cuenta</div>
     <div class="onboarding-bar-track"><div class="onboarding-bar-fill" id="bar-fill"></div></div>
   </div>
 </div>
 <script>
 const STEPS = [
-  { label: 'Creando cuenta', emoji: '🔴', title: 'Transmite y cobra', desc: 'Crea tu sala, comparte tu link y cobra por tu hora desde la primera persona. 4 de cada 5 pesos son tuyos, al instante.' },
-  { label: 'Creando perfil', emoji: '💵', title: 'Propinas en vivo', desc: 'Tu audiencia te manda dinero cuando quiere, con un mensaje en pantalla. Te llega completo.' },
-  { label: 'Preparando tus materiales', emoji: '🎨', title: 'Listo para publicar', desc: '60 diseños y decenas de textos con tu nombre, tu link y tu QR, para TikTok, Instagram, Facebook, YouTube y WhatsApp.' },
-  { label: 'Estableciendo conexión', emoji: '📊', title: 'Tus números, claros', desc: 'Mira cuánto ganaste, quiénes son tus mayores donadores y de qué campaña vinieron — todo en tiempo real.' },
+  { label: 'Creando tu cuenta', emoji: '🔗', title: 'Tu link, para siempre', desc: 'Tu sala ya tiene su propio link. No cambia ni caduca: lo compartes una vez y sirve siempre.' },
+  { label: 'Abriendo tu sala', emoji: '💵', title: 'Tú pones el precio', desc: 'Cobras la hora de $20 a $500. De cada 5 pesos, 4 son tuyos al instante, y lo que te mandan adentro te llega completo.' },
+  { label: 'Preparando tus materiales', emoji: '🔔', title: 'Tu gente se entera', desc: 'Quien toca «Avísame» sabe en cuanto entras en vivo. Y tienes más de cien diseños listos con tu link y tu QR.' },
+  { label: 'Estableciendo conexión', emoji: '🔒', title: 'Nada se graba', desc: 'Video, audio y chat se borran al cerrar. Cada peso trae su recibo, y retiras a tu banco desde $10.' },
 ];
 
 const emojiEl = document.getElementById('card-emoji');
@@ -51,7 +51,7 @@ function showStep(i) {
   fillEl.style.transition = 'none';
   fillEl.style.width = '0%';
   void fillEl.offsetWidth; // fuerza reflow para reiniciar la animación
-  fillEl.style.transition = 'width 1s linear';
+  fillEl.style.transition = 'width 1.5s linear';
   fillEl.style.width = '100%';
 }
 
@@ -94,7 +94,7 @@ const interval = setInterval(() => {
     return;
   }
   showStep(i);
-}, 1000);
+}, 1500);
 </script>
 <!-- RLR · Login de CapitalTorreon: todo funciona sin entrar; entrar solo agrega -->
 <div data-login-ct style="position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:9999"></div>

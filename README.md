@@ -695,6 +695,18 @@ Revisión del 10-oct-2026: todos los textos de dinero dicen «4 de cada 5
 pesos» en la puerta, «te llegó completo» en los envíos y «lo ganado también se
 gasta adentro» en vez de «balance de creador».
 
+
+### Dos guías: qué puedes hacer y cómo se hace (`src/lib/guias.ts`)
+
+Aparte de las tres cartas, quien llega recibe dos guías prácticas: **«Lo que
+puedes hacer con Video Room»** (los beneficios, ocho cosas) a las 12 horas del
+alta y **«Tu primera transmisión, paso a paso»** (las funciones, ocho pasos de
+tu link a tu banco) a las 36. Quedan intercaladas con las cartas (0, 24 y
+48 h): un correo cada 12 horas durante dos días. Columna `users.guias`
+(migración 0024; las cuentas que ya existían quedan en 2 y no reciben nada) y
+el mismo cron de cada media hora las programa en Resend al segundo exacto.
+Tienen su interruptor en «Correos».
+
 ## Links rotos: el rescatador (`src/lib/rescate.ts`)
 
 Todo lo que no se encuentra pasa por `rescatar(c)` antes de rendirse (la ruta

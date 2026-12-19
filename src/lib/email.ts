@@ -186,7 +186,7 @@ export interface Detail {
   strong?: boolean;
 }
 export interface Funcion {
-  /** Ruta absoluta de la imagen (se sirve desde /correos/). */
+  /** Ruta absoluta de la imagen (se sirve desde /correos/). Vacía: solo texto. */
   img: string;
   alt: string;
   titulo: string;
@@ -271,12 +271,12 @@ export function renderShell(o: ShellOpts): string {
     ? `${o.funcionesTitulo ? `<p style="margin:8px 0 18px; font-size:11px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; color:#1f9d5c;">${escapeHtml(o.funcionesTitulo)}</p>` : ""}
       ${o.funciones
         .map(
-          (f, i) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 26px; ${i ? "border-top:1px solid #eef1f5; padding-top:22px;" : ""}">
+          (f, i) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 ${f.img ? 26 : 18}px; ${i ? `border-top:1px solid #eef1f5; padding-top:${f.img ? 22 : 16}px;` : ""}">
             <tr><td style="padding:0 0 6px; font-size:17px; font-weight:800; color:#0D1117; letter-spacing:-.2px;"><span style="color:#1f9d5c;">${i + 1}.</span> ${escapeHtml(f.titulo)}</td></tr>
-            <tr><td style="padding:0 0 14px; font-size:14.5px; line-height:1.6; color:#44505f;">${escapeHtml(f.texto)}</td></tr>
-            <tr><td align="center" style="background:#0D1117; border-radius:16px; padding:14px 10px;">
+            <tr><td style="padding:0 0 ${f.img ? 14 : 0}px; font-size:14.5px; line-height:1.6; color:#44505f;">${escapeHtml(f.texto)}</td></tr>
+            ${f.img ? `<tr><td align="center" style="background:#0D1117; border-radius:16px; padding:14px 10px;">
               <img src="${escapeHtml(f.img)}" width="${f.ancho ?? 440}" alt="${escapeHtml(f.alt)}" style="width:${f.ancho ?? 440}px; max-width:100%; height:auto; display:block; border:0; border-radius:10px;">
-            </td></tr>
+            </td></tr>` : ""}
           </table>`
         )
         .join("")}`

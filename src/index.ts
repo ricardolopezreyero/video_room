@@ -22,6 +22,7 @@ import { publicStatusRead, evaluateRelics } from "./lib/status";
 import { TIP_OPTIONS_CENTS } from "./lib/pricing";
 import { enviarCortesSemanales } from "./lib/corte-semanal";
 import { programarCartas } from "./lib/cartas";
+import { programarGuias } from "./lib/guias";
 import { rescatar, esRuido } from "./lib/rescate";
 import { accesoGtm, estadoGtm, numerosReales, paginaGtm, paginaGtmCerrada, esTareaGtm, puedePalomear } from "./lib/gtm";
 import { listarCandidatos, moverCandidato, agregarCandidato } from "./lib/candidatos";
@@ -547,6 +548,8 @@ export default {
       ctx.waitUntil(cleanupStaleLiveSessions(env));
       // Cartas 2 y 3 de bienvenida: a las 24 y 48 horas exactas del alta.
       ctx.waitUntil(programarCartas(env).then((r) => { if (r.programadas || r.apagadas) console.log("cartas", r); }).catch((err) => console.error("cartas", err)));
+      // Las dos guías (qué puedes hacer y cómo se hace): a las 12 y 36 horas del alta.
+      ctx.waitUntil(programarGuias(env).then((r) => { if (r.programadas || r.apagadas) console.log("guias", r); }).catch((err) => console.error("guias", err)));
       // La música de los videos: si falta algún fondo, se le pide a ElevenLabs.
       ctx.waitUntil(asegurarMusica(env).then((n) => { if (n) console.log("música nueva", n); }).catch((err) => console.error("música", err)));
       // Los puntos de control del plan se cumplen solos: cada media hora se

@@ -81,7 +81,8 @@ async function entrarConPerfil(c: Context<{ Bindings: Env }>, profile: Perfil): 
     // Carta 1 de 3, al terminar el onboarding: su link ya existe. La 2 y la 3
     // las programa el cron (lib/cartas.ts). Si Resend falla, el alta sigue
     // igual: nunca debe estorbar el login.
-    await c.env.DB.prepare("UPDATE users SET cartas = 1 WHERE id = ?").bind(userId).run();
+    // guias = 0: las dos guías (qué puedes hacer y cómo) salen a las 12 y 36 h (lib/guias.ts).
+    await c.env.DB.prepare("UPDATE users SET cartas = 1, guias = 0 WHERE id = ?").bind(userId).run();
     try {
       await sendEmail(c.env.RESEND_API_KEY, {
         to: profile.email,
