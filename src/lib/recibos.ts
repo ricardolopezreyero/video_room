@@ -168,7 +168,7 @@ export function recibosDe(ev: EventoDinero): { viewer: Mail; creator: Mail } {
       break;
   }
   if (msg) vDetails.push({ label: "Tu mensaje", value: `“${msg}”` });
-  vDetails.push({ label: "Comisión de Video Room", value: mxn(fee) });
+  vDetails.push({ label: "Comisión de veme.la", value: mxn(fee) });
   vDetails.push({ label: "Saldo que te queda", value: mxn(ev.viewer.balanceAfterCents) });
   vDetails.push({ label: "Grabación", value: "Ninguna — nada queda guardado" });
 
@@ -252,7 +252,7 @@ export function recibosDe(ev: EventoDinero): { viewer: Mail; creator: Mail } {
       stats: [
         { value: fmtPesos(ev.creatorCents), label: "para ti (MXN)", green: true },
         { value: fmtPesos(ev.amountCents), label: "pagó" },
-        { value: fmtPesos(fee), label: "comisión Video Room" },
+        { value: fmtPesos(fee), label: "comisión veme.la" },
       ],
       details: cDetails,
       ctaLabel: "Ver mis transacciones",
@@ -263,7 +263,7 @@ export function recibosDe(ev: EventoDinero): { viewer: Mail; creator: Mail } {
     text: renderText({
       headline: cSubject,
       lines: [cBody, "", selloTexto(ev.viewer.name)],
-      details: [...cDetails, { label: "Pagó", value: mxn(ev.amountCents) }, { label: "Para ti", value: mxn(ev.creatorCents) }, { label: "Comisión de Video Room", value: mxn(fee) }],
+      details: [...cDetails, { label: "Pagó", value: mxn(ev.amountCents) }, { label: "Para ti", value: mxn(ev.creatorCents) }, { label: "Comisión de veme.la", value: mxn(fee) }],
       ctaLabel: "Ver mis transacciones",
       linkUrl: txUrl,
     }),

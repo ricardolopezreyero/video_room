@@ -1,4 +1,4 @@
-// RLR · Go-to-market de Video Room (/gtm): plan interno del equipo.
+// RLR · Go-to-market de veme.la (/gtm): plan interno del equipo.
 // Aquí vive quién puede verlo, los números reales de hoy y la página. El
 // checklist está en gtm-tareas.ts; la interacción, en public/gtm.js (que no
 // lleva contenido: el contenido solo se le manda a quien tiene acceso).
@@ -98,7 +98,7 @@ const barra = (n: number) => `<span class="gtm-pts" aria-label="${n} de 5">${"�
 const RESUMEN = `
 <section class="gtm-sec gtm-tesis">
   <p class="gtm-ceja">La tesis</p>
-  <h2>Video Room no compite con TikTok. Es su caja.</h2>
+  <h2>veme.la no compite con TikTok. Es su caja.</h2>
   <p class="gtm-grande">El en vivo gratis es el anuncio. <b>La sala es el negocio.</b></p>
   <p>Los creadores ya tienen público y ya transmiten. Lo que no tienen es una puerta de cobro que sea suya. No hay que crear audiencia ni comprarla: hay que poner una caja al final del en vivo que ya hacen todos los días.</p>
 </section>
@@ -107,7 +107,7 @@ const RESUMEN = `
   <h3>Por qué puede volverse masivo con poco dinero</h3>
   <div class="gtm-tres">
     <article><b>1 · El público ya existe</b><p>Cada creador llega con su gente. Nosotros no pagamos por espectadores: los trae quien cobra.</p></article>
-    <article><b>2 · Cada creador es un equipo de marketing</b><p>Para llenar su sala publica su link y su QR. Ya tiene 63 diseños con su nombre en Materiales. Cada sesión es un anuncio de Video Room que no pagamos.</p></article>
+    <article><b>2 · Cada creador es un equipo de marketing</b><p>Para llenar su sala publica su link y su QR. Ya tiene 63 diseños con su nombre en Materiales. Cada sesión es un anuncio de veme.la que no pagamos.</p></article>
     <article><b>3 · Todo el que entra a ver ya tiene sala</b><p>El espectador de hoy es el creador de mañana. Ese circuito es el que lleva de 100 a 1,000 sin anuncios.</p></article>
   </div>
 </section>
@@ -286,7 +286,7 @@ const RITMO = `
   <div class="gtm-tres">
     <article><b>≈ 400 publicaciones al mes</b><p>270 de video corto, 60 historias, 30 en Facebook, 30 en X y lo semanal.</p></article>
     <article><b>≈ 1,400 contactos uno a uno</b><p>880 mensajes, 330 seguimientos y 220 comentarios. De ahí salen unas 26 salas y 13 creadores que cobran.</p></article>
-    <article><b>8 salas de bienvenida</b><p>Dentro de Video Room. Vendemos usando el producto.</p></article>
+    <article><b>8 salas de bienvenida</b><p>Dentro de veme.la. Vendemos usando el producto.</p></article>
   </div>
 </section>
 
@@ -357,7 +357,7 @@ const EQUIPO = `
         <li><i>Pago:</i> base más bono por creador que cobra, más un porcentaje de lo que genere su generación durante seis meses.</li>
         <li><i>Prueba pagada de siete días:</i> lograr que tres creadores cobren su primera sesión. Quien lo logra, se queda.</li>
       </ul>
-      <p class="gtm-vacante"><b>Vacante lista para publicar:</b> «Buscamos a la persona que más sabe de en vivos en México. Tu trabajo: conseguir creadores y ayudarles a cobrar su primera sesión en Video Room. Horario de tarde y noche. Base más bonos por resultado. La prueba es de siete días y es pagada: si tres creadores cobran gracias a ti, el puesto es tuyo.»</p>
+      <p class="gtm-vacante"><b>Vacante lista para publicar:</b> «Buscamos a la persona que más sabe de en vivos en México. Tu trabajo: conseguir creadores y ayudarles a cobrar su primera sesión en veme.la. Horario de tarde y noche. Base más bonos por resultado. La prueba es de siete días y es pagada: si tres creadores cobran gracias a ti, el puesto es tuyo.»</p>
     </article>
     <article>
       <span>Contratación 2 · paso 3</span>
@@ -404,13 +404,13 @@ export function paginaGtm(o: { user: User; admin: boolean; hechas: unknown; equi
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>Go-to-market — Video Room</title>
+<title>Go-to-market — veme.la</title>
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${v}"><link rel="stylesheet" href="/candidatos.css${v}"></head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${v}"><link rel="stylesheet" href="/candidatos.css${v}"></head>
 <body class="app-shell gtm-cuerpo">
 <div class="gtm-hoja">
   <header class="gtm-cab">
-    <div><p class="gtm-ceja">Video Room · plan interno del equipo</p><h1>Go-to-market</h1><p class="muted">De cero a $1,000,000 al mes: la estrategia, la cuenta, las ${TAREAS.length} tareas, ${PUNTOS.length} puntos de control y los próximos ${MODELO.anios} años.</p></div>
+    <div><p class="gtm-ceja">veme.la · plan interno del equipo</p><h1>Go-to-market</h1><p class="muted">De cero a $1,000,000 al mes: la estrategia, la cuenta, las ${TAREAS.length} tareas, ${PUNTOS.length} puntos de control y los próximos ${MODELO.anios} años.</p></div>
     <a class="gtm-salir" href="/app/monedero" title="Volver al monedero" aria-label="Volver al monedero">✕</a>
   </header>
   <div class="gtm-hoy" id="gtm-hoy" aria-label="Dónde vamos hoy"></div>
@@ -462,15 +462,15 @@ export function paginaGtm(o: { user: User; admin: boolean; hechas: unknown; equi
 export function paginaGtmCerrada(o: { conSesion: boolean; email?: string; v: string }): string {
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="robots" content="noindex, nofollow"><title>Video Room</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css?v=${encodeURIComponent(o.v)}"></head>
+<meta name="robots" content="noindex, nofollow"><title>veme.la</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css?v=${encodeURIComponent(o.v)}"></head>
 <body class="app-shell">
   <div class="onboarding-wrap"><div class="onboarding-card">
     <div class="onboarding-emoji">🔒</div>
     <h2>Esta página es del equipo</h2>
     <p class="muted">${o.conSesion ? `La cuenta ${escapeHtml(o.email || "")} no está en la lista. Pídele acceso a Ricardo.` : "Entra con tu cuenta para verla."}</p>
     ${o.conSesion ? "" : `<div data-login-ct="ancho" data-texto="Entrar con Google" style="margin:16px 0"></div>`}
-    <p><a href="/?ver=1" style="color:var(--green)">Ir a Video Room</a></p>
+    <p><a href="/?ver=1" style="color:var(--green)">Ir a veme.la</a></p>
   </div></div>
   <script src="/puente-login.js"></script>
   <script src="https://login.capitaltorreon.com/login.js" defer></script>

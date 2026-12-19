@@ -1,5 +1,5 @@
 // RLR
-// API pública de Video Room. Somos un servicio, no una marca: cualquier
+// API pública de veme.la. Somos un servicio, no una marca: cualquier
 // plataforma debe poder leer el estado de una sala, enterarse de lo que pasa
 // (webhooks) y poner un botón de "en vivo" en su sitio en cinco minutos.
 // Documentación: /app/api
@@ -281,7 +281,7 @@ apiV1.post("/api/v1/webhooks/:id/test", async (c) => {
   if (!user) return c.json({ error: "unauthorized" }, 401);
   const e = await c.env.DB.prepare("SELECT * FROM webhook_endpoints WHERE id = ? AND user_id = ?").bind(c.req.param("id"), user.id).first<WebhookEndpoint>();
   if (!e) return c.json({ error: "not_found" }, 404);
-  const result = await deliverToEndpoint(c.env, e, "ping", { message: "Hola desde Video Room. Si lees esto, tu webhook funciona." });
+  const result = await deliverToEndpoint(c.env, e, "ping", { message: "Hola desde veme.la. Si lees esto, tu webhook funciona." });
   return c.json(result);
 });
 
@@ -319,6 +319,6 @@ apiV1.delete("/api/integrations/keys/:id", async (c) => {
 apiV1.post("/api/integrations/webhooks/ping", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  await emitEvent(c.env, user.id, "ping" as WebhookEvent, { message: "Prueba desde el monedero de Video Room." });
+  await emitEvent(c.env, user.id, "ping" as WebhookEvent, { message: "Prueba desde el monedero de veme.la." });
   return c.json({ ok: true });
 });

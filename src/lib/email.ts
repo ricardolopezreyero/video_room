@@ -1,14 +1,14 @@
 // RLR
-// Todos los correos de Video Room salen de aquí. Una sola plantilla
+// Todos los correos de veme.la salen de aquí. Una sola plantilla
 // (renderShell) con piezas opcionales —foto, cifras grandes, renglones de
 // recibo, botón— para que cada aviso se sienta hecho a mano y, aun así,
 // todos se vean de la misma familia. Regla de la casa: cada correo trae UNA
 // acción clara (botón + el mismo link en texto para copiar/reenviar).
 const RESEND_API = "https://api.resend.com/emails";
 // Los correos siguen saliendo de capitaltorreon.com (verificado en Resend),
-// aunque Video Room viva en veme.la desde el 19-dic-2026: la reputación de
+// aunque veme.la viva en veme.la desde el 19-dic-2026: la reputación de
 // envío ya está construida ahí y el plan de Resend está al tope de dominios.
-const FROM = "Video Room <hola@capitaltorreon.com>";
+const FROM = "veme.la <hola@capitaltorreon.com>";
 /** A quién se avisa cuando algo falla por dentro (errores, correos que no salieron). */
 export const ADMIN_EMAIL = "Ricardo@superleads.mx";
 
@@ -283,11 +283,11 @@ export function renderShell(o: ShellOpts): string {
 
   const ligaAjustes = o.ajustesUrl ? `<a href="${escapeHtml(o.ajustesUrl)}" style="color:#7c8696; text-decoration:underline;">Elegir qué correos recibo</a>` : "";
   const footerText = o.unsubscribeUrl
-    ? `${o.motivo ? escapeHtml(o.motivo) : "Recibes este correo porque pediste que te avisáramos sobre esta sala en Video Room."}
+    ? `${o.motivo ? escapeHtml(o.motivo) : "Recibes este correo porque pediste que te avisáramos sobre esta sala en veme.la."}
        <a href="${escapeHtml(o.unsubscribeUrl)}" style="color:#7c8696; text-decoration:underline;">Dejar de recibir avisos de esta sala</a>${ligaAjustes ? ` · ${ligaAjustes}` : ""}.`
     : o.ajustesUrl
-      ? `Recibes este correo porque es tu sala en <a href="${escapeHtml(o.appUrl)}" style="color:#7c8696; text-decoration:underline;">Video Room</a>. ${ligaAjustes}: todo empieza prendido y apagas lo que no quieras.`
-      : `Este correo es un recibo de tu actividad en <a href="${escapeHtml(o.appUrl)}" style="color:#7c8696; text-decoration:underline;">Video Room</a>. Nada se graba, nada se borra de tu historial.`;
+      ? `Recibes este correo porque es tu sala en <a href="${escapeHtml(o.appUrl)}" style="color:#7c8696; text-decoration:underline;">veme.la</a>. ${ligaAjustes}: todo empieza prendido y apagas lo que no quieras.`
+      : `Este correo es un recibo de tu actividad en <a href="${escapeHtml(o.appUrl)}" style="color:#7c8696; text-decoration:underline;">veme.la</a>. Nada se graba, nada se borra de tu historial.`;
 
   return `<!DOCTYPE html>
 <html lang="es">
@@ -307,7 +307,7 @@ export function renderShell(o: ShellOpts): string {
             <td style="background:#0D1117; padding:20px 32px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
                 <td style="font-size:17px; font-weight:800; letter-spacing:-.3px;">
-                  <a href="${escapeHtml(o.appUrl)}" style="text-decoration:none; color:#ffffff;">Video<span style="color:#56EF9F;">Room</span></a>
+                  <a href="${escapeHtml(o.appUrl)}" style="text-decoration:none; color:#ffffff;">veme<span style="color:#56EF9F;">.la</span></a>
                 </td>
                 <td align="right" style="font-size:11px; font-weight:700; letter-spacing:.4px; color:rgba(255,255,255,.45); text-transform:uppercase;">${escapeHtml(host)}</td>
               </tr></table>
@@ -349,7 +349,7 @@ export function renderShell(o: ShellOpts): string {
             </td>
           </tr>
         </table>
-        <p style="margin:16px 0 0; font-size:11px; color:#9aa5b8;">Video Room · ${escapeHtml(host)}</p>
+        <p style="margin:16px 0 0; font-size:11px; color:#9aa5b8;">veme.la · ${escapeHtml(host)}</p>
       </td>
     </tr>
   </table>
@@ -378,7 +378,7 @@ export function renderText(o: {
   parts.push("", `${o.ctaLabel}: ${o.linkUrl}`);
   if (o.fineprint) parts.push("", o.fineprint);
   if (o.unsubscribeUrl) parts.push("", `Dejar de recibir avisos de esta sala: ${o.unsubscribeUrl}`);
-  parts.push("", "— Video Room");
+  parts.push("", "— veme.la");
   return parts.join("\n");
 }
 

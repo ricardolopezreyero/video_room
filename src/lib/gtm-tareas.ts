@@ -1,4 +1,4 @@
-// RLR · Go-to-market de Video Room: las tareas del checklist.
+// RLR · Go-to-market de veme.la: las tareas del checklist.
 // Cada tarea: id (NO cambiarlo: es la llave de lo ya palomeado), fase (1–5),
 // área, quién la hace, esfuerzo, ritmo, título y detalle (qué es, por qué y
 // cuándo se da por hecha). Para agregar una tarea: una línea con id nuevo.
@@ -25,9 +25,9 @@ export const TAREAS: Tarea[] = [
   ["108", 1, "ADM", "A", 2, "u", "Límites contra fraude para cuentas nuevas", "Tope de recarga diaria, espera de 72 horas en el primer retiro y una regla clara ante contracargos. Hecho cuando está escrito y programado."],
   ["111", 1, "ADM", "P", 2, "s", "Conciliación semanal de dinero", "Lo que entró por Stripe contra los saldos de usuarios y lo que se debe a creadores. Hecho cuando hay una hoja que cuadra cada lunes."],
   // ── Lo que tarda: se arranca ya
-  ["103", 1, "ADM", "P", 3, "u", "Confirmar con un fiscalista el régimen de plataformas", "La pregunta exacta: ¿Video Room debe retener impuestos a los creadores como plataforma de intermediación? Resolver antes de la fase 3. Hecho con respuesta por escrito y plan."],
+  ["103", 1, "ADM", "P", 3, "u", "Confirmar con un fiscalista el régimen de plataformas", "La pregunta exacta: ¿veme.la debe retener impuestos a los creadores como plataforma de intermediación? Resolver antes de la fase 3. Hecho con respuesta por escrito y plan."],
   ["104", 1, "ADM", "P", 3, "u", "Revisar con abogado la figura del monedero", "El saldo se recarga, se manda entre personas y lo ganado se retira. Confirmar que la estructura actual no pide una autorización especial. Hecho con opinión por escrito."],
-  ["110", 1, "ADM", "P", 2, "u", "Registrar la marca Video Room", "En el IMPI, clases 38, 41 y 42. Es barato y evita que alguien la tome cuando crezca. Hecho con el folio de solicitud."],
+  ["110", 1, "ADM", "P", 2, "u", "Registrar la marca veme.la", "En el IMPI, clases 38, 41 y 42. Es barato y evita que alguien la tome cuando crezca. Hecho con el folio de solicitud."],
   // ── Medir desde el día uno
   ["144", 1, "DAT", "IA", 2, "u", "Definir qué es un creador activo", "Propuesta: cobró al menos una entrada en los últimos 30 días. Todo el plan se mide con esa regla. Hecho cuando el tablero la usa."],
   ["112", 1, "DAT", "IA", 3, "u", "Tablero semanal con seis números", "Creadores que cobraron, puerta total, sesiones pagadas, registros, porcentaje que transmite en 7 días y porcentaje que repite a 30. Hecho cuando llega solo cada lunes."],
@@ -89,7 +89,7 @@ export const TAREAS: Tarea[] = [
   ["210", 2, "VEN", "P", 1, "u", "Tres preguntas después de cada sesión", "¿Qué te gustó? ¿Qué estorbó? ¿Qué dijo tu gente? Hecho cuando hay respuestas de los diez."],
   ["213", 2, "VEN", "P", 1, "u", "Segunda sesión agendada antes de colgar", "La repetición es lo que hace negocio. Hecho cuando al menos seis de diez tienen segunda fecha."],
   ["232", 2, "VEN", "P", 1, "u", "Grupo de WhatsApp de los primeros diez", "Para que se cuenten entre ellos cómo les fue. Los primeros son los que más enseñan. Hecho cuando conversan solos."],
-  ["226", 2, "VEN", "P", 2, "s", "Sala de bienvenida semanal", "«Cómo cobrar tu primer en vivo», dentro de Video Room y gratis. Vendemos usando el producto. Hecho con dos ediciones."],
+  ["226", 2, "VEN", "P", 2, "s", "Sala de bienvenida semanal", "«Cómo cobrar tu primer en vivo», dentro de veme.la y gratis. Vendemos usando el producto. Hecho con dos ediciones."],
   // ── Arreglar lo que estorbó
   ["215", 2, "PRO", "P", 2, "u", "Bitácora de tropiezos", "Cada cosa que estorbó en las primeras diez sesiones, ordenada por cuántas veces pasó. Hecho con la lista priorizada."],
   ["216", 2, "PRO", "IA", 4, "u", "Arreglar los cinco tropiezos más repetidos", "Antes de invitar a cien hay que quitar lo que hizo tropezar a diez. Hecho cuando los cinco están resueltos."],
@@ -257,7 +257,7 @@ export const TAREAS: Tarea[] = [
   ["515", 5, "PRO", "IA", 4, "u", "Conexión para academias", "Que una academia venda sus clases desde su propio sitio. Hecho cuando una lo usa."],
   ["522", 5, "ALI", "P", 3, "u", "Alianza con una productora o red de canales", "Quien ya representa a muchos creadores. Hecho con un convenio."],
   ["509", 5, "MKT", "A", 3, "u", "Temporadas y tablas por tipo de creador", "Con premios, para quien quiera aparecer. Hecho con la primera temporada cerrada."],
-  ["521", 5, "CON", "A", 3, "s", "Programa semanal de la casa", "Un programa propio dentro de Video Room con creadores invitados. Hecho con ocho emisiones."],
+  ["521", 5, "CON", "A", 3, "s", "Programa semanal de la casa", "Un programa propio dentro de veme.la con creadores invitados. Hecho con ocho emisiones."],
   ["520", 5, "MKT", "P", 3, "u", "Gira por cinco ciudades", "Ciudad de México, Monterrey, Guadalajara, Bogotá y Medellín: reunión con creadores locales. Hecho con las cinco."],
   ["511", 5, "MKT", "A", 4, "u", "Campaña de marca «nada se graba»", "La idea que nadie más puede decir. Hecho con la campaña en la calle y en redes."],
   ["510", 5, "MKT", "P", 4, "u", "Premios anuales «lo mejor en vivo»", "Una noche al año que la prensa cubre. Hecho con la primera edición."],

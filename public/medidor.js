@@ -1,9 +1,9 @@
-// RLR · Medidor de internet de Video Room.
+// RLR · Medidor de internet de veme.la.
 //  · medir(): ping y jitter (12 viajes), bajada 10 s y subida 10 s contra el
 //    mismo servidor que lleva el video. Varias conexiones a la vez, como un
 //    medidor profesional; los primeros 2 s no cuentan (la red «arranca»).
 //    Topes: 60 MB de bajada y 40 MB de subida, para no acabarse los datos.
-//  · calidad(): qué tan bien va para transmitir y para ver en Video Room.
+//  · calidad(): qué tan bien va para transmitir y para ver en veme.la.
 //  · registrar() / registro(): cada medición queda guardada con fecha.
 //  · Grafica: la línea que corre de izquierda a derecha (KB/s y cuadros por
 //    segundo), para el medidor y para la señal en vivo de la sala.
@@ -89,7 +89,7 @@ window.Medidor = (() => {
     return `${so}${nav ? " · " + nav : ""}`;
   }
 
-  // Para Video Room: subir manda en transmitir; bajar, en ver.
+  // Para veme.la: subir manda en transmitir; bajar, en ver.
   function calidad(r) {
     const b = (r.bajada_kbps || 0) / 1000, s = (r.subida_kbps || 0) / 1000, p = r.ping_ms == null ? 999 : r.ping_ms;
     const global = b >= 25 && s >= 10 && p < 50 ? "excelente" : b >= 8 && s >= 4 && p < 100 ? "buena" : b >= 2.5 && s >= 1.5 && p < 200 ? "regular" : "mala";
@@ -168,10 +168,23 @@ window.Medidor = (() => {
     }
     return `<li><span class="net-cuando">${fecha(f.at)}</span>↓ ${mbps(f.bajada_kbps)} · ↑ ${mbps(f.subida_kbps)} Mb/s · ${f.ping_ms ?? "—"} ms${f.red ? ` · ${esc(f.red)}` : ""} ${chip}</li>`;
   }
-  async function tarjeta(el) {
+  // La tarjeta se puede minimizar: se va arriba a la derecha (opc.chip, un botón
+  // en la barra de arriba) con la última medición, y el monedero queda primero.
+  // Se acuerda en este aparato.
+  const LLAVE_MIN = "vr_senal_min";
+  const VISIBLES = 3;
+  async function tarjeta(el, opc) {
     if (!el) return;
+    const chip = opc && opc.chip;
+    let min = false;
+    try { min = !!chip && localStorage.getItem(LLAVE_MIN) === "1"; } catch (e) {}
+    el.hidden = min;
+    if (chip) chip.hidden = !min;
     el.innerHTML = `
-      <div class="label">Tu internet</div>
+      <div class="net-cabeza">
+        <div><div class="label">Ajustes</div><h2 class="net-titulo">Tu señal de internet</h2></div>
+        ${chip ? `<button type="button" class="net-min" id="net-min" title="Minimizar arriba a la derecha" aria-label="Minimizar arriba a la derecha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h5v5"/><path d="M20 4l-7 7"/><path d="M5 19h6"/></svg><span>Minimizar</span></button>` : ""}
+      </div>
       <p class="muted net-que">Mide tu señal contra el mismo servidor que lleva el video: bajada, subida y ping. Cada medición queda guardada aquí.</p>
       <div class="net-tablero">
         <div class="net-dato" data-f="bajada"><b id="net-baj">—</b><span>Mb/s de bajada</span></div>
@@ -183,15 +196,47 @@ window.Medidor = (() => {
       <div id="net-veredicto"></div>
       <button type="button" class="net-boton" id="net-medir">📶 Medir mi internet</button>
       <p class="muted net-nota">Tarda unos ${SEG * 2 + 2} s y usa hasta 100 MB de datos; con wifi, mejor.</p>
-      <details class="net-registro" id="net-registro"><summary>Registro</summary><ul></ul></details>`;
+      <div class="net-registro" id="net-registro">
+        <div class="net-registro-cab"><span id="net-reg-tit">Tus últimas mediciones</span><button type="button" class="net-reg-mas" id="net-reg-mas" hidden></button></div>
+        <ul></ul>
+      </div>`;
     const $ = (id) => el.querySelector("#" + id);
+    let todas = false;
+    function minimizar(si) {
+      min = si;
+      try { localStorage.setItem(LLAVE_MIN, si ? "1" : "0"); } catch (e) {}
+      if (si) {
+        el.classList.add("net-yendose");
+        setTimeout(() => { el.hidden = true; el.classList.remove("net-yendose"); chip.hidden = false; chip.classList.add("llego"); setTimeout(() => chip.classList.remove("llego"), 700); }, 260);
+      } else {
+        chip.hidden = true; el.hidden = false;
+        el.classList.add("net-volviendo");
+        setTimeout(() => el.classList.remove("net-volviendo"), 320);
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+    if (chip) {
+      $("net-min").onclick = () => minimizar(true);
+      chip.onclick = () => minimizar(false);
+    }
+    function pintarChip(filas) {
+      if (!chip) return;
+      const f = filas.find((x) => x.tipo !== "en_vivo") || filas[0];
+      chip.innerHTML = f
+        ? `<span class="senal-nav-ico">📶</span><span class="net-chip ${esc(f.calidad)}">${ETQ[f.calidad] || esc(f.calidad)}</span>${f.tipo !== "en_vivo" ? `<span class="senal-nav-vel">↓${mbps(f.bajada_kbps)} ↑${mbps(f.subida_kbps)}</span>` : ""}`
+        : `<span class="senal-nav-ico">📶</span><span class="senal-nav-vel">Medir</span>`;
+      chip.title = "Tu señal de internet: abrir";
+    }
     const graf = new Grafica($("net-graf"), { puntos: 4 * SEG * 2 + 8, series: [{ color: "#56EF9F", area: true }] });
     async function pintarRegistro() {
       const filas = await registro();
-      const d = $("net-registro");
-      d.querySelector("summary").textContent = filas.length ? `Registro · ${filas.length === 30 ? "las últimas 30" : filas.length} ${filas.length === 1 ? "medición" : "mediciones"}` : "Registro · todavía no hay mediciones";
-      d.querySelector("ul").innerHTML = filas.map(filaRegistro).join("");
-      if (filas.length && !d.dataset.abierto) { d.open = true; d.dataset.abierto = "1"; }
+      const d = $("net-registro"), mas = $("net-reg-mas");
+      $("net-reg-tit").textContent = filas.length ? (todas ? `Tus mediciones · ${filas.length === 30 ? "las últimas 30" : filas.length}` : "Tus últimas mediciones") : "Todavía no hay mediciones: mide tu internet y aquí quedan.";
+      d.querySelector("ul").innerHTML = (todas ? filas : filas.slice(0, VISIBLES)).map(filaRegistro).join("");
+      mas.hidden = filas.length <= VISIBLES;
+      mas.textContent = todas ? "Ver solo las últimas 3" : `Ver todas (${filas.length})`;
+      mas.onclick = () => { todas = !todas; pintarRegistro(); };
+      pintarChip(filas);
     }
     pintarRegistro();
     $("net-medir").onclick = async () => {

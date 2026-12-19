@@ -43,7 +43,7 @@ export async function stripeCreateCheckoutSession(
     // checkout.session.completed, que para "card" siempre es pago inmediato.
     "payment_method_types[0]": "card",
     "line_items[0][price_data][currency]": "mxn",
-    "line_items[0][price_data][product_data][name]": "Recarga de saldo Video Room",
+    "line_items[0][price_data][product_data][name]": "Recarga de saldo veme.la",
     "line_items[0][price_data][unit_amount]": String(params.amountCents),
     "line_items[0][quantity]": "1",
     success_url: params.successUrl,

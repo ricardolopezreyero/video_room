@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Tu monedero — Video Room</title>
+<title>Tu monedero — veme.la</title>
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://login.capitaltorreon.com">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
 <script src="/app-instalar.js"></script>
@@ -15,8 +15,9 @@
 </head>
 <body class="app-shell">
 <nav class="nav">
-  <a class="logo" href="/app/monedero"><span>Video Room</span></a>
+  <a class="logo" href="/app/monedero"><span>veme<span class="green">.la</span></span></a>
   <div style="display:flex; align-items:center; gap:10px;">
+    <button type="button" class="senal-nav" id="senal-nav" hidden aria-label="Tu señal de internet: abrir"></button>
     <button class="icon-btn" id="btn-copy-link-nav" title="Copiar link de tu sala" aria-label="Copiar link de tu sala" style="display:none;">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
     </button>
@@ -170,7 +171,7 @@ async function main() {
       <div id="corte-vista" style="display:none; margin-top:12px;"></div>
     </div>
     <div class="balance-box" id="integrations-box">
-      <div class="label">Integraciones · conecta Video Room con tu sitio o tus herramientas</div>
+      <div class="label">Integraciones · conecta veme.la con tu sitio o tus herramientas</div>
       <p class="muted" style="margin:4px 0 14px;">Somos un servicio: tu sala se puede leer, escuchar y mostrar desde cualquier otra plataforma. <a class="app-nav-link" href="/app/api">Ver la documentación de la API →</a></p>
       <div id="integrations">Cargando…</div>
     </div>
@@ -201,7 +202,7 @@ async function main() {
   }
 
   if (window.VRApp) VRApp.pintar(document.getElementById('app-instalar'));
-  if (window.Medidor) Medidor.tarjeta(document.getElementById('net'));
+  if (window.Medidor) Medidor.tarjeta(document.getElementById('net'), { chip: document.getElementById('senal-nav') });
   loadRoom(params.get('bienvenida') === '1');
   cargarCorreos();
 
@@ -384,7 +385,7 @@ function renderRoom(room) {
     </div>
     <div style="margin-top:22px; padding-top:20px; border-top:.5px solid rgba(255,255,255,.08);">
       <div class="label">Cuánto cobras</div>
-      <p class="muted" style="margin:4px 0 12px;">Tú decides el precio de tu hora. De cada entrada, 1 de cada 5 pesos sostiene Video Room; lo demás es tuyo al instante. Lo que te manden adentro te llega completo.</p>
+      <p class="muted" style="margin:4px 0 12px;">Tú decides el precio de tu hora. De cada entrada, 1 de cada 5 pesos sostiene veme.la; lo demás es tuyo al instante. Lo que te manden adentro te llega completo.</p>
       <div class="price-grid" id="price-grid">
         ${(room.price_options_cents || [2000]).map((p) => `<button data-price="${p}" class="${p === room.price_cents ? 'active' : ''}"><strong>$${Math.round(p / 100).toLocaleString('es-MX')}</strong><span>te quedas ${pesosM(p - Math.round(p * 0.2))}</span></button>`).join('')}
       </div>

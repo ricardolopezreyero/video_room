@@ -1,4 +1,4 @@
-// RLR · El chat en vivo de Video Room — hecho para mucha gente y mucho texto.
+// RLR · El chat en vivo de veme.la — hecho para mucha gente y mucho texto.
 //
 // Principios:
 //  · Lo nuevo entra abajo siempre. Si estás leyendo arriba, no te mueve: el

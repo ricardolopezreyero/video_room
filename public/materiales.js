@@ -94,7 +94,7 @@
   const redVista = () => S.red;
   const redDe = (pieza) => (redVista() !== "todo" && S.red !== "textos" ? S.red : pieza.redes[0]);
   const captionDe = (pieza) => escribir(C.CAPTIONS[pieza.tx] || "", redDe(pieza), !!pieza.vr);
-  const nombreArchivo = (pieza, ext) => `VideoRoom-${pieza.id}-${pieza.n.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "")}${personal() && !pieza.vr ? "-" + room.slug : ""}.${ext}`;
+  const nombreArchivo = (pieza, ext) => `veme.la-${pieza.id}-${pieza.n.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "")}${personal() && !pieza.vr ? "-" + room.slug : ""}.${ext}`;
 
   /* ── galería ────────────────────────────────────────────────────────── */
   const visibles = new Set();
@@ -122,7 +122,7 @@
     else editarFoto(1);
   }
   // CARPETAS: todo está junto y también separado. «Tuyos» llevan tu nombre, tu link y tu QR;
-  // «de Video Room» son los que hablan de la marca; «campañas» son series con una sola idea;
+  // «de veme.la» son los que hablan de la marca; «campañas» son series con una sola idea;
   // «casos de uso» es la carpeta del curioso: qué se puede hacer con una sala.
   const CARPETAS = [["todo", "Todo"], ["tuyos", "Personalizados"], ["marca", "Sin personalizar"], ["campanas", "Campañas"], ["casos", "Casos de uso"]];
   const CAMPS = Object.keys(C.CAMPANAS);
@@ -142,7 +142,7 @@
       const fig = document.createElement("figure"), falta = leFalta(p), movil = puedeCompartir && matchMedia("(pointer:coarse)").matches, conV = M.conVideo(p);
       fig.className = "mat-pieza" + (falta ? " falta" : ""); fig._pieza = p; fig._sucio = true; fig.dataset.id = p.id;
       fig.innerHTML = `<button type="button" class="mat-lienzo" style="aspect-ratio:${F.w}/${F.h}" aria-label="Ver ${esc(p.n)} en grande"><canvas></canvas></button>
-        <figcaption><b>${esc(p.n)}</b><small>${p.camp ? `Día ${p.dia}` : p.vr ? "Video Room" : "Tu sala"} · ${p.id}</small></figcaption>
+        <figcaption><b>${esc(p.n)}</b><small>${p.camp ? `Día ${p.dia}` : p.vr ? "veme.la" : "Tu sala"} · ${p.id}</small></figcaption>
         <div class="mat-btns">${falta ? `<button type="button" class="btn-ghost small" data-falta="${falta}">${falta === "fecha" ? "Elegir fecha y hora" : "Agregar mi foto"}</button>` : movil ? `<button type="button" class="btn-primary small" data-a="compartir">Compartir</button>${conV ? `<button type="button" class="btn-ghost small" data-video="1">▶ Video</button>` : `<button type="button" class="btn-ghost small" data-a="bajar">Bajar</button>`}` : `<button type="button" class="btn-primary small" data-a="bajar">Descargar</button>${conV ? `<button type="button" class="btn-ghost small" data-video="1">▶ Video</button>` : `<button type="button" class="btn-ghost small" data-a="texto">Texto</button>`}`}</div>`;
       fig.querySelectorAll("[data-video]").forEach((b) => (b.onclick = () => abrirVisor(p, "video")));
       fig.querySelectorAll("[data-falta]").forEach((b) => (b.onclick = () => resolverFalta(b.dataset.falta)));
@@ -179,7 +179,7 @@
   }
   function pintarCarpetas() {
     const n = (c) => (c === "casos" ? casosTodos().length : c === "campanas" ? C.PIEZAS.filter((p) => p.camp).length : C.PIEZAS.filter((p) => enCarpeta(p, c === "campanas" ? "todo" : c)).length);
-    const nota = { todo: "todo junto", tuyos: "con tu nombre, tu link y tu QR", marca: "hablan de Video Room", campanas: `${CAMPS.length} series con una idea`, casos: "qué puedes hacer con tu sala" };
+    const nota = { todo: "todo junto", tuyos: "con tu nombre, tu link y tu QR", marca: "hablan de veme.la", campanas: `${CAMPS.length} series con una idea`, casos: "qué puedes hacer con tu sala" };
     $("mat-carpetas").innerHTML = `<div class="mat-carp-fila">${CARPETAS.map(([id, nom]) => `<button type="button" data-carpeta="${id}" class="${S.carpeta === id ? "on" : ""}"><b>${nom} <i>${n(id)}</i></b><small>${nota[id]}</small></button>`).join("")}</div>` +
       (S.carpeta === "campanas" ? `<div class="mat-carp-sub"><button type="button" data-camp="" class="${S.camp ? "" : "on"}">Todas</button>${CAMPS.map((k) => `<button type="button" data-camp="${k}" class="${S.camp === k ? "on" : ""}">${esc(C.CAMPANAS[k].n)} <i>${C.PIEZAS.filter((p) => p.camp === k).length}</i></button>`).join("")}</div>` : "");
     $("mat-carpetas").querySelectorAll("[data-carpeta]").forEach((b) => (b.onclick = () => irACarpeta(b.dataset.carpeta, "")));
@@ -207,8 +207,8 @@
   const textosDeVista = () => (S.carpeta === "casos" ? [] : S.carpeta === "campanas" ? C.TEXTOS.filter((g) => g.camp && (!S.camp || g.camp === S.camp)) : C.TEXTOS.filter((g) => (S.carpeta === "todo" || !g.camp) && (S.red === "todo" || S.red === "textos" || g.red === S.red || (g.red === "todas" && S.red !== "imprimir"))));
   function pintarTextos() {
     const cont = $("mat-textos"), grupos = textosDeVista();
-    cont.innerHTML = grupos.length ? `<h2 class="mat-h2">Textos para copiar</h2>` + grupos.map((g, gi) => `<div class="mat-tgrupo"><h3>${esc(g.grupo)}</h3><div class="mat-tfila">${g.items.map((it, ii) => `<article class="mat-tcard"><header><b>${esc(it.t)}</b><button type="button" class="btn-ghost small" data-g="${gi}" data-i="${ii}">Copiar</button></header><pre class="mat-texto">${esc(escribir(it.x, g.red === "todas" ? redVista() : g.red, /Video Room/.test(it.t)))}</pre></article>`).join("")}</div></div>`).join("") : "";
-    cont.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => { const g = grupos[+b.dataset.g], it = g.items[+b.dataset.i]; copiar(escribir(it.x, g.red === "todas" ? redVista() : g.red, /Video Room/.test(it.t)), b); }));
+    cont.innerHTML = grupos.length ? `<h2 class="mat-h2">Textos para copiar</h2>` + grupos.map((g, gi) => `<div class="mat-tgrupo"><h3>${esc(g.grupo)}</h3><div class="mat-tfila">${g.items.map((it, ii) => `<article class="mat-tcard"><header><b>${esc(it.t)}</b><button type="button" class="btn-ghost small" data-g="${gi}" data-i="${ii}">Copiar</button></header><pre class="mat-texto">${esc(escribir(it.x, g.red === "todas" ? redVista() : g.red, /veme.la/.test(it.t)))}</pre></article>`).join("")}</div></div>`).join("") : "";
+    cont.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => { const g = grupos[+b.dataset.g], it = g.items[+b.dataset.i]; copiar(escribir(it.x, g.red === "todas" ? redVista() : g.red, /veme.la/.test(it.t)), b); }));
   }
   function copiar(txt, boton) {
     const ok = () => { toast("Copiado."); if (boton) { const t = boton.textContent; boton.textContent = "Copiado ✓"; setTimeout(() => (boton.textContent = t), 1400); } };
@@ -346,10 +346,10 @@
         await new Promise((r) => setTimeout(r, 0));
       }
       if (!archivos.length) throw new Error("ninguno");
-      const lineas = ["VIDEOS PARA PUBLICAR · VIDEO ROOM", conAudio ? "Con música de la casa." : "Sin audio: limpios, para ponerles el sonido que quieras.", "", "── Texto sugerido para cada video ──", ""];
+      const lineas = ["VIDEOS PARA PUBLICAR · VEME.LA", conAudio ? "Con música de la casa." : "Sin audio: limpios, para ponerles el sonido que quieras.", "", "── Texto sugerido para cada video ──", ""];
       for (const p of piezas) lineas.push(`[${p.id}] ${p.n}`, captionDe(p), "");
       archivos.push({ nombre: "Textos para publicar.txt", datos: new TextEncoder().encode(lineas.join("\r\n")) });
-      descargar(armarZip(archivos), `VideoRoom-Videos-${conAudio ? "con-musica" : "sin-audio"}-${redTxt}${personal() ? "-" + room.slug : ""}.zip`);
+      descargar(armarZip(archivos), `veme.la-Videos-${conAudio ? "con-musica" : "sin-audio"}-${redTxt}${personal() ? "-" + room.slug : ""}.zip`);
       toast(`Listo: ${archivos.length - 1} videos ${conAudio ? "con música" : "sin audio"} y sus textos, en un zip.${fallas ? ` ${fallas} no salieron.` : ""}`, 4500);
     } catch (e) { toast("No se pudieron hacer los videos. Intenta con menos piezas o de una en una."); }
     enLote = false; grabando = false; boton.textContent = original; document.querySelectorAll("[data-lote]").forEach((b) => (b.disabled = false));
@@ -367,12 +367,12 @@
         archivos.push({ nombre: `${F.n.replace(/[:/]/g, "-")}/${nombreArchivo(p, "png")}`, datos: new Uint8Array(await blob.arrayBuffer()) });
         await new Promise((r) => setTimeout(r, 0));
       }
-      const lineas = ["MATERIALES PARA COMPARTIR · VIDEO ROOM", "", "── Texto sugerido para cada imagen ──", ""];
+      const lineas = ["MATERIALES PARA COMPARTIR · VEME.LA", "", "── Texto sugerido para cada imagen ──", ""];
       for (const p of piezas) lineas.push(`[${p.id}] ${p.n}`, captionDe(p), "");
       lineas.push("── Más textos para copiar ──", "");
-      for (const g of textosDeVista()) { lineas.push(`▸ ${g.grupo}`, ""); for (const it of g.items) lineas.push(`· ${it.t}`, escribir(it.x, g.red === "todas" ? redVista() : g.red, /Video Room/.test(it.t)), ""); }
+      for (const g of textosDeVista()) { lineas.push(`▸ ${g.grupo}`, ""); for (const it of g.items) lineas.push(`· ${it.t}`, escribir(it.x, g.red === "todas" ? redVista() : g.red, /veme.la/.test(it.t)), ""); }
       archivos.push({ nombre: "Textos para publicar.txt", datos: new TextEncoder().encode(lineas.join("\r\n")) });
-      descargar(armarZip(archivos), `VideoRoom-Materiales-${redTxt}${personal() ? "-" + room.slug : ""}.zip`);
+      descargar(armarZip(archivos), `veme.la-Materiales-${redTxt}${personal() ? "-" + room.slug : ""}.zip`);
       toast(`Listo: ${piezas.length} imágenes y los textos, en un zip.`, 3500);
     } catch (e) { toast("No se pudo armar el zip. Descarga las piezas una por una."); }
     b.textContent = original; b.disabled = false;
@@ -458,7 +458,7 @@
     $("mat-fecha-x").onclick = () => { S.fecha = ""; pintarCuando(); cambio(); };
     const color = (id, llave) => { $(id).oninput = () => { S[llave] = $(id).value.toUpperCase(); pintarColores(); cambio(); }; };
     color("mat-c1", "c1"); color("mat-c2", "c2");
-    $("mat-c-reset").onclick = () => { S.c1 = M.C1; S.c2 = M.C2; pintarColores(); cambio(); toast("De vuelta a los colores de Video Room."); };
+    $("mat-c-reset").onclick = () => { S.c1 = M.C1; S.c2 = M.C2; pintarColores(); cambio(); toast("De vuelta a los colores de veme.la."); };
     pintarCuando(); pintarZonas(); pintarColores();
   }
   async function cargarSesion() {

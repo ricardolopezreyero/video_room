@@ -81,7 +81,7 @@ app.onError((err, c) => {
     c,
     sendEmail(c.env.RESEND_API_KEY, {
       to: ADMIN_EMAIL,
-      subject: `🔴 Error en Video Room: ${c.req.method} ${c.req.path}`,
+      subject: `🔴 Error en veme.la: ${c.req.method} ${c.req.path}`,
       html: `<pre style="white-space:pre-wrap; font-family:monospace;">${String(err?.stack || err)}</pre>`,
       text: String(err?.stack || err),
     })
@@ -102,7 +102,7 @@ app.route("/", phrase);
 app.route("/", apiV1);
 app.route("/", velocidad);
 
-// Quien ya entró no necesita que le expliquen qué es Video Room: el home lo
+// Quien ya entró no necesita que le expliquen qué es veme.la: el home lo
 // manda a su monedero (con ?ver=1 se queda a verlo). El service worker puede
 // servir el home desde la caché sin pasar por aquí; para ese caso el puente
 // del login hace lo mismo del lado del navegador.
@@ -138,7 +138,7 @@ app.get("/recibo/:id", async (c) => {
   });
 });
 
-// ── Dirección: el perfil de quien va a dirigir Video Room (/ceo) ─────────
+// ── Dirección: el perfil de quien va a dirigir veme.la (/ceo) ─────────
 // Público pero sin listar: se manda por liga. Termina en una prueba.
 app.get("/ceo", (c) => {
   const v = (c.env.CF_VERSION_METADATA?.id ?? "").slice(0, 8) || String(Math.floor(Date.now() / 10000));
@@ -351,13 +351,13 @@ async function handleUnsubscribe(c: Context<{ Bindings: Env }>) {
 function unsubscribePage(message: string): string {
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Video Room</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css"></head>
+<title>veme.la</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css"></head>
 <body class="app-shell">
   <div class="onboarding-wrap"><div class="onboarding-card">
     <div class="onboarding-emoji">🔕</div>
     <h2>${message}</h2>
-    <p><a href="/" style="color:var(--green)">Volver a Video Room</a></p>
+    <p><a href="/" style="color:var(--green)">Volver a veme.la</a></p>
   </div></div>
 </body></html>`;
 }
@@ -532,7 +532,7 @@ async function resumenEnlacesRotos(env: Env): Promise<void> {
   const texto = `Links que nadie pudo resolver esta semana:\n${rotos.map(fila).join("\n")}${adivinados.length ? `\n\nAdivinados (revisa que vayan a donde deben):\n${adivinados.map(fila).join("\n")}` : ""}`;
   await sendEmail(env.RESEND_API_KEY, {
     to: ADMIN_EMAIL,
-    subject: `🔍 Video Room: ${rotos.length} ${rotos.length === 1 ? "link roto" : "links rotos"} esta semana`,
+    subject: `🔍 veme.la: ${rotos.length} ${rotos.length === 1 ? "link roto" : "links rotos"} esta semana`,
     html: `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px;">${texto.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch] as string))}</pre>`,
     text: texto,
   });

@@ -15,7 +15,7 @@ export const auth = new Hono<{ Bindings: Env }>();
 // El login es el de la casa: login.capitaltorreon.com (un solo Google para
 // todos los servicios de CapitalTorreon). /login manda allá y la casa vuelve
 // a esta misma página con el pase; el puente (puente-login.js) lo cambia por
-// la sesión de Video Room en POST /auth/ct.
+// la sesión de veme.la en POST /auth/ct.
 const LOGIN_CASA = "https://login.capitaltorreon.com";
 function origenDe(c: { req: { url: string } }): string {
   return new URL(c.req.url).origin;
@@ -27,7 +27,7 @@ auth.get("/login", (c) => {
   return c.redirect(`${LOGIN_CASA}/?volver=${encodeURIComponent(volver)}`);
 });
 
-// Pase de la casa → sesión de Video Room. Crea la cuenta (y su sala) si es
+// Pase de la casa → sesión de veme.la. Crea la cuenta (y su sala) si es
 // la primera vez, exactamente igual que el login directo con Google.
 auth.post("/auth/ct", async (c) => {
   const { pase } = await c.req.json<{ pase?: string }>().catch(() => ({ pase: undefined }));

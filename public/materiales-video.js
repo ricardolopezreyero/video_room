@@ -11,7 +11,7 @@
 //  · Si el navegador no trae ese codificador, se graba el lienzo en vivo
 //    (MediaRecorder), como antes: tarda lo que dura el video.
 //  · LA MÚSICA es de la casa: seis fondos sin voz hechos con ElevenLabs para
-//    Video Room (src/lib/musica.ts), nivelados y en /musica/. Cada pieza trae
+//    veme.la (src/lib/musica.ts), nivelados y en /musica/. Cada pieza trae
 //    el suyo según lo que dice. También se puede subir un audio propio, que no
 //    sale del aparato, o bajar el video limpio, sin audio.
 (function () {

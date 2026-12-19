@@ -2,7 +2,7 @@
 //
 // No es un ticket de Stripe. Es la constancia de que en un segundo exacto
 // pasó algo entre dos personas: la hora va en grande, las dos fotos quedan
-// amarradas, el creador se lleva el crédito y Video Room firma chiquito
+// amarradas, el creador se lleva el crédito y veme.la firma chiquito
 // abajo, como el servicio que es. El mismo archivo se descarga desde el
 // correo (con una liga firmada, sin pedir login) y desde Transacciones.
 import { PDFDocument, rgb, drawEllipsePath, clip, endPath, pushGraphicsState, popGraphicsState, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
@@ -181,8 +181,8 @@ export async function pdfRecibo(env: Env, ev: EventoDinero): Promise<Uint8Array>
   doc.setTitle(`Recibo ${folio} · ${ev.creator.name}`);
   doc.setAuthor(ev.creator.name);
   doc.setSubject(`${TITULO[ev.tipo]} · ${fmtPesos(ev.amountCents)} MXN`);
-  doc.setCreator("Video Room · CapitalTorreon.com");
-  doc.setProducer("Video Room");
+  doc.setCreator("veme.la · CapitalTorreon.com");
+  doc.setProducer("veme.la");
 
   const W = 420, H = 850;
   const page = doc.addPage([W, H]);
@@ -244,7 +244,7 @@ export async function pdfRecibo(env: Env, ev: EventoDinero): Promise<Uint8Array>
   const filas: [string, string][] = [
     [`Pagó ${cabe(ev.viewer.name, regular, 9.5, 120)}`, `${fmtPesos(ev.amountCents)} MXN`],
     [`Para ${cabe(ev.creator.name, regular, 9.5, 120)}`, `${fmtPesos(ev.creatorCents)} MXN`],
-    ["Comisión de Video Room", `${fmtPesos(fee)} MXN`],
+    ["Comisión de veme.la", `${fmtPesos(fee)} MXN`],
   ];
   if (ev.tipo === "entrada" && ev.expiresAt) filas.push(["La hora valió hasta", `${fmtHoraCDMX(ev.expiresAt)}, hora de Ciudad de México`]);
   if (ev.tipo === "membresia" && ev.expiresAt) filas.push(["Membresía válida hasta", fmtFechaCompletaCDMX(ev.expiresAt)]);
@@ -274,7 +274,7 @@ export async function pdfRecibo(env: Env, ev: EventoDinero): Promise<Uint8Array>
   const monto = `${fmtPesos(ev.amountCents)} MXN`;
   page.drawText("MONTO", { x: cx0 + cw - 24 - bold.widthOfTextAtSize("MONTO", 7.5), y: ty - 26, size: 7.5, font: bold, color: GRIS });
   page.drawText(monto, { x: cx0 + cw - 24 - extra.widthOfTextAtSize(monto, 17), y: ty - 46, size: 17, font: extra, color: NAVY });
-  centrado(page, `Emitido por Video Room, un servicio de CapitalTorreon.com · ${host} · Nada se graba.`, cy0 + 16, regular, 7, GRIS, W);
+  centrado(page, `Emitido por veme.la, un servicio de CapitalTorreon.com · ${host} · Nada se graba.`, cy0 + 16, regular, 7, GRIS, W);
 
   return doc.save();
 }

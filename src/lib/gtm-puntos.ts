@@ -1,4 +1,4 @@
-// RLR · Go-to-market de Video Room: los puntos de control económicos.
+// RLR · Go-to-market de veme.la: los puntos de control económicos.
 //
 // Una tarea es algo que se hace. Un punto de control es un número al que hay
 // que llegar: cuántos usuarios al mes y cuánto ingreso al mes. Van mezclados

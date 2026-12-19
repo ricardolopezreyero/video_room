@@ -17,7 +17,7 @@ describe("las tres cartas de bienvenida", () => {
       expect(m.html).toContain("Ricardo López Reyero");
       expect(m.html).toMatch(/https:\/\/veme\.la\/correos\/carta-\d-[a-z]+\.jpg/);
       expect(m.html).toContain("sala de ejemplo");
-      expect(m.text).toContain("Fundador de Video Room");
+      expect(m.text).toContain("Fundador de veme.la");
     }
     expect(a.html).toContain("veme.la/1027");
     expect((b.html.match(/correos\/carta-2-/g) || []).length).toBe(4);

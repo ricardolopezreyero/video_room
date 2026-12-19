@@ -1,4 +1,4 @@
-// RLR · Proyecciones de Video Room (/gtm → Proyecciones): los próximos 18 años.
+// RLR · Proyecciones de veme.la (/gtm → Proyecciones): los próximos 18 años.
 //
 // Es una pestaña del Go-to-market: mismo acceso, misma página. Aquí viven los
 // supuestos del modelo y el texto; la cuenta y el dibujo los hace

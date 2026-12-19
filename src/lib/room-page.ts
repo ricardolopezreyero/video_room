@@ -58,8 +58,8 @@ export function renderRoomPage(opts: {
   // encuentre en Google entienda de un vistazo que es la sala privada de esta
   // persona y que puede entrar, esté en vivo o no en este momento.
   const seoDesc = live
-    ? `${safeTitle} está en vivo ahora mismo en su sala privada de Video Room. ${priceCents ? `Entra por ${price} la hora` : "Entra gratis"} — nada se graba.`
-    : `Esta es la sala privada de ${safeTitle} en Video Room. Te avisamos por correo en cuanto empiece a transmitir — entra cuando quieras.`;
+    ? `${safeTitle} está en vivo ahora mismo en su sala privada de veme.la. ${priceCents ? `Entra por ${price} la hora` : "Entra gratis"} — nada se graba.`
+    : `Esta es la sala privada de ${safeTitle} en veme.la. Te avisamos por correo en cuanto empiece a transmitir — entra cuando quieras.`;
   const canonicalUrl = `${appUrl}/${encodeURIComponent(room.slug)}`;
   // El avatar es lo más grande que se pinta al abrir: va con prioridad alta y
   // su origen (normalmente Google) se preconecta desde el <head>.
@@ -93,7 +93,7 @@ export function renderRoomPage(opts: {
 <meta name="twitter:description" content="${seoDesc}">
 <meta name="twitter:image" content="${ogImage}">
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>${avatarPreconnect}
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/style.css${v}">
 <script src="/veloz.js${v}"></script>
 </head>
@@ -286,7 +286,7 @@ export function renderRoomPage(opts: {
   <script src="/chat.js${v}" defer></script>
   <script src="/room.js${v}" defer></script>
   <!-- Login de la casa, sin widget (la sala tiene su propio dock): solo el API
-       para entrar y el puente que convierte el pase en sesión de Video Room. -->
+       para entrar y el puente que convierte el pase en sesión de veme.la. -->
   <script src="/puente-login.js"></script>
   <script src="https://login.capitaltorreon.com/login.js" data-prefs="vr_audio_modo,vr_quality,vr_filtro" defer></script>
 </body>

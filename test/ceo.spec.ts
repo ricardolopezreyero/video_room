@@ -17,7 +17,7 @@ describe("dirección: el perfil y la prueba", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("x-robots-tag")).toBe("noindex");
     const html = await r.text();
-    for (const frase of ["Buscamos a quien va a dirigir Video Room", "No es una marca. Es un servicio.", "Das la mala noticia primero", "Cuando te comprometes, te quedas", "Por supuesto que soy yo", "Esto no es para ti si"]) expect(html, frase).toContain(frase);
+    for (const frase of ["Buscamos a quien va a dirigir veme.la", "No es una marca. Es un servicio.", "Das la mala noticia primero", "Cuando te comprometes, te quedas", "Por supuesto que soy yo", "Esto no es para ti si"]) expect(html, frase).toContain(frase);
     for (const rasgo of ["Ambición", "Método", "Números", "Eficiencia", "Rapidez", "Honradez", "Lealtad", "Calle", "Raíces"]) expect(html, rasgo).toContain(rasgo);
     // sinónimos que llevan al perfil
     expect((await app.request("/vacante", { redirect: "manual" }, env)).headers.get("location")).toBe("/ceo");

@@ -1,4 +1,4 @@
-// RLR · El perfil de quien va a dirigir Video Room (/ceo). Es una página
+// RLR · El perfil de quien va a dirigir veme.la (/ceo). Es una página
 // pública pero sin listar en buscadores: se manda por liga. Está escrita como
 // espejo (la persona correcta se reconoce) y termina en una prueba en vez de
 // currículum. Las pruebas recibidas las ve solo el equipo, en /gtm → Equipo.
@@ -47,7 +47,7 @@ export async function avisarPostulacion(env: Env, p: Postulacion): Promise<void>
   const bloque = (t: string, v: string) => `<p style="margin:14px 0 4px;font:700 13px system-ui;color:#667">${escapeHtml(t)}</p><div style="white-space:pre-wrap;font:15px/1.5 system-ui;color:#111">${escapeHtml(v || "—")}</div>`;
   await sendEmail(env.RESEND_API_KEY, {
     to: ADMIN_EMAIL,
-    subject: `🧭 Dirección de Video Room: prueba de ${p.nombre}`,
+    subject: `🧭 Dirección de veme.la: prueba de ${p.nombre}`,
     html: `<div style="max-width:640px">${bloque("Quién", `${p.nombre} · ${p.ciudad}\n${p.correo} · ${p.whatsapp}`)}${bloque("Su sala", p.sala)}${bloque("Algo que construyó", p.enlace)}${bloque("Su número", p.numero)}${bloque("Sus primeros siete días", p.siete_dias)}${bloque("Lo correcto sobre lo conveniente", p.correcto)}<p style="margin-top:18px;font:13px system-ui"><a href="${escapeHtml(env.APP_URL)}/gtm#equipo">Ver todas las pruebas</a></p></div>`,
     text: `${p.nombre} · ${p.ciudad}\n${p.correo} · ${p.whatsapp}\nSala: ${p.sala}\nEnlace: ${p.enlace}\n\nSu número:\n${p.numero}\n\nSus primeros siete días:\n${p.siete_dias}\n\nLo correcto sobre lo conveniente:\n${p.correcto}`,
   });
@@ -71,23 +71,23 @@ export function paginaCeo(v: string): string {
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Se busca: quien dirija Video Room</title>
+<title>Se busca: quien dirija veme.la</title>
 <meta name="description" content="El producto está hecho. El plan está escrito. Falta la persona.">
-<meta property="og:title" content="Se busca: quien dirija Video Room">
+<meta property="og:title" content="Se busca: quien dirija veme.la">
 <meta property="og:description" content="El producto está hecho. El plan está escrito. Falta la persona. Si al leerlo piensas «por supuesto que soy yo», abajo está la prueba.">
 <meta property="og:type" content="website"><meta property="og:image" content="https://veme.la/og-default.svg">
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${q}"></head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${q}"></head>
 <body class="app-shell gtm-cuerpo">
 <div class="gtm-hoja ceo-hoja">
   <header class="ceo-cab">
-    <a class="logo" href="/?ver=1"><span>Video Room</span></a>
+    <a class="logo" href="/?ver=1"><span>veme<span class="green">.la</span></span></a>
     <a class="btn-ghost small ceo-ir" href="#prueba">Ir a la prueba</a>
   </header>
 
   <section class="gtm-sec ceo-portada">
     <p class="gtm-ceja">Se busca</p>
-    <h1>Buscamos a quien va a dirigir Video Room.</h1>
+    <h1>Buscamos a quien va a dirigir veme.la.</h1>
     <p class="gtm-grande">El producto está hecho. El plan está escrito. <b>Falta la persona.</b></p>
     <p>Si al terminar de leer piensas «por supuesto que soy yo», abajo está la prueba. No pedimos currículum.</p>
   </section>
@@ -208,7 +208,7 @@ export function paginaCeo(v: string): string {
       <input name="empresa" class="ceo-trampa" tabindex="-1" autocomplete="off" aria-hidden="true">
       <p class="ceo-error" id="ceo-error" role="alert" hidden></p>
       <button class="btn-primary ceo-enviar" type="submit">Por supuesto que soy yo</button>
-      <p class="muted ceo-priv">Tus respuestas solo las lee el equipo de Video Room. Lo que escribas se va guardando en este aparato hasta que lo mandes.</p>
+      <p class="muted ceo-priv">Tus respuestas solo las lee el equipo de veme.la. Lo que escribas se va guardando en este aparato hasta que lo mandes.</p>
     </form>
     <div class="ceo-listo" id="ceo-listo" hidden>
       <div class="onboarding-emoji">🧭</div>
@@ -218,7 +218,7 @@ export function paginaCeo(v: string): string {
     </div>
   </section>
 
-  <p class="muted gtm-pie">Video Room · veme.la</p>
+  <p class="muted gtm-pie">veme.la</p>
 </div>
 <script>
 (function () {

@@ -1,5 +1,5 @@
 // RLR · Tres cartas de bienvenida, firmadas por el fundador.
-//  1. Al terminar el onboarding (el alta): por qué existe Video Room.
+//  1. Al terminar el onboarding (el alta): por qué existe veme.la.
 //  2. A las 24 horas exactas: dar.
 //  3. A las 48 horas exactas: aprender a recibir.
 // La 1 sale en el alta. La 2 y la 3 las programa el cron de cada media hora
@@ -12,7 +12,7 @@ import { PRICE_OPTIONS_CENTS, entrySplit } from "./pricing";
 
 const DIA = 86400;
 const VENTANA = 1800; // lo que tarda en volver a correr el cron
-const FIRMA = ["Ricardo López Reyero", "Fundador de Video Room"];
+const FIRMA = ["Ricardo López Reyero", "Fundador de veme.la"];
 const EJEMPLO = "Las capturas son de una sala de ejemplo con datos inventados.";
 
 const primerNombre = (name: string) => (name || "").trim().split(/\s+/)[0] || "";
@@ -67,11 +67,11 @@ export function cartaUno(o: Para): Mail {
     ...o,
     numero: 1,
     subject: n ? `${n}, tu sala ya existe` : "Tu sala ya existe",
-    preheader: `Tu link es ${link}. Te cuento por qué hice Video Room.`,
+    preheader: `Tu link es ${link}. Te cuento por qué hice veme.la.`,
     headline: "Tu vida avanza al ritmo de tus herramientas",
     parrafosTexto: [
       `${n ? `${n}, tu` : "Tu"} vida es tan abundante, tan rápida y tan plena como las herramientas que usas. Cuando mejoras tus herramientas, mejora tu vida.`,
-      "Video Room es una herramienta nueva para eso: una fuente de ingresos por el tiempo que le dedicas a tu gente. Abres tu sala, la gente entra, convive contigo en vivo y te paga por esa hora. Es otra forma de ganar dinero, directa y rápida.",
+      "veme.la es una herramienta nueva para eso: una fuente de ingresos por el tiempo que le dedicas a tu gente. Abres tu sala, la gente entra, convive contigo en vivo y te paga por esa hora. Es otra forma de ganar dinero, directa y rápida.",
       "Aquí te cuidamos. Nada se graba. Lo que te mandan adentro te llega completo. Cada movimiento trae su recibo con folio y hora.",
       "Te confieso algo: siempre soñé con hacer algo así. Hasta hoy pude crear una herramienta hecha solo para que quien crea cobre por estar en vivo de la forma más eficiente posible.",
       "La hicimos lo más en vivo que se puede, casi sin retraso, para que lo que dices llegue cuando lo dices. Tu gente siente que está contigo, no viendo una grabación. Por eso conecta. Y por eso tiene que ser algo muy tuyo: tu sala, tu gente, tu precio.",
@@ -99,7 +99,7 @@ export function cartaDos(o: Para): Mail {
     preheader: "Todo en tu sala está hecho para que des mejor.",
     headline: "Venimos a la vida a dar",
     parrafosTexto: [
-      `${n ? `${n}, ayer` : "Ayer"} te conté por qué existe Video Room. Hoy quiero hablarte de lo más importante: venimos a la vida a dar.`,
+      `${n ? `${n}, ayer` : "Ayer"} te conté por qué existe veme.la. Hoy quiero hablarte de lo más importante: venimos a la vida a dar.`,
       "Das cuando cuentas una historia, cuando enseñas lo que sabes, cuando haces reír a alguien que tuvo un mal día. Das tu tiempo, que es lo único que no se recupera.",
       "Dar no es regalar tu trabajo. Es ponerlo al servicio de alguien. Por eso todo en tu sala está hecho para que des mejor.",
       "Hoy piensa en una sola cosa que sabes y que a alguien le cambiaría el día. Esa es tu primera sala.",
@@ -135,7 +135,7 @@ export function cartaTres(o: Para): Mail {
       "Lo que haces es original, único e irrepetible. Cada momento es tuyo: puedes compartirlo o guardarlo para ti. Hoy tienes una herramienta más para decidir qué camino tomar, y el que tomes es el correcto.",
       "Gracias por llegar hasta aquí. Gracias por crear. Feliz creación.",
     ],
-    funcionesTitulo: "Cómo se ve recibir en Video Room",
+    funcionesTitulo: "Cómo se ve recibir en veme.la",
     funciones: [
       { img: "3-numeros", alt: "Tus números: ganado, entradas pagadas, propinas y transmisiones", titulo: "Mira lo que recibiste", texto: "Cuánto ganaste, cuántas entradas, cuántas propinas y cuál fue la mayor, cuánta gente nueva llegó. Por semana, mes o año, y en PDF. Y si hubo movimiento, cada viernes a las 3:33 pm te llega el corte de tu semana." },
       { img: "3-logros", alt: "Logros: primer peso, primer retiro, primera luz", titulo: "Cada primera vez se celebra", texto: "Tu primer peso, tu primer retiro, tu primera sala llena. Cada logro queda en tu sala, a la vista de tu gente." },

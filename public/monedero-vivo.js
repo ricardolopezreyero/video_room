@@ -242,7 +242,7 @@
         ? (estado.en_vivo ? "🔴 En vivo desde las " : "Empezó a las ") + new Date(estado.transmision_desde * 1000).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }) + (estado.en_vivo ? "" : " del " + new Date(estado.transmision_desde * 1000).toLocaleDateString("es-MX", { day: "numeric", month: "long" }))
         : "Cuando transmitas, aquí lo ves subir en vivo.";
     } else if (filtro === "hoy") { etiqueta = "Hoy"; sub = "Desde la medianoche"; }
-    else { etiqueta = "Desde siempre"; sub = "Todo lo que has ganado en Video Room"; }
+    else { etiqueta = "Desde siempre"; sub = "Todo lo que has ganado en veme.la"; }
     $("mk-etiqueta").textContent = etiqueta;
     $("mk-sub").textContent = sub + " · Por retirar: " + pesos(estado.ganado_cents);
     var lista = (estado.recientes || []).slice(0, 8);

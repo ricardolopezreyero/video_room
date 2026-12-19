@@ -1,6 +1,6 @@
 // RLR · Candidatos: la pantalla de fichas de las personas que el equipo salió
 // a buscar para un puesto. Es un módulo suelto, hecho para llevarse a otra
-// app: no depende de nada de Video Room y no lleva a nadie adentro. Las
+// app: no depende de nada de veme.la y no lleva a nadie adentro. Las
 // fichas llegan del servidor, solo a quien tiene acceso.
 //
 //   Candidatos.montar(elemento, { api: "/api/gtm/candidatos", vacante: "ceo" })

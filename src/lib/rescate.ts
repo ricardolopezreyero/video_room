@@ -283,8 +283,8 @@ export function paginaNoEncontrada(o: { escrito: string; salas: { slug: string; 
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>No encontramos esa sala — Video Room</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${o.v ? `?v=${encodeURIComponent(o.v)}` : ""}"></head>
+<title>No encontramos esa sala — veme.la</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${o.v ? `?v=${encodeURIComponent(o.v)}` : ""}"></head>
 <body class="app-shell">
   <div class="onboarding-wrap"><div class="onboarding-card nf">
     <div class="onboarding-emoji">🔍</div>
@@ -296,7 +296,7 @@ export function paginaNoEncontrada(o: { escrito: string; salas: { slug: string; 
       <div><input id="nf-q" name="q" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="por ejemplo: ana" value=""><button class="btn-primary" type="submit">Ir</button></div>
     </form>
     <p class="muted nf-pie">Si alguien te mandó el link, pídele que te lo reenvíe: su sala sigue existiendo aunque haya cambiado de dirección.</p>
-    <p class="nf-botones">${o.conSesion ? `<a href="/app/monedero"><button class="btn-ghost">Ir a mi monedero</button></a>` : `<a href="/login"><button class="btn-ghost">Crear mi sala gratis</button></a>`}<a href="/?ver=1"><button class="btn-ghost">Qué es Video Room</button></a></p>
+    <p class="nf-botones">${o.conSesion ? `<a href="/app/monedero"><button class="btn-ghost">Ir a mi monedero</button></a>` : `<a href="/login"><button class="btn-ghost">Crear mi sala gratis</button></a>`}<a href="/?ver=1"><button class="btn-ghost">Qué es veme.la</button></a></p>
   </div></div>
   <script>
     // La caja lleva a /<lo escrito>: el mismo rescatador lo resuelve (nombre, dedazo, dirección vieja).

@@ -1,5 +1,5 @@
 // RLR · Puente entre el login de la casa (login.capitaltorreon.com) y la
-// sesión de Video Room.
+// sesión de veme.la.
 //
 // La casa dice quién eres (pase en localStorage, lo maneja login.js). Video
 // Room necesita su propia sesión (cookie HttpOnly) para cobrar y transmitir.
@@ -8,7 +8,7 @@
 //    pase (POST /auth/ct) y recarga; en el home, mejor: directo al monedero.
 //  - la casa acaba de cerrar sesión (#salio=1) → aquí también se cierra.
 //  - ya hay sesión y se entra al home sin ?ver=1 → al monedero: quien ya
-//    entró no necesita que le expliquen qué es Video Room.
+//    entró no necesita que le expliquen qué es veme.la.
 // Va ANTES de login.js (sin defer) para alcanzar a ver el #salio=1 en la
 // URL antes de que login.js lo limpie.
 (function () {

@@ -1,4 +1,4 @@
-/* RLR — Video Room · badge embebible
+/* RLR — veme.la · badge embebible
  * <script src="https://veme.la/embed.js" data-room="tu-sala"></script>
  * Pinta un botón que dice si la sala está en vivo (y cuánta gente hay) y
  * lleva a la sala. Se actualiza solo cada 30 s. Sin dependencias, sin cookies.
@@ -33,7 +33,7 @@
   var dot = document.createElement("span");
   dot.style.cssText = "width:9px;height:9px;border-radius:50%;background:#8a94a6;flex:none;";
   var text = document.createElement("span");
-  text.textContent = "Video Room";
+  text.textContent = "veme.la";
   var arrow = document.createElement("span");
   arrow.textContent = "→";
   arrow.style.cssText = "opacity:.6;";

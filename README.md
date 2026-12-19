@@ -1,10 +1,10 @@
-# Video Room
+# veme.la
 
 ### Prende tu cámara. Comparte un link. Ve entrar el dinero.
 
 **En vivo:** [veme.la](https://veme.la)
 
-Video Room es la sala de video en vivo que convierte tu tiempo en dinero real, al instante — sin seguidores mínimos, sin algoritmos que decidan quién te ve, sin esperar a fin de mes para cobrar. Prendes tu cámara, mandas tu link, y cada persona que entra te paga. Así de directo.
+veme.la es la sala de video en vivo que convierte tu tiempo en dinero real, al instante — sin seguidores mínimos, sin algoritmos que decidan quién te ve, sin esperar a fin de mes para cobrar. Prendes tu cámara, mandas tu link, y cada persona que entra te paga. Así de directo.
 
 Está construida con una sola obsesión: que monetices **más, y más rápido**, que en cualquier otra plataforma que hayas probado.
 
@@ -384,9 +384,9 @@ creador ve en cada ficha un estimado de boca a oído (`≈ N ms`: un RTT más
 el colchón más 75 ms fijos de codificar y pintar). El colchón automático del
 espectador (250/500 ms) se apaga mientras esa persona tiene la palabra.
 
-## SuperLeads.mx app: Video Room en la pantalla de inicio
+## SuperLeads.mx app: veme.la en la pantalla de inicio
 
-Video Room es una **SuperLeads.mx app**: se guarda desde el navegador, sin App
+veme.la es una **SuperLeads.mx app**: se guarda desde el navegador, sin App
 Store ni Play Store y sin descargas (nunca «aplicación»). Piezas:
 
 - **Ícono**: un solo dibujo, `herramientas/iconos/icono.svg` (fondo azul
@@ -399,7 +399,7 @@ Store ni Play Store y sin descargas (nunca «aplicación»). Piezas:
   `favicon.svg` y `icono-32.png` (también responde `/favicon.ico`). Si se
   cambia el dibujo, subir `?v=` en el manifest y en las páginas; el ícono ya
   guardado en un teléfono solo cambia si se quita y se vuelve a agregar.
-- **Manifest** (`public/manifest.webmanifest`): nombre «Video Room», abre en
+- **Manifest** (`public/manifest.webmanifest`): nombre «veme.la», abre en
   `/?app=1` (con sesión lleva al monedero), pantalla completa sin barra del
   navegador, atajos a Monedero y Números. Todas las páginas llevan el manifest,
   el apple-touch-icon y las metas de iPhone (barra de estado translúcida: la
@@ -463,7 +463,7 @@ entrar». Nada de lo de adentro sale del servidor hacia quien no ha pagado:
 `GET /recibo/<pass_|tip_|mem_…>` genera en el Worker (pdf-lib + Plus Jakarta
 Sans) un PDF para guardar: el creador al frente (foto y nombre), **el segundo
 exacto en grande**, las dos fotos unidas, los montos exactos, folio y la firma
-chiquita de Video Room abajo ("un servicio de CapitalTorreon.com"). Lo abre
+chiquita de veme.la abajo ("un servicio de CapitalTorreon.com"). Lo abre
 quien tenga la liga firmada del correo (`?t=`, sin login) o cualquiera de las
 dos partes con su sesión; `?descargar=1` lo baja como archivo. Los dos correos
 del recibo llevan la liga, y Transacciones tiene una columna "Recibo".
@@ -506,10 +506,10 @@ cámara sale directa; `playsinline` + `x-webkit-airplay` en el video.
 
 ## Login: el de la casa
 
-Video Room entra por `login.capitaltorreon.com` (un solo Google para todos los
+veme.la entra por `login.capitaltorreon.com` (un solo Google para todos los
 servicios de CapitalTorreon). `/login` manda allá y la casa vuelve a la misma
 página con el pase; `public/puente-login.js` (va antes de `login.js`) cambia
-el pase por la sesión de Video Room en `POST /auth/ct` (verificación ES256 con
+el pase por la sesión de veme.la en `POST /auth/ct` (verificación ES256 con
 la llave pública de la casa, `src/lib/verificar-ct.ts`), crea la cuenta y su
 sala si es la primera vez, y mantiene las dos sesiones iguales: si la casa
 cierra (`#salio=1`), aquí también (`POST /auth/salir`); `/auth/logout` cierra
@@ -580,10 +580,18 @@ Probar en local: `window.__vr.chat()` y `__vr.estado().chat` (filas en
 memoria, ventana pintada, `pegado`, `sinLeer`); `__vr.simular({type:"comment",
 seq, ...})` mete filas sin servidor. Pruebas: `test/chat.spec.ts`.
 
-## El dominio: veme.la
+## La marca y el dominio: veme.la
 
-Video Room vive en **veme.la** desde el 19-dic-2026 (corto, se dice igual en
-voz alta y el creador es el protagonista: «veme.la/ana»). El dominio de antes,
+Desde el 19-dic-2026 la marca **es** el dominio: **veme.la** (antes se llamaba
+Video Room). Corto, se dice igual en voz alta y el creador es el protagonista:
+«veme.la/ana». El logotipo es «veme» en blanco y «.la» en verde (`--green`),
+igual en la barra, en los correos y dibujado en cada pieza de Materiales
+(`marca()` en `public/materiales-motor.js`); cuando la pieza ya muestra la
+dirección, no se repite la marca. Los íconos (el triángulo de play) no cambian.
+Por dentro algunos nombres técnicos siguen siendo los de antes y así se quedan:
+el repo `video_room`, el Worker `video-room`, la base `video-room-db`, y los
+encabezados de la API `X-VideoRoom-Event` / `X-VideoRoom-Signature` (quien ya
+se conectó no debe romperse). El dominio de antes,
 `video.capitaltorreon.com`, sigue vivo para siempre y no rompe nada:
 
 - Lo atiende el worker chico de `mudanza/` (también `www.veme.la`). Lo que una
@@ -685,6 +693,17 @@ monedero del creador y el FAQ, dichos como «1 de cada 5 pesos»).
 Siguiente capa, no construida: mandar dinero a cualquier persona (no solo a
 quien transmite) y pagar entre cuentas sin sala de por medio.
 
+### Tu señal de internet (Ajustes)
+
+Hasta arriba del monedero, la tarjeta **Ajustes · Tu señal de internet**
+(`Medidor.tarjeta()` en `public/medidor.js`): mide bajada, subida y ping contra
+el mismo servidor que lleva el video, con el botón a todo lo ancho. Las últimas
+**tres mediciones** se ven una al lado de la otra (izquierda, en medio,
+derecha), ya abiertas; «Ver todas» despliega el resto. Con **Minimizar** la
+tarjeta se va arriba a la derecha, a la barra, como un chip con la última
+medición (📶 Buena ↓92 ↑26), y el monedero queda primero; tocar el chip la
+regresa. Se acuerda por aparato (`localStorage.vr_senal_min`).
+
 ## El monedero en vivo y el Modo marcador
 
 El monedero abierto se queda escuchando: cada entrada, propina y membresía
@@ -754,7 +773,7 @@ gasta adentro» en vez de «balance de creador».
 ### Dos guías: qué puedes hacer y cómo se hace (`src/lib/guias.ts`)
 
 Aparte de las tres cartas, quien llega recibe dos guías prácticas: **«Lo que
-puedes hacer con Video Room»** (los beneficios, ocho cosas) a las 12 horas del
+puedes hacer con veme.la»** (los beneficios, ocho cosas) a las 12 horas del
 alta y **«Tu primera transmisión, paso a paso»** (las funciones, ocho pasos de
 tu link a tu banco) a las 36. Quedan intercaladas con las cartas (0, 24 y
 48 h): un correo cada 12 horas durante dos días. Columna `users.guias`
@@ -805,7 +824,7 @@ sinónimo a `PAGINAS`/`RAIZ` o se corrige un QR impreso. Pruebas:
 
 Una página que se comporta como modal (la ✕ o Esc regresan a donde estabas;
 si llegaste directo, al monedero o al inicio) con todo lo que alguien
-necesita para publicar su sala o recomendar Video Room: **63 diseños** y
+necesita para publicar su sala o recomendar veme.la: **63 diseños** y
 **48 textos**, personalizados al instante y descargables.
 
 - **Tres archivos:** `public/materiales-catalogo.js` (ahí se editan las
@@ -824,7 +843,7 @@ necesita para publicar su sala o recomendar Video Room: **63 diseños** y
 - **Personalizar:** nombre, tema y cuándo (campos), y palancas «Mi nombre y
   mi link», «Mi código QR», «Mi foto» (prendidas por defecto) y «Medir de
   dónde llegan». Estilo: Original / Noche / Claro / Verde. Las piezas marcadas
-  `vr:true` hablan de Video Room: llevan el dominio, y si la persona está
+  `vr:true` hablan de veme.la: llevan el dominio, y si la persona está
   personalizada dicen «Te lo recomienda X» y su QR lleva
   `utm_campaign=de-<su-sala>` (queda registrado quién trajo a quién).
 - **Por pieza:** descargar PNG o JPG, compartir (hoja nativa del teléfono, con
@@ -871,7 +890,7 @@ necesita para publicar su sala o recomendar Video Room: **63 diseños** y
     uno). Si el navegador no trae ese codificador, se graba el lienzo en vivo
     con `MediaRecorder`, como antes.
   - **La música:** seis fondos de 20 s sin voz, hechos con ElevenLabs para
-    Video Room (`src/lib/musica.ts` tiene los pedidos): En vivo, Noche, Aviso,
+    veme.la (`src/lib/musica.ts` tiene los pedidos): En vivo, Noche, Aviso,
     Calma, Fiesta y Acústica. Cada pieza trae el suyo según su tipo
     (`DE_PIEZA`); la persona puede elegir otro o subir su propio audio, que no
     sale de su aparato. **El audio va puesto de fábrica.**
@@ -893,7 +912,7 @@ necesita para publicar su sala o recomendar Video Room: **63 diseños** y
     `wrangler.toml`. Cada pedido gasta créditos.
 - **Carpetas:** la galería se abre en cinco carpetas, para que todos tengan
   todo pero separado. «Todo», «Personalizados» (llevan tu nombre, tu link y tu
-  QR), «Sin personalizar» (hablan de Video Room), «Campañas» y «Casos de uso».
+  QR), «Sin personalizar» (hablan de veme.la), «Campañas» y «Casos de uso».
   Las redes son un filtro dentro de cada carpeta. Cada carpeta tiene su liga:
   `#personalizados`, `#sin-personalizar`, `#campanas`, `#casos`, y cada campaña
   la suya (`#ganan`, `#oficios`, `#historias`). Los zips bajan lo de la carpeta

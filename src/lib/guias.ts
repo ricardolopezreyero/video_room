@@ -65,7 +65,7 @@ export function guiaQuePuedes(o: Para): Mail {
     numero: 1,
     subject: n ? `${n}, esto es lo que puedes hacer con tu sala` : "Lo que puedes hacer con tu sala",
     preheader: "Ocho cosas que ya puedes hacer, todas en una misma sala.",
-    headline: "Lo que puedes hacer con Video Room",
+    headline: "Lo que puedes hacer con veme.la",
     parrafos: [
       `${n ? `${n}, tu` : "Tu"} sala ya existe y es tuya. Esta guía es corta: todo lo que puedes hacer con ella, en una sola lista. La siguiente te dice cómo se hace cada cosa.`,
     ],

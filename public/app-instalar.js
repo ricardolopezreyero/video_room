@@ -1,4 +1,4 @@
-// RLR · Guardar Video Room en la pantalla de inicio. Es una SuperLeads.mx
+// RLR · Guardar veme.la en la pantalla de inicio. Es una SuperLeads.mx
 // app: se instala desde el navegador, sin tiendas ni descargas. Este archivo
 // solo pinta la tarjeta del monedero con el camino que sirve en ESTE aparato:
 //  · Android y computadora (Chrome, Edge, Samsung): un botón que abre la
@@ -33,7 +33,7 @@
     tarjeta.hidden = false;
     var cuerpo;
     if (instalada) {
-      cuerpo = '<p class="app-listo">✅ Listo. Video Room ya está en tu pantalla de inicio; ábrela desde su ícono.</p>';
+      cuerpo = '<p class="app-listo">✅ Listo. veme.la ya está en tu pantalla de inicio; ábrela desde su ícono.</p>';
     } else if (RED) {
       cuerpo = pasos([
         "Estás dentro de " + RED + " y desde aquí no se puede guardar.",
@@ -62,7 +62,7 @@
     }
     tarjeta.innerHTML =
       '<div class="app-cabeza"><img src="/apple-touch-icon.png?v=1" alt="" width="48" height="48" class="app-icono">' +
-      '<div><div class="label">Video Room en tu pantalla de inicio</div>' +
+      '<div><div class="label">veme.la en tu pantalla de inicio</div>' +
       '<p class="muted app-que">Es una SuperLeads.mx app: se guarda desde el navegador, sin tiendas ni descargas, y abre directo a tu sala.</p></div></div>' +
       cuerpo;
     var b = document.getElementById("app-guardar");

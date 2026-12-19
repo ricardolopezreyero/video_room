@@ -1,5 +1,5 @@
 // RLR
-// Estatus digital de Video Room — elegante a propósito: pocos elementos, con
+// Estatus digital de veme.la — elegante a propósito: pocos elementos, con
 // nombre propio, que se ganan haciendo lo que ya se hace aquí (transmitir,
 // ver, pagar, cobrar). Dos rangos (uno como creador, otro como espectador)
 // que salen de horas reales, y un puñado de reliquias: hitos únicos, con

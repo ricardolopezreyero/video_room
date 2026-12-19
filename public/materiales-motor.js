@@ -210,11 +210,12 @@
   }
   function marca(k, x, y, tam, alin, color) {
     const ctx = k.ctx; fuente(ctx, tam, 800); if ("letterSpacing" in ctx) ctx.letterSpacing = `${(-tam * 0.02).toFixed(2)}px`;
-    const w1 = ctx.measureText("Video").width, w2 = ctx.measureText("Room").width, w = w1 + w2;
+    // La marca es el dominio: «veme» y «.la» con el color de acento.
+    const w1 = ctx.measureText("veme").width, w2 = ctx.measureText(".la").width, w = w1 + w2;
     const x0 = alin === "center" ? x - w / 2 : alin === "right" ? x - w : x;
     ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
-    ctx.fillStyle = color || k.P.fg; ctx.fillText("Video", x0, y + tam * 0.8);
-    ctx.fillStyle = color || (k.P.ac === k.P.fg ? (k.P.realce || k.P.fg) : k.P.ac); ctx.fillText("Room", x0 + w1, y + tam * 0.8);
+    ctx.fillStyle = color || k.P.fg; ctx.fillText("veme", x0, y + tam * 0.8);
+    ctx.fillStyle = color || (k.P.ac === k.P.fg ? (k.P.realce || k.P.fg) : k.P.ac); ctx.fillText(".la", x0 + w1, y + tam * 0.8);
     return w;
   }
   function fondo(k, deco, cx, cy) {
@@ -313,7 +314,7 @@
 
   /** Pie de identidad. Con la sala de la persona: renglón con foto y nombre a la
    *  izquierda y el QR a la derecha, y debajo el link a todo lo ancho (así se
-   *  lee aunque sea largo). Sin personalizar o hablando de Video Room: la marca
+   *  lee aunque sea largo). Sin personalizar o hablando de veme.la: la marca
    *  y el dominio. Devuelve dónde empieza. */
   function pie(k) {
     // En video, la identidad y el QR entran juntos al final (k.tPie viene del plan).
@@ -342,7 +343,7 @@
     }
     if (lado) qr(k, W - mx - lado, y1 - lado, lado);
     const wT = wTodo - (lado ? lado + W * 0.045 : 0);
-    const items = [{ t: "fn", h: W * 0.085, dib: (x, y) => marca(k, x, y, W * 0.07) }, T(HOST, W * 0.042, { peso: 700, color: P.ac === P.fg ? P.suave : P.ac, lineas: 1 })];
+    const items = [{ t: "fn", h: W * 0.085, dib: (x, y) => marca(k, x, y, W * 0.07) }];
     if (k.vr && k.pers && d.nombre) items.push(E(W * 0.008), T(`Te lo recomienda ${d.nombre}`, W * 0.03, { peso: 500, color: P.suave, lineas: 1 }));
     let total = 0; for (const it of items) { it._h = alto(k, it, mx, wT, "left", 1); total += it._h; }
     const altoPie = Math.max(lado, total), y0 = y1 - altoPie;
@@ -475,8 +476,8 @@
     const x0 = izq ? W * 0.47 : W * 0.055, w = W * 0.475;
     flujo(k, [c.k && { t: "pildora", str: c.k, tam: H * 0.046, vivo: c.vivo }, c.k && E(H * 0.045), T(c.t, H * 0.215, { lineas: 3, il: 0.97, may: true, min: H * 0.09 })], x0, w, H * 0.09, H * 0.83);
     const pieTxt = k.vr ? HOST : k.pers ? k.linkVis : HOST;
-    texto(k, pieTxt, x0, H * 0.86, { w, tam: H * 0.05, peso: 700, color: P.ac === P.fg ? P.suave : P.ac, lineas: 1 });
-    if (k.vr || !k.pers) marca(k, izq ? W * 0.055 : W - W * 0.055, H * 0.065, H * 0.055, izq ? "left" : "right");
+    if (pieTxt === HOST) marca(k, x0, H * 0.86, H * 0.05, "left");
+    else texto(k, pieTxt, x0, H * 0.86, { w, tam: H * 0.05, peso: 700, color: P.ac === P.fg ? P.suave : P.ac, lineas: 1 });
   };
 
   /* ── banners anchos ─────────────────────────────────────────────────── */
@@ -499,7 +500,7 @@
     const linkTxt = k.vr || !k.pers ? HOST : k.linkVis, pl = pildoraLink(k, linkTxt, 0, 0, sh * 0.095, w, true);
     items.push({ t: "fn", h: pl.h, dib: (xx, y, ww) => pildoraLink(k, linkTxt, centro ? xx + ww / 2 : xx + pl.w / 2, y, sh * 0.095, ww) });
     flujo(k, items, x, w, sy, sy + sh, { alin: centro ? "center" : "left" });
-    if (pieza.f !== "BL") marca(k, W / 2, sy + sh + (pieza.f === "BY" ? H * 0.02 : H * 0.03), pieza.f === "BY" ? H * 0.03 : H * 0.055, "center", P.suave);
+    if (pieza.f !== "BL" && linkTxt !== HOST) marca(k, W / 2, sy + sh + (pieza.f === "BY" ? H * 0.02 : H * 0.03), pieza.f === "BY" ? H * 0.03 : H * 0.055, "center", P.suave);
   };
 
   /* ── para imprimir ──────────────────────────────────────────────────── */
