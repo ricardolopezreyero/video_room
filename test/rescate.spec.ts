@@ -12,6 +12,7 @@ describe("rescate: piezas", () => {
     expect(limpiarRuta("/ana&utm_source=qr&utm_content=puerta", "")).toMatchObject({ segmentos: ["ana"], search: "?utm_source=qr&utm_content=puerta" });
     expect(limpiarRuta("/ana%3Futm_source=qr", "?x=1")).toMatchObject({ segmentos: ["ana"], search: "?x=1&utm_source=qr" });
     expect(limpiarRuta("/https:/video.capitaltorreon.com/ana", "").segmentos).toEqual(["ana"]);
+    expect(limpiarRuta("/https:/veme.la/ana", "").segmentos).toEqual(["ana"]);
     expect(limpiarRuta("/ana.html", "").segmentos).toEqual(["ana"]);
     expect(limpiarRuta("/ana#chat", "").segmentos).toEqual(["ana"]);
   });
@@ -62,6 +63,7 @@ describe("rescate: de punta a punta", () => {
     expect(await a("/consultorio-luna&utm_source=qr&utm_content=puerta")).toBe("301 /consultorio-luna?utm_source=qr&utm_content=puerta");
     expect(await a("/consultorio-luna%3Futm_source=qr")).toBe("301 /consultorio-luna?utm_source=qr");
     expect(await a("/video.capitaltorreon.com/consultorio-luna")).toBe("301 /consultorio-luna");
+    expect(await a("/veme.la/consultorio-luna")).toBe("301 /consultorio-luna");
     expect(await a("/@consultorio-luna")).toBe("301 /consultorio-luna");
   });
 

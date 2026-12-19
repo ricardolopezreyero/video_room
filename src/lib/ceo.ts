@@ -75,7 +75,7 @@ export function paginaCeo(v: string): string {
 <meta name="description" content="El producto está hecho. El plan está escrito. Falta la persona.">
 <meta property="og:title" content="Se busca: quien dirija Video Room">
 <meta property="og:description" content="El producto está hecho. El plan está escrito. Falta la persona. Si al leerlo piensas «por supuesto que soy yo», abajo está la prueba.">
-<meta property="og:type" content="website"><meta property="og:image" content="https://video.capitaltorreon.com/og-default.svg">
+<meta property="og:type" content="website"><meta property="og:image" content="https://veme.la/og-default.svg">
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Video Room"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${q}"></head>
 <body class="app-shell gtm-cuerpo">
@@ -174,7 +174,7 @@ export function paginaCeo(v: string): string {
         <span>Antes de escribir</span>
         <b>Abre tu sala y haz una sesión.</b>
         <p>Aunque sea con dos amigos. Toma diez minutos y es la mejor señal que nos puedes dar: quien de verdad es, ya lo hizo. <a href="/login" target="_blank" rel="noopener">Crear mi sala</a></p>
-        <input name="sala" maxlength="200" placeholder="video.capitaltorreon.com/tu-sala" autocomplete="off" inputmode="url">
+        <input name="sala" maxlength="200" placeholder="veme.la/tu-sala" autocomplete="off" inputmode="url">
       </div>
       <div class="ceo-paso">
         <span>1 · Tu número</span>
@@ -218,7 +218,7 @@ export function paginaCeo(v: string): string {
     </div>
   </section>
 
-  <p class="muted gtm-pie">Video Room · video.capitaltorreon.com</p>
+  <p class="muted gtm-pie">Video Room · veme.la</p>
 </div>
 <script>
 (function () {

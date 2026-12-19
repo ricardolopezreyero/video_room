@@ -7,7 +7,7 @@
 (function () {
   "use strict";
   var _k = "eye", _rev = 181218;
-  const DOMINIO = "video.capitaltorreon.com";
+  const DOMINIO = "veme.la";
   const LLAVES = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
   const PRESETS = [
     { id: "", n: "Sin etiqueta", utm: {} },

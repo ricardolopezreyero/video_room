@@ -11,7 +11,7 @@
   "use strict";
   var _k = "eye", _rev = 181218;
   const C = window.MaterialesCatalogo;
-  const HOST = "video.capitaltorreon.com";
+  const HOST = "veme.la";
   const FUENTE = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
   const ROJO = "#FF4D55", TINTA = "#0D1117", VERDE = "#56EF9F";
 

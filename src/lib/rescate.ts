@@ -36,7 +36,7 @@ export function esRuido(pathname: string): boolean {
 }
 
 /* ── 2. limpieza ──────────────────────────────────────────────────────── */
-const HOST = /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|live|mx|net|org|app|io|dev|me|co)$/i;
+const HOST = /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|live|mx|net|org|app|io|dev|me|co|la)$/i;
 /** Prefijos que la gente antepone al nombre de la sala. */
 const PREFIJOS = new Set(["r", "room", "rooms", "sala", "salas", "live", "en-vivo", "envivo", "u", "user", "usuario", "c", "canal", "v", "ver", "watch", "s", "video", "videoroom", "video-room", "de", "con"]);
 

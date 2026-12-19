@@ -3,9 +3,11 @@ main = "src/index.ts"
 compatibility_date = "2026-07-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Un solo dominio: Video Room vive en Capital Torreón.
+# Un solo dominio: veme.la (desde el 19-dic-2026). El de antes,
+# video.capitaltorreon.com, y www.veme.la los atiende el worker de mudanza/
+# (redirige las páginas a veme.la y deja pasar API, pagos y webhooks).
 routes = [
-  { pattern = "video.capitaltorreon.com", custom_domain = true }
+  { pattern = "veme.la", custom_domain = true }
 ]
 
 [observability]
@@ -57,7 +59,7 @@ secret_name = "ELEVENLABS_API_KEY"
 binding = "CF_VERSION_METADATA"
 
 [vars]
-APP_URL = "https://video.capitaltorreon.com"
+APP_URL = "https://veme.la"
 
 [triggers]
 crons = ["*/30 * * * *", "33 21 * * 5"]

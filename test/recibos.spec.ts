@@ -12,7 +12,7 @@ function evento(extra: Partial<EventoDinero> = {}): EventoDinero {
     at: AT,
     amountCents: 5000,
     creatorCents: 3750,
-    appUrl: "https://video.capitaltorreon.com",
+    appUrl: "https://veme.la",
     room: { slug: "ana-creadora", title: "Ana Creadora" },
     viewer: { name: "María Pérez", email: "maria@test.local", avatarUrl: null, balanceAfterCents: 15000 },
     creator: { name: "Ana Creadora", email: "ana@test.local", avatarUrl: null, creatorBalanceAfterCents: 34720 },

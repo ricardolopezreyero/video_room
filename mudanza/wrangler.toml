@@ -1,0 +1,25 @@
+# RLR · Mudanza de Video Room a veme.la (19-dic-2026)
+# Atiende los dominios que ya no son la casa de Video Room:
+#  - video.capitaltorreon.com (el de antes: links impresos, correos viejos, QR)
+#  - www.veme.la (por si alguien le pone www)
+# Las páginas se van a veme.la con 301 (misma ruta y mismos parámetros); la
+# API, los pagos y los webhooks pasan directo a video-room sin redirección,
+# porque un POST o un webhook de Stripe no siguen redirecciones.
+# Publicar: cd mudanza && env -u CLOUDFLARE_API_TOKEN npx wrangler deploy
+name = "video-room-mudanza"
+main = "src/index.js"
+compatibility_date = "2026-07-01"
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "video.capitaltorreon.com", custom_domain = true },
+  { pattern = "www.veme.la", custom_domain = true }
+]
+
+services = [
+  { binding = "VIDEO", service = "video-room" }
+]
+
+[observability]
+enabled = true

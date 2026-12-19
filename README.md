@@ -2,7 +2,7 @@
 
 ### Prende tu cámara. Comparte un link. Ve entrar el dinero.
 
-**En vivo:** [video.capitaltorreon.com](https://video.capitaltorreon.com)
+**En vivo:** [veme.la](https://veme.la)
 
 Video Room es la sala de video en vivo que convierte tu tiempo en dinero real, al instante — sin seguidores mínimos, sin algoritmos que decidan quién te ve, sin esperar a fin de mes para cobrar. Prendes tu cámara, mandas tu link, y cada persona que entra te paga. Así de directo.
 
@@ -580,9 +580,30 @@ Probar en local: `window.__vr.chat()` y `__vr.estado().chat` (filas en
 memoria, ventana pintada, `pegado`, `sinLeer`); `__vr.simular({type:"comment",
 seq, ...})` mete filas sin servidor. Pruebas: `test/chat.spec.ts`.
 
+## El dominio: veme.la
+
+Video Room vive en **veme.la** desde el 19-dic-2026 (corto, se dice igual en
+voz alta y el creador es el protagonista: «veme.la/ana»). El dominio de antes,
+`video.capitaltorreon.com`, sigue vivo para siempre y no rompe nada:
+
+- Lo atiende el worker chico de `mudanza/` (también `www.veme.la`). Lo que una
+  persona abre —salas, páginas, QR impresos, links de correos viejos— se va a
+  veme.la con **301, misma ruta y mismos parámetros** (`?utm_…` incluidos).
+- La API, los pagos, los webhooks de Stripe y los WebSockets **pasan directo**
+  a `video-room` por un service binding, sin redirección: un POST o un webhook
+  no siguen un 301.
+- A quien tenía instalada la versión vieja, `/sw.js` del dominio de antes le
+  entrega un service worker de despedida que borra lo guardado, se da de baja y
+  lleva sus ventanas a veme.la.
+- Mismo login (la casa en `login.capitaltorreon.com`, que acepta veme.la), misma
+  cuenta, mismo monedero, misma base de datos. Los correos siguen saliendo de
+  `hola@capitaltorreon.com`.
+- Publicar la mudanza: `cd mudanza && env -u CLOUDFLARE_API_TOKEN npx wrangler deploy`.
+  Pruebas: `test/mudanza.spec.ts`.
+
 ## El link de la sala: estable para siempre
 
-`video.capitaltorreon.com/<slug>`, pegado a la raíz, sin subdominios. Es el
+`veme.la/<slug>`, pegado a la raíz, sin subdominios. Es el
 activo del creador: lo imprime en un QR, lo pone en su puerta, monta un
 negocio encima. Reglas (auditoría 10-oct-2026):
 
@@ -613,7 +634,7 @@ respaldo), los cinco: `utm_source`, `utm_medium`, `utm_campaign`,
 `/ana` por un QR y luego entrar a `/juan` no le cuelga a Juan el QR de Ana).
 Toda entrada los guarda en `passes` (pagada, de miembro, de cortesía, del
 dueño) y Estadísticas los muestra como fuente · medio · campaña · contenido.
-Ejemplo para imprimir: `video.capitaltorreon.com/ricardo?utm_source=qr&utm_medium=impreso&utm_campaign=consultoria&utm_content=puerta-oficina`.
+Ejemplo para imprimir: `veme.la/ricardo?utm_source=qr&utm_medium=impreso&utm_campaign=consultoria&utm_content=puerta-oficina`.
 
 ### Código QR del creador (monedero → «Código QR»)
 

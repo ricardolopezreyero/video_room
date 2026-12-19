@@ -55,12 +55,12 @@
 
   <h2 id="badge">1 · Botón «En vivo» para tu sitio (sin llave)</h2>
   <p>Una línea. Pinta un botón que dice si la sala está en vivo y cuánta gente hay, y lleva a la sala. Se actualiza solo cada 30 segundos.</p>
-<pre><code>&lt;script src="https://video.capitaltorreon.com/embed.js" data-room="tu-sala"&gt;&lt;/script&gt;</code></pre>
+<pre><code>&lt;script src="https://veme.la/embed.js" data-room="tu-sala"&gt;&lt;/script&gt;</code></pre>
   <p>Opcionales: <code>data-theme="light"</code> para fondos claros, <code>data-label="Texto cuando no estás en vivo"</code>. Funciona en WordPress, Webflow, Notion (bloque embed), Carrd y cualquier HTML.</p>
   <p>Si prefieres pintarlo tú, el estado de cualquier sala es público:</p>
-<pre><code>curl https://video.capitaltorreon.com/api/v1/public/rooms/tu-sala
+<pre><code>curl https://veme.la/api/v1/public/rooms/tu-sala
 
-{ "slug": "tu-sala", "title": "Ana Creadora", "url": "https://video.capitaltorreon.com/tu-sala",
+{ "slug": "tu-sala", "title": "Ana Creadora", "url": "https://veme.la/tu-sala",
   "creator": { "name": "Ana Creadora", "avatar_url": "…" },
   "live": true, "viewers": 12, "started_at": 1759600000,
   "price_per_hour_cents": 2000, "currency": "MXN" }</code></pre>
@@ -71,7 +71,7 @@
   <div class="callout"><p>Una llave da acceso a <strong>tu</strong> cuenta: tu sala, tus números, tus transacciones. Si se te filtra, revócala desde el monedero y crea otra; la vieja deja de funcionar al instante.</p></div>
 
   <h2 id="endpoints">3 · Endpoints</h2>
-  <p>Base: <code>https://video.capitaltorreon.com</code>. Todo responde JSON y acepta CORS desde cualquier origen. Los montos van en centavos de peso (<code>2000</code> = $20 MXN).</p>
+  <p>Base: <code>https://veme.la</code>. Todo responde JSON y acepta CORS desde cualquier origen. Los montos van en centavos de peso (<code>2000</code> = $20 MXN).</p>
   <table>
     <tr><th>Ruta</th><th>Qué devuelve</th></tr>
     <tr><td><span class="pill get">GET</span><code>/api/v1/me</code></td><td>Tu cuenta: nombre, foto, saldo, balance de creador, si ya puedes retirar, y tu sala.</td></tr>
@@ -89,7 +89,7 @@
   </table>
   <h3>Ejemplo</h3>
 <pre><code>curl -H "Authorization: Bearer vr_live_…" \
-  "https://video.capitaltorreon.com/api/v1/stats?range=30d"
+  "https://veme.la/api/v1/stats?range=30d"
 
 { "period": { "range": "30d", "earned_cents": 86600, "entradas_count": 11,
               "unique_viewers": 3, "propinas_count": 5, "propinas_cents": 84000 },

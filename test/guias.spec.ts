@@ -4,7 +4,7 @@ import { guiaQuePuedes, guiaComoSeHace, programarGuias } from "../src/lib/guias"
 import { CATEGORIAS } from "../src/lib/correos";
 import { createUser, createRoom } from "./helpers";
 
-const o = { appUrl: "https://video.capitaltorreon.com", name: "Mariana López", roomUrl: "https://video.capitaltorreon.com/1027" };
+const o = { appUrl: "https://veme.la", name: "Mariana López", roomUrl: "https://veme.la/1027" };
 const DB = (env as unknown as { DB: D1Database }).DB;
 const guias = async (id: string) => (await DB.prepare("SELECT guias FROM users WHERE id = ?").bind(id).first<{ guias: number | null }>())?.guias;
 
@@ -23,7 +23,7 @@ describe("las dos guías: qué puedes hacer y cómo se hace", () => {
     expect(a.html).toContain("Cobrar por tu tiempo en vivo");
     expect(a.html).toContain("$20");
     expect(a.html).toContain("$500");
-    expect(b.html).toContain("video.capitaltorreon.com/1027");
+    expect(b.html).toContain("veme.la/1027");
     expect(b.html).toContain("Avisar que empiezo");
     expect(b.html).toContain("/app/faq");
   });

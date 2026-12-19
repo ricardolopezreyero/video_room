@@ -312,7 +312,7 @@ const EQUIPO = `
 <section class="gtm-sec">
   <p class="gtm-ceja">Dirección</p>
   <h2>Quien dirige: cómo elegirlo</h2>
-  <p>El perfil público está en <a href="/ceo" target="_blank" rel="noopener" style="color:var(--green)">video.capitaltorreon.com/ceo</a>. Está escrito como espejo y termina en una prueba. Esta es la guía privada para evaluar a quien conteste.</p>
+  <p>El perfil público está en <a href="/ceo" target="_blank" rel="noopener" style="color:var(--green)">veme.la/ceo</a>. Está escrito como espejo y termina en una prueba. Esta es la guía privada para evaluar a quien conteste.</p>
   <div class="gtm-tabla-caja"><table class="gtm-tabla">
     <thead><tr><th>Rasgo</th><th>Qué preguntar</th><th>Buena señal</th><th>Bandera roja</th></tr></thead>
     <tbody>

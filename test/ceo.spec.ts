@@ -5,7 +5,7 @@ import { cookieFor, createUser } from "./helpers";
 
 const postular = (body: unknown) => app.request("/api/ceo/postular", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, env);
 const BUENA = {
-  nombre: "Laura Mendoza", correo: "Laura@Ejemplo.mx", whatsapp: "+52 871 000 0000", ciudad: "Torreón", sala: "video.capitaltorreon.com/laura", enlace: "https://ejemplo.mx",
+  nombre: "Laura Mendoza", correo: "Laura@Ejemplo.mx", whatsapp: "+52 871 000 0000", ciudad: "Torreón", sala: "veme.la/laura", enlace: "https://ejemplo.mx",
   numero: "Llevé una operación de afiliación de comercios de 40 a 1,150 negocios activos en 11 meses, con un equipo de cuatro personas.",
   siete_dias: "Día 1: abro mi sala y cobro mi primera sesión. Día 2: leo el plan y marco las diez tareas que más mueven el marcador. Día 3 a 5: veinte invitaciones personales. Día 6: mido. Día 7: tres cambios con su número.",
   correcto: "Reporté un contracargo que nadie había visto y que bajaba mi bono del trimestre en 18 mil pesos. Lo dije el mismo día.",
@@ -33,7 +33,7 @@ describe("dirección: el perfil y la prueba", () => {
     expect(ok.status).toBe(200);
     expect((await (await postular(BUENA)).json()) as { error: string }).toEqual({ error: "ya_recibida" });
     const fila = await env.DB.prepare("SELECT nombre, correo, sala FROM ceo_postulaciones WHERE correo = ?").bind("laura@ejemplo.mx").first();
-    expect(fila).toMatchObject({ nombre: "Laura Mendoza", correo: "laura@ejemplo.mx", sala: "video.capitaltorreon.com/laura" });
+    expect(fila).toMatchObject({ nombre: "Laura Mendoza", correo: "laura@ejemplo.mx", sala: "veme.la/laura" });
   });
 
   it("las pruebas recibidas solo las ve el equipo", async () => {

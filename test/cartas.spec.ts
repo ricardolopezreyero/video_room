@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { cartaUno, cartaDos, cartaTres, programarCartas } from "../src/lib/cartas";
 import { createUser, createRoom } from "./helpers";
 
-const o = { appUrl: "https://video.capitaltorreon.com", name: "Mariana López", avatarUrl: null, roomUrl: "https://video.capitaltorreon.com/1027" };
+const o = { appUrl: "https://veme.la", name: "Mariana López", avatarUrl: null, roomUrl: "https://veme.la/1027" };
 const DB = (env as unknown as { DB: D1Database }).DB;
 const cartas = async (id: string) => (await DB.prepare("SELECT cartas FROM users WHERE id = ?").bind(id).first<{ cartas: number | null }>())?.cartas;
 
@@ -15,11 +15,11 @@ describe("las tres cartas de bienvenida", () => {
     expect(c.subject).toBe("Aprende a recibir");
     for (const m of [a, b, c]) {
       expect(m.html).toContain("Ricardo López Reyero");
-      expect(m.html).toMatch(/https:\/\/video\.capitaltorreon\.com\/correos\/carta-\d-[a-z]+\.jpg/);
+      expect(m.html).toMatch(/https:\/\/veme\.la\/correos\/carta-\d-[a-z]+\.jpg/);
       expect(m.html).toContain("sala de ejemplo");
       expect(m.text).toContain("Fundador de Video Room");
     }
-    expect(a.html).toContain("video.capitaltorreon.com/1027");
+    expect(a.html).toContain("veme.la/1027");
     expect((b.html.match(/correos\/carta-2-/g) || []).length).toBe(4);
     expect(b.html).toContain("/app/materiales");
     expect(c.html).toContain("/app/monedero");

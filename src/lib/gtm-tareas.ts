@@ -67,7 +67,7 @@ export const TAREAS: Tarea[] = [
   ["139", 1, "VEN", "A", 3, "u", "Lista de 300 creadores objetivo", "Cien por cada tipo a probar, con seguidores, cada cuánto transmiten y cómo contactarlos. Hecho cuando está en el CRM."],
   // ── Presupuesto y dirección
   ["143", 1, "ADM", "P", 2, "u", "Presupuesto de los primeros tres meses", "Cuánto para la persona, el editor, la garantía y las herramientas. Hecho cuando hay un tope mensual escrito."],
-  ["145", 1, "ADM", "P", 1, "u", "Mandar el perfil de dirección a 20 personas", "La liga es video.capitaltorreon.com/ceo. A quien conozcas que encaje y a quien conozca a alguien. Hecho con 20 envíos personales."],
+  ["145", 1, "ADM", "P", 1, "u", "Mandar el perfil de dirección a 20 personas", "La liga es veme.la/ceo. A quien conozcas que encaje y a quien conozca a alguien. Hecho con 20 envíos personales."],
   ["146", 1, "ADM", "P", 3, "u", "Elegir a quien dirige con la guía de la pestaña Equipo", "Prueba escrita, llamada de números, semana pagada y tres referencias. Hecho con una persona elegida o con la decisión de seguir buscando."],
   ["147", 1, "ADM", "P", 2, "u", "Acordar por escrito la paga y la participación", "Base, bonos atados al marcador, participación que se gana con el tiempo y qué pasa si alguien se va. Hecho con el acuerdo firmado."],
 

@@ -95,11 +95,17 @@ async function entrarConPerfil(c: Context<{ Bindings: Env }>, profile: Perfil): 
   return { userId, isNewUser };
 }
 
-// Login directo con Google (camino anterior): sigue existiendo por si algún
-// link viejo llega aquí, pero el camino normal es la casa.
+// Login directo con Google (camino anterior). Google solo tiene registrado el
+// dominio de antes, así que fuera de él se entra por la casa (el camino normal
+// desde la mudanza a veme.la): mismo Google, misma cuenta, mismo monedero.
 auth.get("/login/google", (c) => {
+  const aqui = new URL(c.req.url);
+  if (aqui.hostname !== "video.capitaltorreon.com" && aqui.hostname !== "localhost" && aqui.hostname !== "127.0.0.1") {
+    const volver = `${c.env.APP_URL}/app/monedero`;
+    return c.redirect(`https://login.capitaltorreon.com/?volver=${encodeURIComponent(volver)}`);
+  }
   const state = crypto.randomUUID();
-  const redirectUri = `${c.env.APP_URL}/auth/google/callback`;
+  const redirectUri = `${new URL(c.req.url).origin}/auth/google/callback`;
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   url.searchParams.set("client_id", c.env.GOOGLE_CLIENT_ID);
   url.searchParams.set("redirect_uri", redirectUri);
@@ -118,7 +124,7 @@ auth.get("/auth/google/callback", async (c) => {
     return c.text("Estado inválido, intenta de nuevo.", 400);
   }
 
-  const redirectUri = `${c.env.APP_URL}/auth/google/callback`;
+  const redirectUri = `${new URL(c.req.url).origin}/auth/google/callback`;
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },

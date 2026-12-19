@@ -13,7 +13,7 @@ export function isNumericSlug(slug: string): boolean {
   return /^[0-9]+$/.test(slug);
 }
 
-// Las salas viven en la raíz del dominio (video.capitaltorreon.com/:slug) — estas
+// Las salas viven en la raíz del dominio (veme.la/:slug) — estas
 // palabras siguen siendo rutas reales de la app y nunca deben poder asignarse
 // como slug de sala, o el link de alguien dejaría de servir su sala.
 const RESERVED_SLUGS = new Set([
@@ -37,7 +37,7 @@ export function isReservedSlug(slug: string): boolean {
 
 /** Lo que llega en la URL, llevado a su forma canónica: minúsculas, sin
  *  acentos, sin la puntuación que los mensajeros pegan al final de un link
- *  («video.capitaltorreon.com/ricardo.» o «…/ricardo)»), sin codificación.
+ *  («veme.la/ricardo.» o «…/ricardo)»), sin codificación.
  *  Si el resultado es distinto de lo que llegó, la ruta redirige (301) a la
  *  forma canónica: así un QR impreso en mayúsculas o un link con un punto
  *  pegado siguen llevando a la sala. */

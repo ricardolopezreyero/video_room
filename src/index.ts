@@ -51,11 +51,12 @@ void _k;
 void _rev;
 
 // Los links de sala ahora viven en la raíz (/:slug) y ese patrón de Hono no
-// hace match con una barra final — sin esto, "video.capitaltorreon.com/ricardo/"
+// hace match con una barra final — sin esto, "veme.la/ricardo/"
 // (fácil de teclear de más, o de que un cliente/red social la agregue sola)
 // caía en un 404 genérico en vez de abrir la sala. Con GET/HEAD alcanza:
 // nada más se comparte o se teclea a mano con esos métodos.
-// El proyecto vive en un solo dominio: video.capitaltorreon.com.
+// El proyecto vive en un solo dominio: veme.la. El de antes
+// (video.capitaltorreon.com) lo atiende mudanza/, que manda todo aquí.
 app.use(async (c, next) => {
   const url = new URL(c.req.url);
   if ((c.req.method === "GET" || c.req.method === "HEAD") && url.pathname.length > 1 && url.pathname.endsWith("/")) {
@@ -281,7 +282,7 @@ app.get("/api/admin/enlaces-rotos", async (c) => {
   return c.json({ sin_resolver: r.results.filter((x) => !x.resuelto), adivinados: r.results.filter((x) => x.resuelto) });
 });
 
-// Las salas vivían en /r/:slug — ahora viven en la raíz (video.capitaltorreon.com/:slug,
+// Las salas vivían en /r/:slug — ahora viven en la raíz (veme.la/:slug,
 // links más cortos y pegados al dominio). Los links viejos siguen sirviendo
 // vía 301 en vez de romperse de golpe.
 app.get("/r/:slug", (c) => c.redirect(`/${c.req.param("slug")}${new URL(c.req.url).search}`, 301));

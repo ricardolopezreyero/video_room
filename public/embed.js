@@ -1,5 +1,5 @@
 /* RLR — Video Room · badge embebible
- * <script src="https://video.capitaltorreon.com/embed.js" data-room="tu-sala"></script>
+ * <script src="https://veme.la/embed.js" data-room="tu-sala"></script>
  * Pinta un botón que dice si la sala está en vivo (y cuánta gente hay) y
  * lleva a la sala. Se actualiza solo cada 30 s. Sin dependencias, sin cookies.
  * Opcional: data-theme="light", data-label="Texto cuando no está en vivo".
@@ -11,7 +11,7 @@
   var slug = script.getAttribute("data-room");
   if (!slug) return;
   var base = (function () {
-    try { return new URL(script.src).origin; } catch (e) { return "https://video.capitaltorreon.com"; }
+    try { return new URL(script.src).origin; } catch (e) { return "https://veme.la"; }
   })();
   var light = script.getAttribute("data-theme") === "light";
   var idleLabel = script.getAttribute("data-label") || "Avísame cuando abra";

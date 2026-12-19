@@ -52,7 +52,7 @@ describe("corte semanal", () => {
     expect(corte.envios_cents).toBe(10000);
     expect(corte.ganado_antes_cents).toBe(0);
     expect(corte.disponible_cents).toBe(13200);
-    const mail = corteSemanalEmail({ appUrl: "https://video.capitaltorreon.com", name: "Ana", avatarUrl: null, roomTitle: r.title, corte, ajustesUrl: "https://video.capitaltorreon.com/app/monedero#correos" });
+    const mail = corteSemanalEmail({ appUrl: "https://veme.la", name: "Ana", avatarUrl: null, roomTitle: r.title, corte, ajustesUrl: "https://veme.la/app/monedero#correos" });
     expect(mail.subject).toContain("$132");
     expect(mail.html).toContain("Elegir qué correos recibo");
     expect(mail.html).toContain("completos");

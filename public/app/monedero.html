@@ -307,7 +307,7 @@ async function loadRoom(autoCopy) {
   const room = await res.json();
   renderRoom(room);
   if (autoCopy) {
-    const fullUrl = 'https://video.capitaltorreon.com/' + room.slug;
+    const fullUrl = 'https://veme.la/' + room.slug;
     navigator.clipboard.writeText(fullUrl).then(() => {
       showToast('🔗 Tu link ya está copiado — compártelo cuando quieras.', 4500);
     }).catch(() => {
@@ -355,7 +355,7 @@ function pintarCorreos(lista) {
 }
 function renderRoom(room) {
   const el = document.getElementById('room-info');
-  const url = 'video.capitaltorreon.com/' + room.slug;
+  const url = 'veme.la/' + room.slug;
   setupNavShortcuts(room.slug);
   const ageMsg = room.age_days <= 0
     ? 'La acabas de recibir.'
@@ -436,7 +436,7 @@ function renderRoom(room) {
     if (btnSaveSlug.disabled) return;
     const newSlug = document.getElementById('new-slug-input').value.trim();
     if (!newSlug) return;
-    const warning = `Vas a cambiar tu URL "${room.slug}" por "${newSlug}". Tu link anterior (video.capitaltorreon.com/${room.slug}) seguirá llevando a tu sala para siempre: lo que ya imprimiste o compartiste no se rompe. ¿Continuar?`;
+    const warning = `Vas a cambiar tu URL "${room.slug}" por "${newSlug}". Tu link anterior (veme.la/${room.slug}) seguirá llevando a tu sala para siempre: lo que ya imprimiste o compartiste no se rompe. ¿Continuar?`;
     if (!confirm(warning)) return;
     btnSaveSlug.disabled = true;
     const r = await fetch(`/api/rooms/${room.slug}/rename`, {
@@ -698,7 +698,7 @@ document.getElementById('btn-bell').onclick = async () => {
 // mano en todo momento — antes vivían enterradas en la tarjeta de "Tu sala"
 // y había que bajar a buscarlas. Ahora quedan fijas en la barra de arriba.
 function setupNavShortcuts(slug) {
-  const fullUrl = 'https://video.capitaltorreon.com/' + slug;
+  const fullUrl = 'https://veme.la/' + slug;
   const transmitBtn = document.getElementById('btn-transmit-nav');
   transmitBtn.href = '/' + slug;
   transmitBtn.style.display = 'inline-block';

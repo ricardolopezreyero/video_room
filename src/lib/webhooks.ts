@@ -61,7 +61,7 @@ export async function deliverToEndpoint(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "User-Agent": "VideoRoom-Webhooks/1.0 (+video.capitaltorreon.com/app/api)",
+        "User-Agent": "VideoRoom-Webhooks/1.0 (+veme.la/app/api)",
         "X-VideoRoom-Event": event,
         "X-VideoRoom-Signature": `t=${t},v1=${v1}`,
       },

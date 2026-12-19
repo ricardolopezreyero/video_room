@@ -5,10 +5,9 @@
 // todos se vean de la misma familia. Regla de la casa: cada correo trae UNA
 // acción clara (botón + el mismo link en texto para copiar/reenviar).
 const RESEND_API = "https://api.resend.com/emails";
-// Sale desde el dominio raíz (verificado en Resend). El plan actual de Resend
-// está al tope de dominios, así que video.capitaltorreon.com no se pudo
-// verificar aparte — cuando se amplíe el plan o se libere un dominio, basta
-// con cambiar esta línea a hola@video.capitaltorreon.com.
+// Los correos siguen saliendo de capitaltorreon.com (verificado en Resend),
+// aunque Video Room viva en veme.la desde el 19-dic-2026: la reputación de
+// envío ya está construida ahí y el plan de Resend está al tope de dominios.
 const FROM = "Video Room <hola@capitaltorreon.com>";
 /** A quién se avisa cuando algo falla por dentro (errores, correos que no salieron). */
 export const ADMIN_EMAIL = "Ricardo@superleads.mx";

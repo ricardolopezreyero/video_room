@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://video.capitaltorreon.com/sitemap.xml
+Sitemap: https://veme.la/sitemap.xml

@@ -580,7 +580,7 @@
   /* ── dirección: las pruebas que llegan desde /ceo ───────────────────── */
   function pintarPostulaciones() {
     const c = $("gtm-postulaciones"); if (!c) return;
-    if (!postulaciones.length) { c.innerHTML = `<p class="gtm-vacio">Todavía no llega ninguna. Manda la liga <b>video.capitaltorreon.com/ceo</b> a quien creas que encaja.</p>`; return; }
+    if (!postulaciones.length) { c.innerHTML = `<p class="gtm-vacio">Todavía no llega ninguna. Manda la liga <b>veme.la/ceo</b> a quien creas que encaja.</p>`; return; }
     const abiertas = new Set([...c.querySelectorAll("details[open]")].map((d) => d.dataset.id));
     const liga = (u) => { const t = String(u || "").trim(); if (!t) return "—"; const h = /^https?:\/\//i.test(t) ? t : "https://" + t; return `<a href="${esc(h)}" target="_blank" rel="noopener nofollow">${esc(t)}</a>`; };
     c.innerHTML = postulaciones.map((p) => `<details class="gtm-postulacion" data-id="${esc(p.id)}"${abiertas.has(p.id) ? " open" : ""}>

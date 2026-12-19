@@ -338,7 +338,7 @@ document.getElementById('btn-bell').onclick = async () => {
   if (notifData.unread_count > 0) { await fetch('/api/notifications/read', { method: 'POST' }); document.getElementById('bell-badge').classList.remove('show'); notifData.unread_count = 0; }
 };
 function setupNavShortcuts(slug) {
-  const fullUrl = 'https://video.capitaltorreon.com/' + slug;
+  const fullUrl = 'https://veme.la/' + slug;
   const transmitBtn = document.getElementById('btn-transmit-nav');
   transmitBtn.href = '/' + slug; transmitBtn.style.display = 'inline-block';
   const copyBtn = document.getElementById('btn-copy-link-nav');
