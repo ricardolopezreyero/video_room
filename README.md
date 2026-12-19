@@ -595,6 +595,11 @@ voz alta y el creador es el protagonista: «veme.la/ana»). El dominio de antes,
 - A quien tenía instalada la versión vieja, `/sw.js` del dominio de antes le
   entrega un service worker de despedida que borra lo guardado, se da de baja y
   lleva sus ventanas a veme.la.
+- Quien ya tenía sesión en el dominio de antes pasa **una sola vez** por la casa
+  (`veme.la/login?next=…`): la casa ve su sesión y lo regresa a la misma página
+  ya dentro, sin pedirle Google. La renovación silenciosa de la casa (marco
+  oculto) solo funciona entre subdominios de capitaltorreon.com; en veme.la,
+  entrar es un clic en «Ingresar» y tampoco pide Google si ya hay sesión en la casa.
 - Mismo login (la casa en `login.capitaltorreon.com`, que acepta veme.la), misma
   cuenta, mismo monedero, misma base de datos. Los correos siguen saliendo de
   `hola@capitaltorreon.com`.

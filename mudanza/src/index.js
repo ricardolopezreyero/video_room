@@ -35,6 +35,22 @@ export function destino(url) {
   return NUEVO + url.pathname + url.search;
 }
 
+// Quien ya tenía sesión en el dominio de antes no debe volver a entrar a mano.
+// La sesión de la casa (login.capitaltorreon.com) no se comparte en silencio con
+// otro dominio, así que la primera vez se pasa por la casa: /login en veme.la
+// lleva a la casa, la casa ve su sesión y la regresa a la misma página con su
+// pase, sin pedirle Google. Se borran las cookies viejas para que sea una sola vez.
+const CON_SESION = /(?:^|;\s*)vr_ok=1(?:;|$)/;
+function esPagina(request) {
+  const dest = request.headers.get("sec-fetch-dest");
+  if (dest) return dest === "document";
+  return (request.headers.get("accept") || "").includes("text/html");
+}
+export function pasarPorLaCasa(request, url) {
+  return url.hostname === "video.capitaltorreon.com" && request.method === "GET" && esPagina(request) && CON_SESION.test(request.headers.get("cookie") || "");
+}
+const BORRAR = ["vr_session", "vr_ok"].map((n) => `${n}=; Path=/; Max-Age=0; Secure; SameSite=Lax`);
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -44,7 +60,12 @@ export default {
     const navega = request.method === "GET" || request.method === "HEAD";
     const websocket = (request.headers.get("upgrade") || "").toLowerCase() === "websocket";
     if (navega && !websocket && !PASAN.test(url.pathname)) {
-      return new Response(null, { status: 301, headers: { location: destino(url), "cache-control": "public, max-age=86400" } });
+      if (pasarPorLaCasa(request, url)) {
+        const h = new Headers({ location: NUEVO + "/login?next=" + encodeURIComponent(url.pathname + url.search), "cache-control": "no-store" });
+        for (const c of BORRAR) h.append("set-cookie", c);
+        return new Response(null, { status: 302, headers: h });
+      }
+      return new Response(null, { status: 301, headers: { location: destino(url), "cache-control": "no-store" } });
     }
     return env.VIDEO.fetch(request);
   },

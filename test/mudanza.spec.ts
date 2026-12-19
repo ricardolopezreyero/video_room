@@ -47,6 +47,20 @@ describe("mudanza a veme.la", () => {
     expect((await pedir("/apis")).status).toBe(301);
   });
 
+  it("quien tenía sesión pasa una vez por la casa y vuelve a la misma página en veme.la", async () => {
+    const r = await pedir("/app/monedero?x=1", { headers: { cookie: "a=b; vr_ok=1", "sec-fetch-dest": "document" } });
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("https://veme.la/login?next=%2Fapp%2Fmonedero%3Fx%3D1");
+    const galletas = r.headers.getSetCookie();
+    expect(galletas.some((g) => g.startsWith("vr_ok=;") && g.includes("Max-Age=0"))).toBe(true);
+    expect(galletas.some((g) => g.startsWith("vr_session=;"))).toBe(true);
+  });
+
+  it("sin sesión, o si no es una página (un script, una imagen), va directo con 301", async () => {
+    expect((await pedir("/ricardo", { headers: { "sec-fetch-dest": "document" } })).status).toBe(301);
+    expect((await pedir("/embed.js", { headers: { cookie: "vr_ok=1", "sec-fetch-dest": "script" } })).status).toBe(301);
+  });
+
   it("el service worker viejo recibe uno de despedida que lleva a veme.la", async () => {
     const r = await pedir("/sw.js");
     expect(r.status).toBe(200);
