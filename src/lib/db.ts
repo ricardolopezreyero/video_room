@@ -41,6 +41,8 @@ export interface Room {
   membership_cents: number | null;
   /** Meta de propinas por transmisión (centavos) — null si no hay. */
   tip_goal_cents: number | null;
+  /** Buscadores e IA a los que se abrió (JSON); NULL = privada. */
+  abierta_a?: string | null;
   /** Compraventa del link (lib/compraventa.ts). */
   venta_abierta?: number;
   venta_precio_cents?: number | null;

@@ -55,6 +55,13 @@ binding = "ELEVENLABS_API_KEY"
 store_id = "308dac6355cb4d7a8bef6cc8ef7ee035"
 secret_name = "ELEVENLABS_API_KEY"
 
+# Anti-rastreo: quien sin sesión pide más de 40 salas privadas o inexistentes
+# por minuto (probando /1, /2, /3…) deja de ver salas privadas un rato.
+[[ratelimits]]
+name = "RASTREO"
+namespace_id = "1919"
+simple = { limit = 40, period = 60 }
+
 [version_metadata]
 binding = "CF_VERSION_METADATA"
 

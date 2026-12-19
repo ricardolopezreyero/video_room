@@ -56,8 +56,8 @@
   <h2 id="badge">1 · Botón «En vivo» para tu sitio (sin llave)</h2>
   <p>Una línea. Pinta un botón que dice si la sala está en vivo y cuánta gente hay, y lleva a la sala. Se actualiza solo cada 30 segundos.</p>
 <pre><code>&lt;script src="https://veme.la/embed.js" data-room="tu-sala"&gt;&lt;/script&gt;</code></pre>
-  <p>Opcionales: <code>data-theme="light"</code> para fondos claros, <code>data-label="Texto cuando no estás en vivo"</code>. Funciona en WordPress, Webflow, Notion (bloque embed), Carrd y cualquier HTML.</p>
-  <p>Si prefieres pintarlo tú, el estado de cualquier sala es público:</p>
+  <p>Opcionales: <code>data-theme="light"</code> para fondos claros, <code>data-label="Texto cuando no estás en vivo"</code>. Funciona en WordPress, Webflow, Wix, Carrd y cualquier HTML.</p>
+  <p>Si prefieres pintarlo tú desde el navegador, el estado de la sala es público. Ojo: las salas nacen <strong>privadas</strong>, y a una sala privada solo la ven personas en un navegador; un servidor, un script o un robot recibe 404 (como si no existiera). Desde tu servidor, usa tu llave y <code>/api/v1/room</code>, o abre tu sala en <em>Transmisión inteligente → Quién puede encontrar tu sala</em>.</p>
 <pre><code>curl https://veme.la/api/v1/public/rooms/tu-sala
 
 { "slug": "tu-sala", "title": "Ana Creadora", "url": "https://veme.la/tu-sala",
@@ -66,7 +66,7 @@
   "price_per_hour_cents": 2000, "currency": "MXN" }</code></pre>
 
   <h2 id="auth">2 · Llaves de API</h2>
-  <p>Crea una llave en <a href="/app/monedero" style="color:var(--green);font-weight:700;">tu monedero → Integraciones</a>. Se enseña una sola vez. Mándala en cada petición:</p>
+  <p>Crea una llave en <a href="/app/monedero" style="color:var(--green);font-weight:700;">tu monedero → Transmisión inteligente</a>. Se enseña una sola vez. Mándala en cada petición:</p>
 <pre><code>Authorization: Bearer vr_live_…</code></pre>
   <div class="callout"><p>Una llave da acceso a <strong>tu</strong> cuenta: tu sala, tus números, tus transacciones. Si se te filtra, revócala desde el monedero y crea otra; la vieja deja de funcionar al instante.</p></div>
 

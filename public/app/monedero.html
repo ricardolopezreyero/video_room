@@ -31,6 +31,7 @@
 <script src="/colores.js" defer></script>
 <script src="/heredable.js" defer></script>
 <script src="/compraventa.js" defer></script>
+<script src="/transmision.js" defer></script>
 </head>
 <body class="app-shell">
 <nav class="nav">
@@ -196,8 +197,8 @@ async function main() {
       <div id="corte-vista" style="display:none; margin-top:12px;"></div>
     </div>
     <div class="balance-box" id="integrations-box">
-      <div class="label">Integraciones · conecta veme.la con tu sitio o tus herramientas</div>
-      <p class="muted" style="margin:4px 0 14px;">Somos un servicio: tu sala se puede leer, escuchar y mostrar desde cualquier otra plataforma. <a class="app-nav-link" href="/app/api">Ver la documentación de la API →</a></p>
+      <div class="tx-cabeza"><div class="label">Transmisión inteligente</div><button type="button" class="tx-q" data-ayuda="api" aria-label="¿Qué es la API?" title="¿Qué es la API?">?</button></div>
+      <p class="muted" style="margin:4px 0 14px;">Tú decides quién encuentra tu sala, y tu sala trabaja con tu página, tus sistemas y tus herramientas. <a class="app-nav-link" href="/app/api">Documentación de la API →</a></p>
       <div id="integrations">Cargando…</div>
     </div>
   `;
@@ -586,15 +587,21 @@ async function loadIntegrations() {
   const embed = `<script src="${origin}/embed.js" data-room="${roomSlugForIntegrations || 'tu-sala'}"><\/script>`;
   const fecha = (ts) => ts ? new Date(ts * 1000).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : '—';
 
+  const q = (id) => `<button type="button" class="tx-q" data-ayuda="${id}" aria-label="¿Cómo se usa?" title="¿Cómo se usa?">?</button>`;
   el.innerHTML = `
     <div class="int-section">
-      <div class="int-title">1 · Botón «En vivo» para tu sitio</div>
-      <p class="muted">Pega esta línea en tu página web, blog o Notion y aparece un botón que dice si estás en vivo y cuánta gente hay. Se actualiza solo.</p>
+      <div class="int-title">1 · Quién puede encontrar tu sala ${q('vis')}</div>
+      <p class="muted">Al revés de las redes: tu sala nace escondida. Palomea solo a los buscadores y a las IA que sí quieres que la encuentren.</p>
+      <div id="tx-visibilidad">Cargando…</div>
+    </div>
+    <div class="int-section">
+      <div class="int-title">2 · Botón «En vivo» para tu sitio ${q('boton')}</div>
+      <p class="muted">Pega esta línea en tu página web o blog y aparece un botón que dice si estás en vivo y cuánta gente hay. Se actualiza solo.</p>
       <div class="code-box"><code id="embed-code">${escapeHtml(embed)}</code><button class="btn-ghost small" id="btn-copy-embed">Copiar</button></div>
       <div id="embed-preview" style="margin-top:10px;"></div>
     </div>
     <div class="int-section">
-      <div class="int-title">2 · Llaves de API</div>
+      <div class="int-title">3 · Llaves de API ${q('llaves')}</div>
       <p class="muted">Con una llave, otra plataforma puede leer tu sala, tus estadísticas y tus transacciones, o avisar que empiezas. La llave completa se enseña una sola vez.</p>
       <div id="keys-list">${keys.length ? keys.map((k) => `
         <div class="int-row">
@@ -609,7 +616,7 @@ async function loadIntegrations() {
       <div id="new-key-out"></div>
     </div>
     <div class="int-section">
-      <div class="int-title">3 · Webhooks</div>
+      <div class="int-title">4 · Webhooks ${q('webhooks')}</div>
       <p class="muted">Te avisamos a una URL tuya cada vez que pasa algo: empiezas a transmitir, entra alguien, recibes propina, te siguen, recargas, retiras. Cada aviso va firmado.</p>
       <div id="hooks-list">${hooks.webhooks.length ? hooks.webhooks.map((h) => `
         <div class="int-row">
@@ -619,7 +626,7 @@ async function loadIntegrations() {
           <button class="btn-ghost small danger" data-del="${escapeHtml(h.id)}">Quitar</button>
         </div>`).join('') : '<p class="muted">Todavía no tienes webhooks.</p>'}</div>
       <div class="int-form">
-        <input id="hook-url" placeholder="https://tusitio.com/videoroom" inputmode="url">
+        <input id="hook-url" placeholder="https://tusitio.com/aviso-veme-la" inputmode="url">
         <button class="btn-navy" id="btn-new-hook">Agregar webhook</button>
       </div>
       <div class="int-events">${hooks.events.filter((e) => e !== 'ping').map((e) => `<label><input type="checkbox" name="hook-ev" value="${e}" checked> ${e}</label>`).join('')}</div>
@@ -627,6 +634,10 @@ async function loadIntegrations() {
     </div>
   `;
 
+  if (window.Transmision) {
+    Transmision.visibilidad(document.getElementById('tx-visibilidad'), (m) => showToast(m, 3600));
+    Transmision.conectar(document.getElementById('integrations-box'), roomSlugForIntegrations);
+  }
   // Vista previa real del badge: el mismo script que pegaría el tercero.
   if (roomSlugForIntegrations) {
     const s = document.createElement('script');

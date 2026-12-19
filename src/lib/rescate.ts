@@ -171,8 +171,9 @@ async function todosLosCandidatos(env: Env): Promise<Candidato[]> {
   // Un viaje, solo en el camino del «no encontrado». Con decenas de miles de
   // salas esto pide un índice de trigramas; hoy caben de sobra en memoria.
   const r = await env.DB.prepare(
-    `SELECT slug, title, slug as destino FROM rooms
-     UNION ALL SELECT a.slug as slug, '' as title, r.slug as destino FROM slug_aliases a JOIN rooms r ON r.id = a.room_id
+    // Solo salas abiertas: una sala privada nunca se sugiere por parecido.
+    `SELECT slug, title, slug as destino FROM rooms WHERE abierta_a IS NOT NULL AND abierta_a != '[]'
+     UNION ALL SELECT a.slug as slug, '' as title, r.slug as destino FROM slug_aliases a JOIN rooms r ON r.id = a.room_id WHERE r.abierta_a IS NOT NULL AND r.abierta_a != '[]'
      LIMIT 30000`
   ).all<Candidato>();
   return r.results;

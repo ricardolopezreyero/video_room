@@ -16,6 +16,8 @@ import { leerTema } from "./lib/tema";
 import { revisarTraspasos } from "./lib/heredable";
 import { copiarFotosPendientes } from "./lib/fotos";
 import { revisarTramo, tramoActual } from "./lib/tarifa";
+import { quienEs, puedeVer, leerAbierta, etiquetaRobots, rastreando, robotsTxt, BUSCADORES } from "./lib/visibilidad";
+import { paginaNoEncontrada } from "./lib/rescate";
 import { vencerOfertas } from "./lib/compraventa";
 import { apiV1 } from "./routes/api-v1";
 import { renderRoomPage } from "./lib/room-page";
@@ -70,6 +72,24 @@ app.use(async (c, next) => {
     return c.redirect(url.pathname + url.search, 301);
   }
   await next();
+});
+
+// Salas privadas en la API: un robot que no tiene permiso recibe el mismo
+// 404 que si la sala no existiera. A las personas no les cuesta nada: solo se
+// consulta la base cuando quien pide es un robot.
+app.use("/api/rooms/:slug/*", async (c, next) => {
+  const q = quienEs(c.req.header("user-agent"));
+  if (q.tipo === "persona" || q.tipo === "vista_previa") return next();
+  const r = await c.env.DB.prepare("SELECT abierta_a FROM rooms WHERE slug = ?").bind(c.req.param("slug").toLowerCase()).first<{ abierta_a: string | null }>();
+  if (!r || !puedeVer(q, leerAbierta(r.abierta_a))) return c.json({ error: "not_found" }, 404, { "X-Robots-Tag": "noindex" });
+  return next();
+});
+app.use("/api/v1/public/rooms/:slug", async (c, next) => {
+  const q = quienEs(c.req.header("user-agent"));
+  if (q.tipo === "persona" || q.tipo === "vista_previa") return next();
+  const r = await c.env.DB.prepare("SELECT abierta_a FROM rooms WHERE slug = ?").bind(c.req.param("slug").toLowerCase()).first<{ abierta_a: string | null }>();
+  if (!r || !puedeVer(q, leerAbierta(r.abierta_a))) return c.json({ error: "not_found" }, 404, { "X-Robots-Tag": "noindex" });
+  return next();
 });
 
 // Todo lo que ninguna ruta atiende (rutas de varios segmentos, /app/lo-que-sea,
@@ -315,15 +335,23 @@ app.get("/favicon.ico", (c) => c.redirect("/icono-32.png", 301));
 app.get("/google418ea42a297ed4f5.html", (c) => c.text("google-site-verification: google418ea42a297ed4f5.html"));
 app.get("/googlec627d281a5ee7cec.html", (c) => c.text("google-site-verification: googlec627d281a5ee7cec.html"));
 
+// robots.txt dinámico: la casa es pública; cada sala, solo para los robots
+// a los que su dueño la abrió (lib/visibilidad.ts).
+app.get("/robots.txt", async (c) =>
+  c.text(await robotsTxt(c.env), 200, { "Cache-Control": "public, max-age=600" })
+);
+
 // Sitemap dinámico: cada sala es una URL propia y permanente — entre más
 // completo el sitemap, más rápido las indexa Google y más gente nueva
 // encuentra al creador cuando busca su nombre o su nicho.
 app.get("/sitemap.xml", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT slug, slug_assigned_at FROM rooms ORDER BY slug_assigned_at DESC LIMIT 50000"
-  ).all<{ slug: string; slug_assigned_at: number }>();
+    "SELECT slug, slug_assigned_at, abierta_a FROM rooms WHERE abierta_a IS NOT NULL AND abierta_a != '[]' ORDER BY slug_assigned_at DESC LIMIT 50000"
+  ).all<{ slug: string; slug_assigned_at: number; abierta_a: string }>();
 
+  // Solo las salas que su dueño abrió a algún buscador: las privadas no existen aquí.
   const urls = results
+    .filter((r) => leerAbierta(r.abierta_a).some((id) => BUSCADORES.has(id)))
     .map((r) => {
       const lastmod = new Date(r.slug_assigned_at * 1000).toISOString().slice(0, 10);
       return `<url><loc>${c.env.APP_URL}/${r.slug}</loc><lastmod>${lastmod}</lastmod></url>`;
@@ -332,7 +360,7 @@ app.get("/sitemap.xml", async (c) => {
 
   return c.body(
     `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
-      `<url><loc>${c.env.APP_URL}/</loc></url><url><loc>${c.env.APP_URL}/app/materiales</loc></url><url><loc>${c.env.APP_URL}/app/faq</loc></url><url><loc>${c.env.APP_URL}/app/api</loc></url>${urls}</urlset>`,
+      `<url><loc>${c.env.APP_URL}/</loc></url><url><loc>${c.env.APP_URL}/app/materiales</loc></url><url><loc>${c.env.APP_URL}/app/faq</loc></url><url><loc>${c.env.APP_URL}/app/api</loc></url><url><loc>${c.env.APP_URL}/app/tarifa</loc></url><url><loc>${c.env.APP_URL}/app/manifiesto</loc></url>${urls}</urlset>`,
     200,
     { "Content-Type": "application/xml; charset=utf-8" }
   );
@@ -398,6 +426,14 @@ app.get("/ws/room/:slug", async (c) => {
 // el slug de una sala.
 app.get("/", (c) => c.env.ASSETS.fetch(c.req.raw));
 
+/** El 404 de «no hay sala con ese nombre», sin sugerencias: idéntico exista o no. */
+function noExiste(c: Context<{ Bindings: Env }>, escrito: string) {
+  const v = (c.env.CF_VERSION_METADATA?.id ?? "").slice(0, 8) || String(Math.floor(Date.now() / 10000));
+  return c.html(paginaNoEncontrada({ escrito: escrito.slice(0, 60), salas: [], conSesion: false, host: new URL(c.env.APP_URL).host, v }), 404, {
+    "X-Robots-Tag": "noindex, nofollow, noarchive", "Cache-Control": "private, no-store",
+  });
+}
+
 app.get("/:slug", async (c) => {
   const raw = c.req.param("slug");
   const search = new URL(c.req.url).search;
@@ -423,8 +459,17 @@ app.get("/:slug", async (c) => {
   // dirección anterior de la sala, texto pegado al link, un dedazo…). Solo se
   // redirige a la forma limpia cuando de verdad existe: antes «/ana.html»
   // mandaba para siempre a «/ana-html», que no era nada.
+  // Quién pide: las salas son privadas para todo robot salvo los que su dueño
+  // eligió. Un robot sin permiso, o quien anda probando links sin sesión, ve
+  // lo mismo que si la sala no existiera.
+  const quien = quienEs(c.req.header("user-agent"));
+  const abierta = leerAbierta(room?.abierta_a);
+  const esDueno = !!room && !!user && user.id === room.owner_id;
+  if (!esDueno && quien.tipo !== "persona" && quien.tipo !== "vista_previa" && (!room || !puedeVer(quien, abierta))) return noExiste(c, raw);
+  if (!user && (!room || !abierta.length) && quien.tipo !== "vista_previa" && (await rastreando(c))) return noExiste(c, raw);
   if (!room) return rescatar(c);
   if (slug !== raw) return c.redirect(`/${slug}${search}`, 301);
+  c.header("X-Robots-Tag", etiquetaRobots(abierta));
 
   // UTM atados a esta sala (ver lib/utm.ts): los lee /pass al entrar.
   const utm = utmDeQuery(c);
@@ -479,7 +524,7 @@ app.get("/:slug", async (c) => {
     `</style.css${v}>; rel=preload; as=style, </veloz.js${v}>; rel=preload; as=script, </motor-video.js${v}>; rel=preload; as=script, </motor-audio.js${v}>; rel=preload; as=script, </chat.js${v}>; rel=preload; as=script, </room.js${v}>; rel=preload; as=script, </fonts/plus-jakarta-sans.woff2>; rel=preload; as=font; type=font/woff2; crossorigin`
   );
   return c.html(
-    renderRoomPage({ room: roomRow, ownerAvatar: owner_avatar, tema: leerTema(owner_tema), tramo: await tramoActual(c.env.DB), live: !!live, viewerCount, appUrl: c.env.APP_URL, status, inicio, assetVersion, modoLlamada: c.req.query("modo") === "llamada", cortesia })
+    renderRoomPage({ room: roomRow, ownerAvatar: owner_avatar, tema: leerTema(owner_tema), tramo: await tramoActual(c.env.DB), abierta, live: !!live, viewerCount, appUrl: c.env.APP_URL, status, inicio, assetVersion, modoLlamada: c.req.query("modo") === "llamada", cortesia })
   );
 });
 

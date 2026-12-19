@@ -18,4 +18,6 @@ export interface Env {
   /** De la bóveda (Secrets Store) llega como objeto con get(); en pruebas puede ser texto o faltar. */
   ELEVENLABS_API_KEY?: string | { get(): Promise<string> };
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
+  /** Anti-rastreo de salas privadas (rate limiting de Cloudflare). */
+  RASTREO?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }

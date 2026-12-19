@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { env } from "cloudflare:test";
 import { app } from "../src/index";
 import { cookieFor, createUser, createRoom } from "./helpers";
+const abrir = (slug: string) => (env as unknown as { DB: D1Database }).DB.prepare("UPDATE rooms SET abierta_a = '[\"google\"]' WHERE slug = ?").bind(slug).run();
 import { limpiarRuta, distancia, paginaPorPalabra, parecidos, esRuido } from "../src/lib/rescate";
 
 const get = (path: string, headers: Record<string, string> = {}) => app.request(path, { headers, redirect: "manual" }, env);
@@ -78,6 +79,7 @@ describe("rescate: de punta a punta", () => {
   it("lo adivinado llega con 302 y avisa; queda en la bitácora", async () => {
     const owner = await createUser();
     await createRoom(owner, "taller-mecanico-rayo");
+    await abrir("taller-mecanico-rayo"); // solo las salas abiertas se sugieren por parecido
     for (const p of ["/taller-mecanico-rayo-te-espero-hoy", "/tallermecanicorayo", "/taller-mecanico-ryo", "/taller-mecanico-rayo-html", "/taller-mecan"]) {
       const r = await get(p);
       expect(`${r.status} ${r.headers.get("location")}`, p).toBe("302 /taller-mecanico-rayo");
@@ -91,7 +93,9 @@ describe("rescate: de punta a punta", () => {
   it("con dos salas posibles no adivina: enseña las dos", async () => {
     const u1 = await createUser(), u2 = await createUser();
     await createRoom(u1, "pasteleria-sol");
+    await abrir("pasteleria-sol"); // solo las salas abiertas se sugieren por parecido
     await createRoom(u2, "pasteleria-sal");
+    await abrir("pasteleria-sal"); // solo las salas abiertas se sugieren por parecido
     const r = await get("/pasteleria-sul");
     expect(r.status).toBe(404);
     const html = await r.text();

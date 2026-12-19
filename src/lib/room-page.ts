@@ -1,6 +1,7 @@
 // RLR
 import type { Room } from "./db";
 import { entrySplit } from "./pricing";
+import { etiquetaRobots } from "./visibilidad";
 import { estiloTema, type Tema } from "./tema";
 
 function escapeHtml(input: string): string {
@@ -34,6 +35,8 @@ export function renderRoomPage(opts: {
   tema?: Tema | null;
   /** Tramo de la tarifa (pricing.ts TRAMOS): cuánto de la entrada es del creador. */
   tramo?: number;
+  /** A qué buscadores e IA abrió su dueño la sala (lib/visibilidad.ts); vacío = privada. */
+  abierta?: string[];
 }): string {
   const { room, ownerAvatar, live, viewerCount, appUrl, status, inicio } = opts;
   const v = opts.assetVersion ? `?v=${encodeURIComponent(opts.assetVersion)}` : "";
@@ -86,7 +89,7 @@ export function renderRoomPage(opts: {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>${title}</title>
 <meta name="description" content="${seoDesc}">
-<meta name="robots" content="index, follow">
+<meta name="robots" content="${etiquetaRobots(opts.abierta ?? [])}">
 <link rel="canonical" href="${canonicalUrl}">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${seoDesc}">

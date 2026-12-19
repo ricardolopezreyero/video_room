@@ -808,6 +808,57 @@ venta se apaga y las ofertas abiertas se caen. Rutas: `GET /api/compraventa`,
 `POST /api/compraventa/link/:slug/oferta`, `POST /api/ofertas/:id/(aceptar|rechazar|retirar|pagar)`.
 Tabla `ofertas` (migración 0026); el cron vence las viejas.
 
+## Toda sala nace privada (Transmisión inteligente)
+
+Al revés de las redes sociales: una sala nueva **no existe para nadie** más
+que para quien tiene el link. Ningún buscador la indexa, ninguna IA la lee y
+nunca la sugerimos. Quien quiere ser público la abre en su monedero →
+**Transmisión inteligente → 1 · Quién puede encontrar tu sala**: un cuadro de
+logotipos (Google, Bing, DuckDuckGo, Apple; ChatGPT, Claude, Gemini,
+Perplexity, Meta AI, Apple Intelligence, Le Chat, Alexa, ByteDance, Common
+Crawl). Todo viene apagado; cada logo palomeado abre la sala solo a ese robot
+(`rooms.abierta_a`, migración 0027; las salas que ya existían quedaron
+privadas). Un empresario la deja privada; un creador la abre.
+
+Cómo se hace cumplir (`src/lib/visibilidad.ts`), no solo se pide:
+
+1. **Por User-Agent**: cada robot conocido se reconoce; si la sala no está
+   abierta para él recibe **el mismo 404** que una sala que no existe (página
+   idéntica, sin sugerencias). Cualquier otro robot o script (curl, python,
+   scrapy, headless…) cuenta como desconocido: 404 en toda sala privada. Lo
+   mismo en `/api/rooms/:slug/*` y `/api/v1/public/rooms/:slug`.
+2. **robots.txt dinámico** (`/robots.txt`): la casa (inicio, `/app/…`,
+   estilos) es pública para todos; las salas, solo para el robot al que se
+   abrieron (`Allow: /slug$`), y `Disallow: /` para lo demás. Gemini y Apple
+   Intelligence se controlan con sus tokens `Google-Extended` y
+   `Applebot-Extended`.
+3. **Etiquetas**: `<meta name="robots">` y `X-Robots-Tag` en cada sala —
+   privada: `noindex, nofollow, noarchive, nosnippet, noimageindex, noai`;
+   abierta solo a IA: `noindex`; abierta a buscadores sin IA: `noai`.
+4. **Nada la delata**: el sitemap solo lista salas abiertas a algún buscador,
+   y el «¿quisiste decir…?» de links rotos solo sugiere salas abiertas.
+5. **Anti-rastreo**: sin sesión, más de 40 salas privadas o inexistentes por
+   minuto desde una IP (probando /1, /2, /3…) → deja de ver salas privadas un
+   rato (binding `RASTREO`, rate limiting de Cloudflare).
+
+Siempre pasan: las personas en un navegador, el dueño con su sesión y las
+**vistas previas al compartir** (WhatsApp, Telegram, iMessage, Slack…), que
+solo las pide quien ya tiene el link. Desde un servidor, la sala propia se lee
+con llave (`/api/v1/room`), aunque sea privada.
+
+Los logotipos los sirve `/marcas/<id>.png`: se piden una vez al servicio de
+íconos de Google, se guardan en R2 y se sirven desde casa (quien abre su
+monedero no le avisa a nadie de afuera). En gris cuando están apagados, a
+color cuando están palomeados.
+
+**Los «?» de la sección** (`public/transmision.js`): cada parte —la API, quién
+encuentra tu sala, el botón «En vivo», las llaves y los webhooks— tiene un
+«?» que abre una explicación corta, 3–4 pasos e ideas de uso, con una escena
+animada hecha en HTML y CSS (no GIFs: no pesan, se ven nítidas y se detienen
+con «reducir movimiento»): el robot que rebota en el candado, el botón que se
+prende en un sitio, la llave que llena un tablero, los avisos que llegan, la
+terminal que responde.
+
 ## Monetización: tres capas, una regla por capa (historia)
 
 Revisión del 10-oct-2026 (`src/lib/pricing.ts` es la única fuente):

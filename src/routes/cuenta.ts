@@ -12,6 +12,7 @@ import {
 import { afterResponse } from "../lib/segundo-plano";
 import { gastable } from "../lib/db";
 import { estadoTarifa } from "../lib/tarifa";
+import { AGENTES, leerAbierta } from "../lib/visibilidad";
 import { ventaSplit, LINK_PRECIO_MIN_CENTS } from "../lib/pricing";
 import {
   salaPorSlug, puedeRecibir, crearOferta, liquidar, montoValido, avisarOferta, avisarVenta, avisarAceptada,
@@ -336,4 +337,52 @@ cuenta.post("/api/ofertas/:id/:accion", async (c) => {
     return c.json({ ok: true, comprado: true, slug: r.slug });
   }
   return c.json({ error: "accion" }, 404);
+});
+
+// ── Quién puede encontrar tu sala ───────────────────────────────────────
+cuenta.get("/api/cuenta/visibilidad", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const sala = await c.env.DB.prepare("SELECT slug, abierta_a FROM rooms WHERE owner_id = ?").bind(user.id).first<{ slug: string; abierta_a: string | null }>();
+  if (!sala) return c.json({ error: "sin_sala" }, 404);
+  return c.json({
+    slug: sala.slug,
+    abierta: leerAbierta(sala.abierta_a),
+    agentes: AGENTES.map(({ id, nombre, grupo, para }) => ({ id, nombre, grupo, para, logo: `/marcas/${id}.png` })),
+  });
+});
+
+cuenta.put("/api/cuenta/visibilidad", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const b = await c.req.json<{ abierta?: unknown }>().catch(() => null);
+  if (!b || !Array.isArray(b.abierta)) return c.json({ error: "lista_invalida" }, 400);
+  const abierta = leerAbierta(JSON.stringify(b.abierta));
+  const r = await c.env.DB.prepare("UPDATE rooms SET abierta_a = ? WHERE owner_id = ?").bind(abierta.length ? JSON.stringify(abierta) : null, user.id).run();
+  if (!r.meta.changes) return c.json({ error: "sin_sala" }, 404);
+  return c.json({ ok: true, abierta });
+});
+
+// Los logotipos de buscadores e IA: se piden una vez a su propio sitio (vía
+// el servicio de íconos de Google), se guardan en R2 y se sirven desde aquí,
+// para que quien abre su monedero no le avise a nadie de afuera.
+cuenta.get("/marcas/:archivo", async (c) => {
+  const id = c.req.param("archivo").replace(/\.png$/, "");
+  const ag = AGENTES.find((a) => a.id === id);
+  if (!ag) return c.notFound();
+  const llave = `marcas/${id}.png`;
+  const cache = { "Content-Type": "image/png", "Cache-Control": "public, max-age=2592000" };
+  const guardado = await c.env.MEDIOS?.get(llave).catch(() => null);
+  if (guardado) return new Response(guardado.body, { headers: cache });
+  try {
+    const r = await fetch(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(ag.dominio)}&sz=64`);
+    const tipo = r.headers.get("content-type") || "";
+    const bytes = await r.arrayBuffer();
+    if (!r.ok || !tipo.startsWith("image/") || bytes.byteLength < 100 || bytes.byteLength > 200_000) throw new Error("sin logo");
+    afterResponse(c, c.env.MEDIOS?.put(llave, bytes, { httpMetadata: { contentType: "image/png" } }).then(() => undefined) ?? Promise.resolve());
+    return new Response(bytes, { headers: cache });
+  } catch {
+    const letra = ag.nombre.slice(0, 1);
+    return c.body(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0a0a0a"/><text x="32" y="42" font-family="system-ui,sans-serif" font-size="30" font-weight="700" fill="#fff" text-anchor="middle">${letra}</text></svg>`, 200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" });
+  }
 });
