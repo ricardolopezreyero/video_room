@@ -1532,19 +1532,50 @@
   function ponerVideoEnFicha(el, stream, { muted = false, espejo = false } = {}) {
     el.querySelectorAll("audio, img, .inicial").forEach((n) => n.remove());
     let v = el.querySelector("video");
-    if (!v) { v = document.createElement("video"); v.playsInline = true; v.autoplay = true; v.setAttribute("playsinline", ""); el.insertBefore(v, el.firstChild); }
+    if (!v) {
+      v = document.createElement("video"); v.playsInline = true; v.autoplay = true; v.setAttribute("playsinline", ""); el.insertBefore(v, el.firstChild);
+      // La forma de la ficha sigue la del video (vertical, horizontal): así
+      // nunca queda estirada y la sala la ve igual en cualquier pantalla.
+      const forma = () => { if (v.videoWidth && v.videoHeight) { const r = v.videoWidth / v.videoHeight; if (Math.abs(r - (Number(el.dataset.ratio) || 0)) > 0.02) { el.dataset.ratio = String(r); acomodarPronto(); } } };
+      v.addEventListener("loadedmetadata", forma); v.addEventListener("resize", forma);
+    }
     v.muted = muted;
     v.classList.toggle("espejo", espejo);
     v.srcObject = stream;
-    v.play().catch(() => {});
+    reproducir(v);
     el.classList.add("con-video");
   }
-  function ponerAudioEnFicha(el, stream) {
-    if (el.querySelector("video")) return;
-    let a = el.querySelector("audio");
-    if (!a) { a = document.createElement("audio"); a.autoplay = true; el.appendChild(a); }
-    a.srcObject = stream;
-    a.play().catch(() => {});
+  // Un invitado manda voz y cámara como dos pistas que pueden llegar por
+  // separado y en cualquier orden. Antes, al llegar el video se borraba el
+  // reproductor del audio (o se ignoraba el audio si el video llegó primero):
+  // se veía pero no se oía. Ahora todo va a UN solo MediaStream por invitado
+  // y a UN solo reproductor: con cámara, el <video> suena; sin cámara, un
+  // <audio>. Un solo reproductor también deja que el navegador sincronice voz
+  // y labios.
+  function conectarMediosFicha(e) {
+    const st = e.stream;
+    if (st.getVideoTracks().length) ponerVideoEnFicha(e.el, st);
+    else {
+      let a = e.el.querySelector("audio");
+      if (!a) { a = document.createElement("audio"); a.autoplay = true; e.el.appendChild(a); }
+      if (a.srcObject !== st) a.srcObject = st;
+      reproducir(a);
+    }
+  }
+  // Reproducir con sonido puede pedir un toque (iPhone sin micrófono abierto,
+  // o un navegador estricto). Si el navegador lo frena, aparece «🔊 Toca para
+  // escuchar» y con un toque suenan todos.
+  const frenados = new Set();
+  function reproducir(m) {
+    const p = m.play();
+    if (p && p.catch) p.catch((err) => { if (err && err.name === "NotAllowedError" && !m.muted) { frenados.add(m); avisoSonido(); } });
+  }
+  function avisoSonido() {
+    if (document.getElementById("toca-sonido")) return;
+    const b = document.createElement("button");
+    b.id = "toca-sonido"; b.className = "toca-sonido"; b.textContent = "🔊 Toca para escuchar a quien tiene la palabra";
+    b.onclick = () => { for (const m of frenados) m.play().catch(() => {}); frenados.clear(); b.remove(); };
+    document.body.appendChild(b);
   }
   // La ficha se enciende con la voz: sube al instante, se apaga medio segundo después.
   function vigilarVoz(el, nivel) {
@@ -1590,13 +1621,12 @@
     if (res.error || !res.offer_sdp) return;
     const npc = new RTCPeerConnection();
     const el = fichaInvitado(info);
-    const entrada = { info, pc: npc, el, sfu: info.sfuSessionId, nivelTimer: null };
+    const entrada = { info, pc: npc, el, sfu: info.sfuSessionId, nivelTimer: null, stream: new MediaStream() };
     invitados.set(info.user_id, entrada);
     conPalabra.add(info.user_id);
     npc.ontrack = (ev) => {
-      const stream = ev.streams[0] || new MediaStream([ev.track]);
-      if (ev.track.kind === "video") ponerVideoEnFicha(el, stream);
-      else ponerAudioEnFicha(el, stream);
+      if (!entrada.stream.getTrackById(ev.track.id)) entrada.stream.addTrack(ev.track);
+      conectarMediosFicha(entrada);
     };
     try {
       await npc.setRemoteDescription({ type: "offer", sdp: res.offer_sdp });
@@ -1609,6 +1639,7 @@
     }
     entrada.nivelTimer = vigilarVoz(el, nivelDeReceptor(npc));
     armarSincronia(entrada);
+    cancelarEco();
     el.classList.toggle("pantalla", !!info.pantalla);
     acomodar();
     if (isOwner) toast(`🎙️ ${info.name} está al aire. Toca su ficha para elegir tamaño; arrástrala para moverla.`, 5000);
@@ -1623,6 +1654,14 @@
     entrada.sinc = (isOwner || miPalabra) ? MotorSincronia.conversacion(entrada.pc, { onEstado }) : (pc ? MotorSincronia.alineado(pc, entrada.pc, { onEstado }) : null);
   }
   function rearmarSincronias() { for (const e of invitados.values()) armarSincronia(e); }
+  // Con alguien al aire, la voz del invitado sale por la bocina del creador y
+  // su micrófono la volvería a mandar: la sala la oiría dos veces, desfasada.
+  // Los modos Música y Concierto apagan el cancelador de eco; aquí se prende
+  // mientras haya invitados (y en el Ajuste de audio se respeta al salir).
+  function cancelarEco() {
+    if (!isOwner || !micTrackCrudo || !micTrackCrudo.applyConstraints) return;
+    try { const st = micTrackCrudo.getSettings ? micTrackCrudo.getSettings() : {}; if (st.echoCancellation === false) micTrackCrudo.applyConstraints({ echoCancellation: true }).catch(() => {}); } catch {}
+  }
   // ---- El acomodo: un solo motor para todas las pantallas ----
   // Mide la zona libre (debajo de las barras de arriba, encima del dock) y
   // coloca ahí al creador y a cada ficha, en píxeles calculados aquí y no en
@@ -1670,6 +1709,16 @@
   function acotar(a) {
     const w = Math.max(15, Math.min(100, a.w)), h = Math.max(15, Math.min(100, a.h));
     return { w, h, x: Math.max(0, Math.min(100 - w, a.x)), y: Math.max(0, Math.min(100 - h, a.y)) };
+  }
+  // La ficha libre conserva la forma de su video: el ancho manda y el alto
+  // sale de la proporción (sin video, cuadrada). Si no cabe, se encoge entera.
+  function forma(el) { return Number(el.dataset.ratio) || (el.querySelector("video") ? 3 / 4 : 1); }
+  function conForma(z, r, el) {
+    const k = forma(el);
+    let w = r.w, h = w / k;
+    if (h > z.h) { h = z.h; w = h * k; }
+    if (w > z.w) { w = z.w; h = w / k; }
+    return { x: Math.max(z.x, Math.min(z.x + z.w - w, r.x)), y: Math.max(z.y, Math.min(z.y + z.h - h, r.y)), w, h };
   }
   // Imán: a 12 px de un borde o del centro, se pega.
   function imantar(z, r) {
@@ -1726,7 +1775,7 @@
           zc = { ...z, x: z.x + w + GAP, w: z.w - w - GAP };
         }
       }
-      libres.forEach((f) => { if (f.info.user_id !== arrastrando) px(f.el, dePct(z, f.info.acomodo)); });
+      libres.forEach((f) => { if (f.info.user_id !== arrastrando) px(f.el, conForma(z, dePct(z, f.info.acomodo), f.el)); });
       const s = Math.max(56, Math.min(84, Math.round(z.w * 0.17)));
       chicas.forEach((f, i) => {
         if (f.info.user_id === arrastrando) return;
@@ -1819,6 +1868,7 @@
   // Un dedo mueve; la esquina o dos dedos cambian el tamaño; un toque corto
   // abre la hoja. Mientras el creador trae la ficha en la mano, lo que llega
   // de vuelta del servidor no la mueve (sería un tirón).
+  let volverControles = 0;
   function armarArrastre(el, uid) {
     const dedos = new Map(); // pointerId → {x, y}
     let modo = null, base = null, movio = false, ultimo = null, ultimoEnvio = 0, pinzaBase = 0, z = null;
@@ -1833,28 +1883,37 @@
     const soltarTodo = () => {
       window.removeEventListener("pointermove", mover); window.removeEventListener("pointerup", soltar); window.removeEventListener("pointercancel", soltar);
       dedos.clear(); el.classList.remove("arrastrando"); arrastrando = null;
+      // Los controles regresan un instante después de soltar.
+      clearTimeout(volverControles); volverControles = setTimeout(() => document.body.classList.remove("acomodando"), 250);
     };
     const mover = (ev) => {
       const d = dedos.get(ev.pointerId);
       if (!d || !base) return;
       d.x = ev.clientX; d.y = ev.clientY;
+      const k = forma(el), minW = Math.max(64, z.w * 0.18);
       if (dedos.size >= 2) {
         if (!pinzaBase) { pinzaBase = dist(); base = rectActual(); modo = "pinza"; }
-        const k = dist() / (pinzaBase || 1), w = base.w * k, h = base.h * k;
-        empezar(); ultimo = { x: base.x + (base.w - w) / 2, y: base.y + (base.h - h) / 2, w, h };
+        const w = Math.max(minW, Math.min(z.w, base.w * (dist() / (pinzaBase || 1)))), h = w / k;
+        empezar(); ultimo = conForma(z, { x: base.x + (base.w - w) / 2, y: base.y + (base.h - h) / 2, w }, el);
       } else {
         const dx = ev.clientX - d.x0, dy = ev.clientY - d.y0;
         if (!movio && Math.hypot(dx, dy) < 8) return;
         empezar();
-        ultimo = modo === "redim" ? { ...base, w: base.w + dx, h: base.h + dy } : imantar(z, { ...base, x: base.x + dx, y: base.y + dy });
+        if (modo === "redim") {
+          // La esquina cambia el tamaño, nunca la forma: manda el movimiento más grande.
+          const crece = Math.abs(dx) >= Math.abs(dy * k) ? dx : dy * k;
+          const w = Math.max(minW, Math.min(z.w, base.w + crece));
+          ultimo = conForma(z, { x: base.x, y: base.y, w }, el);
+        } else ultimo = conForma(z, imantar(z, { ...base, x: base.x + dx, y: base.y + dy }), el);
       }
-      const a = acotar(aPct(z, ultimo));
-      px(el, dePct(z, a));
-      enviar(a, false);
+      px(el, ultimo);
+      enviar(acotar(aPct(z, ultimo)), false);
     };
     const empezar = () => {
       if (movio) return;
       movio = true; arrastrando = uid;
+      // Mientras acomoda, la pantalla es solo de los videos.
+      clearTimeout(volverControles); document.body.classList.add("acomodando");
       el.classList.remove("chica"); el.classList.add("arrastrando");
       escenarioEl.appendChild(el); // encima de las demás
     };
@@ -2085,6 +2144,11 @@
     boton.classList.add("active"); boton.title = "Volver a mi cámara";
     toast("🖥️ Compartiendo tu pantalla con la sala. El creador puede ponerla en grande.", 5000);
   }
+  // Si quien tiene la palabra cierra la pestaña, la suelta de una vez (sin
+  // esperar los 30 s de gracia del servidor).
+  window.addEventListener("pagehide", () => {
+    if (miPalabra && navigator.sendBeacon) { try { navigator.sendBeacon(`/api/rooms/${slug}/invitado/salir`, new Blob(["{}"], { type: "application/json" })); } catch {} }
+  });
   function alternarMiVoz() {
     if (!miPalabra) return;
     miPalabra.mudo = !miPalabra.mudo;
@@ -3027,11 +3091,13 @@
         simular: (info) => {
           const i = { user_id: info.user_id || `falso_${invitados.size + 1}`, name: info.name || "Invitado", avatar_url: info.avatar_url || null, sfuSessionId: "falso", tamano: info.tamano || 1, acomodo: info.acomodo || null };
           const el = fichaInvitado(i);
-          invitados.set(i.user_id, { info: i, pc: { getReceivers: () => [], close() {} }, el, sfu: "falso", nivelTimer: null, sinc: null });
+          invitados.set(i.user_id, { info: i, pc: { getReceivers: () => [], close() {} }, el, sfu: "falso", nivelTimer: null, sinc: null, stream: new MediaStream() });
           acomodar();
           return i.user_id;
         },
         escena: (m) => aplicarEscena(m),
+        // Simula pistas que llegan una por una, como las manda el servidor.
+        pista: (uid, track) => { const e = invitados.get(uid); if (!e) return false; if (!e.stream.getTrackById(track.id)) e.stream.addTrack(track); conectarMediosFicha(e); return true; },
         quitar: (uid) => quitarFichaInvitado(uid, { silencioso: true }),
         estado: () => ({ escena, zona: zona(), invitados: [...invitados.values()].map((e) => ({ uid: e.info.user_id, tamano: e.info.tamano, acomodo: e.info.acomodo })), miPalabra: !!miPalabra }),
         acomodar: () => acomodar(),

@@ -30,6 +30,8 @@ export interface Invitado {
   acomodo: Acomodo | null;
   /** Está compartiendo pantalla (la sala la pinta completa, sin recortar). */
   pantalla?: boolean;
+  /** Se le cayó la conexión: si no vuelve en 30 s, suelta la palabra. */
+  fueraDesde?: number;
   since: number;
 }
 export interface Acomodo { x: number; y: number; w: number; h: number }
@@ -176,6 +178,7 @@ export class RoomDurableObject implements DurableObject {
       await this.terminarPorAusencia();
       return;
     }
+    await this.soltarAusentes();
     const minute = Math.max(0, Math.round((Date.now() - this.startedAtMs) / SAMPLE_EVERY_MS));
     const heartsDelta = Math.max(0, this.hearts - this.sampledHearts);
     const commentsDelta = Math.max(0, this.comments - this.sampledComments);
@@ -257,6 +260,16 @@ export class RoomDurableObject implements DurableObject {
   /** Solo quienes ya publican: es lo que la sala se suscribe. */
   private invitadosAlAire(): Invitado[] {
     return Object.values(this.invitados).filter((i) => !!i.sfuSessionId);
+  }
+
+  /** Quien tiene la palabra y lleva más de 30 s sin conexión, la suelta. */
+  private async soltarAusentes(): Promise<void> {
+    const conectados = new Set<string>();
+    for (const w of this.state.getWebSockets()) { try { const u = (w.deserializeAttachment() as { uid?: string } | null)?.uid; if (u) conectados.add(u); } catch {} }
+    for (const inv of Object.values(this.invitados)) {
+      if (conectados.has(inv.user_id)) { if (inv.fueraDesde) { delete inv.fueraDesde; await this.persist(); } continue; }
+      if (inv.fueraDesde && Date.now() - inv.fueraDesde > 30_000) await this.quitarPalabra(inv.user_id);
+    }
   }
 
   private async quitarPalabra(user_id: string): Promise<void> {
@@ -430,6 +443,7 @@ export class RoomDurableObject implements DurableObject {
       const acceso = isOwner || url.searchParams.get("acceso") === "1";
       // Sin cuenta también se etiqueta: así la puerta sabe que está afuera.
       server.serializeAttachment({ uid: uid || null, cid: cid || null, isOwner, acceso });
+      if (uid && this.invitados[uid]?.fueraDesde) { delete this.invitados[uid].fueraDesde; await this.persist(); }
       const count = this.viewerCount();
       this.peakViewers = Math.max(this.peakViewers, count);
       if (isOwner && this.ownerOfflineSince) {
@@ -796,7 +810,9 @@ export class RoomDurableObject implements DurableObject {
         if (w === ws) return false;
         try { return (w.deserializeAttachment() as { uid?: string } | null)?.uid === uid; } catch { return false; }
       });
-      if (!otra) await this.quitarPalabra(uid);
+      // Un corte de red (cambiar de wifi a datos, la app al fondo un momento)
+      // no le quita la palabra: tiene 30 s para volver.
+      if (!otra) { this.invitados[uid].fueraDesde = Date.now(); await this.persist(); }
     }
     if (attachment?.isOwner && this.sessionId) {
       const otraDelCreador = this.state.getWebSockets().some((w) => {

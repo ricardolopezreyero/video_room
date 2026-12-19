@@ -142,4 +142,28 @@ describe("la palabra", () => {
     const inv = ((await (await DO(room.id).fetch("https://do/invitados")).json()) as { invitados: { user_id: string; pantalla?: boolean }[] }).invitados.find((i) => i.user_id === a);
     expect(inv?.pantalla).toBe(true);
   });
+
+  it("un corte de conexión no le quita la palabra: tiene 30 s para volver", async () => {
+    const owner = await createUser();
+    const room = await createRoom(owner);
+    await DO(room.id).fetch("https://do/start", { method: "POST", body: JSON.stringify({ sessionId: await createLiveSession(room.id) }) });
+    const invitado = await createUser();
+    await post(`/api/rooms/${room.slug}/palabra`, await cookieFor(owner), { user_id: invitado, dar: true });
+    const res = await app.request(`/ws/room/${room.slug}?cid=c1`, { headers: { Upgrade: "websocket", Cookie: await cookieFor(invitado) } }, env);
+    const ws = res.webSocket!; ws.accept();
+    await new Promise((r) => setTimeout(r, 200));
+    ws.close(1000, "se fue el wifi");
+    await new Promise((r) => setTimeout(r, 300));
+    const lista = await invitadosDe(room.id);
+    const inv = lista.find((i) => i.user_id === invitado) as (Invitado & { fueraDesde?: number }) | undefined;
+    expect(inv).toBeTruthy();
+    expect(typeof inv!.fueraDesde).toBe("number");
+    // Vuelve: deja de contar como ausente
+    const res2 = await app.request(`/ws/room/${room.slug}?cid=c2`, { headers: { Upgrade: "websocket", Cookie: await cookieFor(invitado) } }, env);
+    res2.webSocket!.accept();
+    await new Promise((r) => setTimeout(r, 200));
+    const de_vuelta = (await invitadosDe(room.id)).find((i) => i.user_id === invitado) as (Invitado & { fueraDesde?: number }) | undefined;
+    expect(de_vuelta?.fueraDesde).toBeUndefined();
+    res2.webSocket!.close();
+  });
 });
