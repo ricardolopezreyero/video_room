@@ -28,9 +28,109 @@
   function horaCDMX(unix) {
     return new Date(unix * 1000).toLocaleTimeString("es-MX", { timeZone: "America/Mexico_City", hour: "numeric", minute: "2-digit" });
   }
-  function irARecargar(faltaCents) {
-    const volver = location.pathname;
-    setTimeout(() => { location.href = `/app/monedero?volver=${encodeURIComponent(volver)}&falta=${Math.max(0, faltaCents)}`; }, 1600);
+  // ── Pagar lo que falta, sin salir de la sala ─────────────────────────
+  // Con tarjeta guardada: un toque, se cobra y lo que la persona quería
+  // (entrar, otra hora, mandar dinero, membresía) sigue solo. Sin tarjeta (o
+  // si el banco pide verificar): Stripe Checkout, que regresa aquí mismo con
+  // ?pagado=<sesión>; la sala confirma el pago y sigue sola.
+  const escPago = (t) => String(t ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  function montoParaFalta(faltaCents) {
+    const falta = Math.max(1000, Math.ceil(faltaCents / 100) * 100);
+    return [5000, 10000, 20000, 50000, 100000].find((o) => o >= falta) || Math.min(500000, falta);
+  }
+  async function aCheckout(monto, intencion, btn) {
+    btn.disabled = true;
+    const antes = btn.textContent;
+    btn.textContent = "Abriendo el pago seguro…";
+    try { sessionStorage.setItem("vr_tras_pago", intencion || ""); } catch {}
+    const r = await api("/api/wallet/checkout", { body: { amount_cents: monto, volver: location.pathname } }).catch(() => ({}));
+    if (r && r.url) { location.href = r.url; return; }
+    btn.disabled = false; btn.textContent = antes;
+    toast("No se pudo abrir el pago. No se te cobró nada; intenta de nuevo.");
+  }
+  function pagarFalta(faltaCents, { que, intencion, reintentar }) {
+    if (!me) return requireLogin();
+    document.querySelectorAll(".pago-hoja-sheet").forEach((x) => x.remove());
+    const monto = montoParaFalta(faltaCents);
+    const sobra = monto - faltaCents;
+    const tarjeta = me.tarjeta || null;
+    const conTarjeta = (t) => `${escPago(t.marca)} •••• ${escPago(t.ultimos4)}`;
+    const etiqueta = tarjeta ? `Pagar ${pesos(monto)} con ${conTarjeta(tarjeta)}` : `Pagar ${pesos(monto)}`;
+    const sheet = document.createElement("div");
+    sheet.className = "sheet pago-hoja-sheet";
+    sheet.innerHTML = `<div class="sheet-inner pago-hoja" role="dialog" aria-label="Pagar lo que falta">
+      <h3>Te faltan ${pesos(faltaCents)} para ${escPago(que)}</h3>
+      <p class="sheet-sub">Cargas ${pesos(monto)} una vez${sobra > 0 ? ` y te quedan ${pesos(sobra)} de saldo para lo que sigue` : ""}. Al pagar, sigue solo: no tienes que volver a tocar nada.</p>
+      <button class="btn-primary pago-si">${etiqueta}</button>
+      <p class="pago-nota">${tarjeta ? "Un toque: se cobra a tu tarjeta guardada y no sales de la sala." : "Con tarjeta, Apple Pay o Google Pay, en la página segura de Stripe, y regresas aquí. Tu tarjeta queda guardada en Stripe para que la próxima sea un toque; la quitas cuando quieras en tu monedero."}</p>
+      ${tarjeta ? `<button class="pago-otra">Usar otra tarjeta</button>` : ""}
+      <button class="pago-no">Ahora no</button>
+    </div>`;
+    document.body.appendChild(sheet);
+    const cerrar = () => sheet.remove();
+    sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
+    sheet.querySelector(".pago-no").onclick = cerrar;
+    const si = sheet.querySelector(".pago-si");
+    const nota = sheet.querySelector(".pago-nota");
+    const otra = sheet.querySelector(".pago-otra");
+    if (otra) otra.onclick = () => aCheckout(monto, intencion, otra);
+    if (!tarjeta) { si.onclick = () => aCheckout(monto, intencion, si); return; }
+    // Una llave por intento: si se corta la red y se vuelve a tocar, Stripe
+    // reconoce el mismo cobro y no lo hace dos veces.
+    const llave = String((crypto.randomUUID && crypto.randomUUID()) || `${Date.now()}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+    si.onclick = async () => {
+      if (si.disabled) return;
+      si.disabled = true; si.textContent = "Cobrando…";
+      const r = await api("/api/wallet/un-toque", { body: { amount_cents: monto, llave } }).catch(() => ({ error: "red" }));
+      if (r && r.ok) {
+        if (typeof r.gastable_cents === "number") me.gastable_cents = r.gastable_cents;
+        me.balance_cents = (me.balance_cents || 0) + (r.cents || monto);
+        cerrar();
+        toast(`✅ ${pesos(r.cents || monto)} cargados a tu ${conTarjeta(tarjeta).replace(/&[a-z#0-9]+;/g, "")}. Tu recibo va en camino.`, 3500);
+        if (reintentar) setTimeout(reintentar, 250);
+        return;
+      }
+      const err = (r && r.error) || "";
+      const msg = {
+        requiere_verificacion: "Tu banco pide confirmar este pago. Lo confirmas en la página segura de Stripe y regresas aquí.",
+        rechazada: "Tu banco no aprobó el cargo. No se te cobró nada. Prueba con otra tarjeta.",
+        tarjeta_vencida: "Tu tarjeta venció. Usa otra; queda guardada para la próxima.",
+        tope_del_dia: "Por tu seguridad, más de $5,000 en un día se pagan en la página de Stripe.",
+        red: "Se cortó la conexión. Toca otra vez: si ya se cobró, no se cobra dos veces.",
+      }[err] || "No se pudo cobrar. No se te cobró nada; intenta de nuevo.";
+      nota.textContent = msg;
+      nota.classList.add("aviso");
+      si.disabled = false;
+      if (err === "red" || err === "stripe_no_disponible") { si.textContent = etiqueta; return; }
+      if (err === "tarjeta_vencida") me.tarjeta = null;
+      si.textContent = `Pagar ${pesos(monto)} en Stripe`;
+      si.onclick = () => aCheckout(monto, intencion, si);
+    };
+  }
+  // ¿Volvió de pagar en Stripe? Se quita de la URL de una vez.
+  const pagoVuelta = (() => {
+    const q = new URLSearchParams(location.search);
+    const id = q.get("pagado");
+    const cancelado = q.get("pago") === "cancelado";
+    if (!id && !cancelado) return null;
+    q.delete("pagado"); q.delete("pago");
+    history.replaceState(null, "", location.pathname + (q.toString() ? `?${q}` : "") + location.hash);
+    return id ? { id } : { cancelado: true };
+  })();
+  async function atenderVueltaDePago(enVivo) {
+    let intencion = "";
+    try { intencion = sessionStorage.getItem("vr_tras_pago") || ""; sessionStorage.removeItem("vr_tras_pago"); } catch {}
+    if (pagoVuelta.cancelado) return toast("No se te cobró nada. Aquí sigues.", 3500);
+    if (!me) return;
+    const r = await api("/api/wallet/confirmar", { body: { session_id: pagoVuelta.id } }).catch(() => ({ error: "red" }));
+    if (!r || r.error) return toast("Tu pago se está confirmando. En cuanto llegue lo verás en tu saldo.", 5000);
+    if (typeof r.gastable_cents === "number") me.gastable_cents = r.gastable_cents;
+    if (r.tarjeta) me.tarjeta = r.tarjeta;
+    toast(`✅ Pago listo: ${pesos(r.cents)} en tu saldo.${r.tarjeta ? ` La próxima es un toque con ${r.tarjeta.marca} •••• ${r.tarjeta.ultimos4}.` : ""}`, 5000);
+    if (!intencion || isOwner) return;
+    if (intencion === "entrar" && enVivo) setTimeout(() => $("btn-enter").click(), 500);
+    else if (intencion.startsWith("propina:")) { const m = Number(intencion.slice(8)); if (m > 0) setTimeout(() => openTipSheet({ monto: m }), 700); }
+    else if (intencion === "membresia") setTimeout(() => { const mb = $("btn-membership"); if (mb && !mb.disabled) mb.click(); }, 700);
   }
   function withTimeout(promise, ms) {
     return Promise.race([
@@ -396,8 +496,7 @@
       si.disabled = false;
       if (r.error === "saldo_insuficiente") {
         const falta = Math.max(0, precioHoraCents - gastableDe(me, r));
-        toast(`Te faltan ${pesos(falta)} para otra hora. Te llevamos a recargar y te regresamos aquí.`, 5000);
-        return irARecargar(falta);
+        return pagarFalta(falta, { que: "otra hora", intencion: "entrar", reintentar: () => si.click() });
       }
       if (r.error || !r.expires_at) return toast("No se pudo. No se te cobró nada; intenta de nuevo.");
       miPase = Object.assign({}, miPase, { expires_at: r.expires_at });
@@ -3424,12 +3523,14 @@
       sheet.querySelectorAll("button").forEach((b) => (b.disabled = true));
       const message = (sheet.querySelector("#tip-msg").value || "").trim();
       const res = await api(`/api/rooms/${slug}/tip`, { body: { amount_cents, message } });
-      finish();
       if (res.error === "saldo_insuficiente") {
+        sheet.remove();
         const falta = Math.max(0, amount_cents - gastableDe(me, res));
-        toast(`Te faltan ${pesos(falta)}. Te llevamos a recargar y te regresamos aquí; la sala sigue abierta.`, 5000);
-        irARecargar(falta);
-      } else if (res.error === "sala_cerrada") toast("La sala ya cerró hace rato. No se te cobró nada.");
+        pagarFalta(falta, { que: `mandar ${pesos(amount_cents)}`, intencion: `propina:${amount_cents}`, reintentar: () => { sent = false; mandar(amount_cents); } });
+        return;
+      }
+      finish();
+      if (res.error === "sala_cerrada") toast("La sala ya cerró hace rato. No se te cobró nada.");
       else if (res.error === "limite_propinas_alcanzado") toast("Ya mandaste el máximo de esta transmisión ($2,000). Gracias de verdad.");
       else if (res.error) toast("No se pudo mandar. No se te cobró nada; intenta de nuevo.");
       else {
@@ -3530,6 +3631,8 @@
         sessionStorage.removeItem("vr_intencion");
         if (offer.cortesia || !offer.price_cents || offer.member_until) setTimeout(() => $("btn-enter").click(), 300);
       }
+      // Volvió de pagar en Stripe: se confirma aquí y sigue lo que quería hacer.
+      if (pagoVuelta) atenderVueltaDePago(isLive);
       if (!isOwner && offer.membership_cents) {
         const mb = $("btn-membership");
         if (offer.member_until) {
@@ -3554,8 +3657,8 @@
             if (res.error === "saldo_insuficiente") {
               mb.textContent = etiquetaMb;
               const falta = Math.max(0, offer.membership_cents - gastableDe(me, res));
-              toast(`Te faltan ${pesos(falta)} para la membresía. Te llevamos a recargar y te regresamos aquí.`, 5000);
-              return irARecargar(falta);
+              // Ya confirmó con dos toques: al pagar, se compra sola.
+              return pagarFalta(falta, { que: "la membresía", intencion: "membresia", reintentar: () => { confirmando = -1; mb.click(); } });
             }
             if (res.error) { mb.textContent = etiquetaMb; return toast("No se pudo comprar la membresía. No se te cobró nada; intenta de nuevo."); }
             const hasta = res.expires_at ? new Date(res.expires_at * 1000).toLocaleDateString("es-MX", { day: "numeric", month: "long" }) : null;
@@ -3593,8 +3696,7 @@
       if (res.error === "saldo_insuficiente") {
         endConnecting();
         const falta = Math.max(0, (res.price_cents || 2000) - gastableDe(me, res));
-        toast(`Te faltan ${pesos(falta)} para entrar. Te llevamos a recargar y te regresamos a esta sala; sigue abierta.`, 6000);
-        return irARecargar(falta);
+        return pagarFalta(falta, { que: "entrar", intencion: "entrar", reintentar: () => $("btn-enter").click() });
       }
       if (res.error === "sala_cerrada") { endConnecting(); return toast("La sala cerró hace un momento. No se te cobró nada."); }
       if (res.error === "en_espera") { endConnecting(); return esperarEnLaPuerta(); }

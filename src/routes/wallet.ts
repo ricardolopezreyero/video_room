@@ -13,9 +13,14 @@ import {
   stripeCreateAccountLink,
   stripeGetAccount,
   stripeCreateTransfer,
+  stripeTransferDelGrupo,
+  stripeGetCheckoutSession,
+  stripeCobrarUnToque,
+  stripeDetachPaymentMethod,
   StripeApiError,
 } from "../lib/stripe";
-import { sendEmail, walletRechargeEmail, payoutSentEmail, payoutFailedEmail, bankConnectedEmail, ADMIN_EMAIL } from "../lib/email";
+import { acreditarCheckout, asegurarCliente, despuesDeRecarga, leerTarjeta, montoValido, tarjetaPublica, unToqueHoy, UN_TOQUE_TOPE_DIA_CENTS, PAGO_MIN_CENTS, PAGO_MAX_CENTS } from "../lib/pagos";
+import { sendEmail, payoutSentEmail, payoutFailedEmail, bankConnectedEmail, ADMIN_EMAIL } from "../lib/email";
 import { emitEvent } from "../lib/webhooks";
 import { evaluateRelics } from "../lib/status";
 import { leerTema } from "../lib/tema";
@@ -164,6 +169,10 @@ wallet.get("/api/wallet/me", async (c) => {
     gastable_cents: gastable(user),
     recarga_options_cents: RECHARGE_OPTIONS_CENTS,
     stripe_connect_payouts_enabled: !!user.stripe_connect_payouts_enabled,
+    // La tarjeta guardada (marca, últimos 4, vence) para pagar con un toque.
+    tarjeta: tarjetaPublica(user.tarjeta),
+    pago_min_cents: PAGO_MIN_CENTS,
+    pago_max_cents: PAGO_MAX_CENTS,
     total_retirado_cents: totalRetirado?.total ?? 0,
     min_retiro_cents: MIN_RETIRO_CENTS,
   });
@@ -225,23 +234,112 @@ wallet.get("/api/wallet/connect/return", async (c) => {
   }
 });
 
+// La primera vez (o si el banco pide verificar): Stripe Checkout. Si viene
+// de una sala, Stripe la regresa directo ahí (?pagado=<sesión>) y la sala
+// confirma el pago y sigue sola: entra, renueva, manda o compra.
 wallet.post("/api/wallet/checkout", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const { amount_cents } = await c.req.json<{ amount_cents: number }>().catch(() => ({ amount_cents: 0 }));
-  if (!AMOUNTS.includes(amount_cents)) return c.json({ error: "monto_invalido" }, 400);
-
+  const { amount_cents, volver } = await c.req.json<{ amount_cents: number; volver?: string }>().catch(() => ({ amount_cents: 0, volver: undefined }));
+  if (!AMOUNTS.includes(amount_cents) && !montoValido(amount_cents)) return c.json({ error: "monto_invalido" }, 400);
+  // Solo rutas propias de una sala (/su-link): nunca otro dominio.
+  const sala = typeof volver === "string" && /^\/[a-z0-9-]{1,64}$/i.test(volver) && !volver.startsWith("/app") && !volver.startsWith("/api") ? volver : null;
   try {
+    const customerId = await asegurarCliente(c.env, user);
     const session = await stripeCreateCheckoutSession(c.env.STRIPE_SECRET_KEY, {
       amountCents: amount_cents,
       userId: user.id,
-      successUrl: `${c.env.APP_URL}/app/monedero?recarga=ok`,
-      cancelUrl: `${c.env.APP_URL}/app/monedero?recarga=cancelada`,
+      customerId,
+      successUrl: sala ? `${c.env.APP_URL}${sala}?pagado={CHECKOUT_SESSION_ID}` : `${c.env.APP_URL}/app/monedero?recarga=ok&pagado={CHECKOUT_SESSION_ID}`,
+      cancelUrl: sala ? `${c.env.APP_URL}${sala}?pago=cancelado` : `${c.env.APP_URL}/app/monedero?recarga=cancelada`,
     });
     return c.json({ url: session.url });
-  } catch {
+  } catch (err) {
+    console.error("checkout", err);
     return c.json({ error: "stripe_no_disponible" }, 502);
   }
+});
+
+// Al volver de Checkout: se le pregunta a Stripe por la sesión y se abona en
+// ese momento (sin esperar el webhook, que puede tardar). Misma llave que el
+// webhook: nunca se abona dos veces.
+wallet.post("/api/wallet/confirmar", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const { session_id } = await c.req.json<{ session_id?: string }>().catch(() => ({ session_id: undefined }));
+  if (typeof session_id !== "string" || !/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(session_id)) return c.json({ error: "sesion_invalida" }, 400);
+  try {
+    const s = await stripeGetCheckoutSession(c.env.STRIPE_SECRET_KEY, session_id);
+    const r = await acreditarCheckout(c.env, s, user.id);
+    if (!r.ok) return c.json({ error: s.payment_status === "paid" ? "no_es_tuya" : "sin_pagar" }, 409);
+    const u = await c.env.DB.prepare("SELECT balance_cents, creator_balance_cents, tarjeta FROM users WHERE id = ?").bind(user.id).first<{ balance_cents: number; creator_balance_cents: number; tarjeta: string | null }>();
+    return c.json({ ok: true, cents: r.cents, gastable_cents: u ? gastable(u) : null, tarjeta: tarjetaPublica(u?.tarjeta) });
+  } catch (err) {
+    console.error("confirmar", err);
+    return c.json({ error: "stripe_no_disponible" }, 502);
+  }
+});
+
+// Un toque: cobra la tarjeta guardada sin salir de la sala. `llave` la manda
+// el navegador (una por intento): dos toques del mismo intento son un cobro.
+wallet.post("/api/wallet/un-toque", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const { amount_cents, llave } = await c.req.json<{ amount_cents: number; llave?: string }>().catch(() => ({ amount_cents: 0, llave: undefined }));
+  if (!montoValido(amount_cents)) return c.json({ error: "monto_invalido" }, 400);
+  if (typeof llave !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(llave)) return c.json({ error: "llave_invalida" }, 400);
+  const tarjeta = leerTarjeta(user.tarjeta);
+  if (!tarjeta || !user.stripe_customer_id) return c.json({ error: "sin_tarjeta" }, 409);
+  if ((await unToqueHoy(c.env, user.id)) + amount_cents > UN_TOQUE_TOPE_DIA_CENTS) return c.json({ error: "tope_del_dia" }, 409);
+  try {
+    const pi = await stripeCobrarUnToque(c.env.STRIPE_SECRET_KEY, {
+      customerId: user.stripe_customer_id,
+      paymentMethodId: tarjeta.pm,
+      amountCents: amount_cents,
+      userId: user.id,
+      idempotencyKey: `untoque:${user.id}:${llave}`,
+    });
+    if (pi.status !== "succeeded") return c.json({ error: "requiere_verificacion" }, 402);
+    const cents = pi.amount_received || pi.amount;
+    const acreditado = await creditLedger(c.env.DB, user.id, cents, "recarga", pi.id, `recarga:${pi.id}`, "balance_cents");
+    if (acreditado) afterResponse(c, despuesDeRecarga(c.env, user.id, cents, pi.id));
+    const u = await c.env.DB.prepare("SELECT balance_cents, creator_balance_cents FROM users WHERE id = ?").bind(user.id).first<{ balance_cents: number; creator_balance_cents: number }>();
+    return c.json({ ok: true, cents, gastable_cents: u ? gastable(u) : null });
+  } catch (err) {
+    if (err instanceof StripeApiError) {
+      const d = err.detalle;
+      // El banco quiere que la persona confirme (3-D Secure): a Checkout.
+      if (d.code === "authentication_required") return c.json({ error: "requiere_verificacion" }, 402);
+      // Vencida o que ya no existe: se olvida y la próxima va por Checkout.
+      if (d.code === "expired_card" || d.code === "resource_missing") {
+        await c.env.DB.prepare("UPDATE users SET tarjeta = NULL WHERE id = ?").bind(user.id).run();
+        return c.json({ error: "tarjeta_vencida" }, 402);
+      }
+      if (d.code === "card_declined" || d.code === "insufficient_funds" || d.code === "incorrect_cvc") return c.json({ error: "rechazada", motivo: d.decline_code || d.code }, 402);
+    }
+    console.error("un-toque", err);
+    return c.json({ error: "stripe_no_disponible" }, 502);
+  }
+});
+
+// Quitar la tarjeta guardada: se borra en Stripe y aquí.
+wallet.delete("/api/wallet/tarjeta", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const t = leerTarjeta(user.tarjeta);
+  if (t) {
+    try {
+      await stripeDetachPaymentMethod(c.env.STRIPE_SECRET_KEY, t.pm);
+    } catch (err) {
+      // Si Stripe ya no la tenía, igual se olvida aquí.
+      if (!(err instanceof StripeApiError && err.detalle.code === "resource_missing")) {
+        console.error("quitar tarjeta", err);
+        return c.json({ error: "stripe_no_disponible" }, 502);
+      }
+    }
+  }
+  await c.env.DB.prepare("UPDATE users SET tarjeta = NULL WHERE id = ?").bind(user.id).run();
+  return c.json({ ok: true });
 });
 
 wallet.post("/webhook/stripe", async (c) => {
@@ -258,55 +356,26 @@ wallet.post("/webhook/stripe", async (c) => {
   }
 
   if (event.type === "checkout.session.completed") {
-    const session = event.data.object;
-    const userId = session.metadata?.user_id;
-    const amountCents = Number(session.metadata?.amount_cents ?? 0);
-    if (userId && amountCents > 0) {
-      const credited = await creditLedger(c.env.DB, userId, amountCents, "recarga", session.id, `recarga:${session.id}`, "balance_cents");
-      // credited=false significa que Stripe reintentó una entrega que ya
-      // procesamos (idem_key) — sin este chequeo, un reintento de webhook
-      // mandaría un segundo recibo de recarga por el mismo pago.
-      if (credited) {
-        const user = await c.env.DB.prepare("SELECT email, name, avatar_url, balance_cents FROM users WHERE id = ?")
-          .bind(userId)
-          .first<{ email: string; name: string; avatar_url: string | null; balance_cents: number }>();
-        await emitEvent(c.env, userId, "wallet.recharged", {
-          amount_cents: amountCents,
-          balance_cents: user?.balance_cents ?? null,
-          checkout_session: session.id,
-        });
-        if (user) {
-          // Se manda esperando la respuesta (no waitUntil) y con su propio
-          // try/catch: el dinero ya se acreditó pase lo que pase con el
-          // correo, así que un fallo aquí nunca debe tumbar el webhook ni
-          // hacer que Stripe lo reintente — pero si de verdad falla, mejor
-          // enterarnos por correo que quedarnos sin ninguna pista.
-          try {
-            const ok = await sendEmail(c.env.RESEND_API_KEY, {
-              to: user.email,
-              ...walletRechargeEmail({
-                appUrl: c.env.APP_URL,
-                name: user.name,
-                avatarUrl: user.avatar_url,
-                amountCents,
-                newBalanceCents: user.balance_cents,
-                at: Number((event as { created?: number }).created) || Math.floor(Date.now() / 1000),
-                reference: String(session.id),
-              }),
-            });
-            if (!ok) throw new Error("sendEmail devolvió false (Resend rechazó el envío)");
-          } catch (err) {
-            c.executionCtx.waitUntil(
-              sendEmail(c.env.RESEND_API_KEY, {
-                to: ADMIN_EMAIL,
-                subject: "🔴 Falló el correo de recarga de saldo",
-                html: `<pre style="white-space:pre-wrap; font-family:monospace;">user_id: ${userId}\nsession: ${session.id}\namount_cents: ${amountCents}\n\n${String((err as Error)?.stack || err)}</pre>`,
-                text: `user_id: ${userId} session: ${session.id} amount_cents: ${amountCents}\n${String((err as Error)?.stack || err)}`,
-              }).catch(() => {})
-            );
-          }
-        }
+    const id = String(event.data.object?.id || "");
+    if (event.data.object?.metadata?.kind === "recarga" && id) {
+      // Se le vuelve a preguntar a Stripe (con la tarjeta usada): así se
+      // guarda la tarjeta y se abona lo que de verdad se cobró. Si Stripe no
+      // contesta, 500 y Stripe reintenta.
+      try {
+        await acreditarCheckout(c.env, await stripeGetCheckoutSession(c.env.STRIPE_SECRET_KEY, id));
+      } catch (err) {
+        console.error("webhook checkout", err);
+        return c.text("reintentar", 500);
       }
+    }
+  } else if (event.type === "payment_intent.succeeded") {
+    // Red de seguridad del cobro de un toque: si la respuesta se perdió en el
+    // camino, el webhook abona con la misma llave.
+    const pi = event.data.object;
+    const userId = pi?.metadata?.user_id;
+    if (pi?.metadata?.kind === "un_toque" && userId && pi.currency === "mxn" && pi.amount_received > 0) {
+      const ok = await creditLedger(c.env.DB, userId, pi.amount_received, "recarga", pi.id, `recarga:${pi.id}`, "balance_cents");
+      if (ok) afterResponse(c, despuesDeRecarga(c.env, userId, pi.amount_received, pi.id));
     }
   }
   return c.json({ received: true });
@@ -374,12 +443,19 @@ wallet.post("/api/wallet/retiro", async (c) => {
   }
 
   const retiroId = newId("retiro");
+  let transfer: { id: string } | null = null;
   try {
-    const transfer = await stripeCreateTransfer(c.env.STRIPE_SECRET_KEY, {
+    transfer = await stripeCreateTransfer(c.env.STRIPE_SECRET_KEY, {
       amountCents: amount,
       destinationAccountId: user.stripe_connect_account_id,
       idempotencyKey: retiroId,
     });
+  } catch {
+    // La respuesta pudo perderse con la transferencia ya hecha: se pregunta a
+    // Stripe antes de regresar el dinero (si no, saldría dos veces).
+    transfer = await stripeTransferDelGrupo(c.env.STRIPE_SECRET_KEY, retiroId).catch(() => null);
+  }
+  if (transfer) {
     await c.env.DB.prepare(
       "INSERT INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key) VALUES (?, ?, ?, ?, ?, ?)"
     ).bind(newId("ldg"), user.id, -amount, "retiro", transfer.id, retiroId).run();
@@ -406,10 +482,11 @@ wallet.post("/api/wallet/retiro", async (c) => {
     } catch (err) {
       console.error("payoutSentEmail", err);
     }
-    await emitEvent(c.env, user.id, "payout.sent", { amount_cents: amount, transfer_id: transfer.id });
-    const newRelics = await evaluateRelics(c.env, user.id);
+    // Lo de después no puede regresar dinero que ya salió.
+    await emitEvent(c.env, user.id, "payout.sent", { amount_cents: amount, transfer_id: transfer.id }).catch(() => {});
+    const newRelics = await evaluateRelics(c.env, user.id).catch(() => []);
     return c.json({ ok: true, monto_cents: amount, new_relics: newRelics.map(({ code, name, icon, how }) => ({ code, name, icon, how })) });
-  } catch {
+  } else {
     // La transferencia real falló después de reservar el balance — se
     // regresa el dinero para que nunca se pierda el rastro, y el creador
     // puede volver a intentar el retiro cuando quiera.

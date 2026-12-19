@@ -121,7 +121,11 @@ async function main() {
   const volver = params.get('volver');
   const falta = Number(params.get('falta') || 0);
   if (volver && /^\/[a-z0-9-]+$/i.test(volver)) { sessionStorage.setItem('vr_volver', volver); if (falta > 0) sessionStorage.setItem('vr_falta', String(falta)); }
-  if (recarga || volver) history.replaceState(null, '', '/app/monedero');
+  // Volvió de Stripe Checkout: se confirma el pago en este momento (sin
+  // esperar el webhook), así el saldo nuevo ya viene en /me.
+  const pagado = params.get('pagado');
+  if (recarga || volver || pagado) history.replaceState(null, '', '/app/monedero');
+  if (pagado) await fetch('/api/wallet/confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: pagado }) }).catch(() => {});
 
   const res = await fetch('/api/wallet/me');
   const content = document.getElementById('content');
@@ -150,7 +154,8 @@ async function main() {
       <div class="amount-grid">
         ${(me.recarga_options_cents || [5000, 10000, 20000, 50000, 100000]).map((a, i) => `<button data-amt="${a}" class="${i === 1 ? 'featured' : ''}">$${(a / 100).toLocaleString('es-MX')}</button>`).join('')}
       </div>
-      <p class="muted">Recargas con tarjeta (Stripe); el saldo aparece al instante con su recibo en el correo. Lo que mandes a alguien le llega completo.</p>
+      <div id="tarjeta-fila"></div>
+      <p class="muted" id="recarga-nota"></p>
     </div>
     <div class="balance-box status-box" id="status-box" style="display:none">
       <div class="label">Tu estatus</div>
@@ -243,7 +248,72 @@ async function main() {
   loadRoom(params.get('bienvenida') === '1');
   cargarCorreos();
 
+  // La tarjeta guardada: con ella, recargar es un toque (dos, para confirmar).
+  const pintarTarjeta = () => {
+    const fila = document.getElementById('tarjeta-fila');
+    const nota = document.getElementById('recarga-nota');
+    const t = me.tarjeta;
+    fila.innerHTML = t ? `<div class="tarjeta-fila"><span aria-hidden="true">💳</span><span class="tf-txt">${escapeHtmlM(t.marca)} •••• ${escapeHtmlM(t.ultimos4)}<small>Vence ${escapeHtmlM(t.vence)} · recargas con un toque, sin escribirla</small></span><button id="btn-quitar-tarjeta">Quitar</button></div>` : '';
+    nota.textContent = t
+      ? 'Un toque y se cobra a tu tarjeta guardada; el saldo aparece al instante con su recibo en el correo. Lo que mandes a alguien le llega completo.'
+      : 'Con tarjeta, Apple Pay o Google Pay, en la página segura de Stripe. Tu tarjeta queda guardada en Stripe para que la próxima sea un toque; aquí solo vemos la marca y los últimos 4. El saldo aparece al instante con su recibo en el correo.';
+    const q = document.getElementById('btn-quitar-tarjeta');
+    if (q) q.onclick = async () => {
+      if (q.dataset.seguro !== '1') { q.dataset.seguro = '1'; q.textContent = '¿Quitarla?'; setTimeout(() => { q.dataset.seguro = ''; q.textContent = 'Quitar'; }, 5000); return; }
+      q.disabled = true;
+      const r = await fetch('/api/wallet/tarjeta', { method: 'DELETE' }).then((x) => x.json()).catch(() => ({}));
+      if (!r.ok) { q.disabled = false; return showToast('No se pudo quitar. Intenta de nuevo.'); }
+      me.tarjeta = null; pintarTarjeta(); showToast('Tarjeta quitada. La próxima recarga te la pide otra vez.');
+    };
+  };
+  pintarTarjeta();
+  const etiquetaMonto = (a) => `$${(a / 100).toLocaleString('es-MX')}`;
+  async function aCheckoutM(btn) {
+    btn.disabled = true;
+    localStorage.setItem('vr_balance_before', String(me.balance_cents));
+    const r = await fetch('/api/wallet/checkout', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ amount_cents: Number(btn.dataset.amt) }) });
+    const j = await r.json().catch(() => ({}));
+    if (j.url) { window.location.href = j.url; return; }
+    localStorage.removeItem('vr_balance_before');
+    btn.disabled = false;
+    showToast('No se pudo abrir el pago. No se te cobró nada; intenta de nuevo.');
+  }
   content.querySelectorAll('[data-amt]').forEach((btn) => {
+    btn.onclick = async () => {
+      if (btn.disabled) return;
+      const amt = Number(btn.dataset.amt);
+      if (me.tarjeta) {
+        // Primer toque: dice qué se cobra y a qué tarjeta. Segundo: cobra.
+        if (btn.dataset.confirmar !== '1') {
+          content.querySelectorAll('[data-amt]').forEach((b) => { b.dataset.confirmar = ''; b.textContent = etiquetaMonto(Number(b.dataset.amt)); });
+          btn.dataset.confirmar = '1';
+          btn.textContent = `Cobrar ${etiquetaMonto(amt)} a •••• ${me.tarjeta.ultimos4}`;
+          setTimeout(() => { if (btn.dataset.confirmar === '1') { btn.dataset.confirmar = ''; btn.textContent = etiquetaMonto(amt); } }, 6000);
+          return;
+        }
+        btn.dataset.confirmar = ''; btn.disabled = true; btn.textContent = 'Cobrando…';
+        btn.dataset.llave = btn.dataset.llave || String((crypto.randomUUID && crypto.randomUUID()) || Date.now() + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
+        const antes = me.balance_cents;
+        const j = await fetch('/api/wallet/un-toque', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ amount_cents: amt, llave: btn.dataset.llave }) }).then((x) => x.json()).catch(() => ({ error: 'red' }));
+        btn.disabled = false; btn.textContent = etiquetaMonto(amt);
+        if (j.ok) {
+          btn.dataset.llave = '';
+          me.balance_cents = antes + (j.cents || amt);
+          animateBalance(document.getElementById('balance-amount'), antes, me.balance_cents);
+          showToast(`✅ ${etiquetaMonto(j.cents || amt)} cargados a tu ${me.tarjeta.marca} •••• ${me.tarjeta.ultimos4}.`);
+          return;
+        }
+        if (j.error === 'red') return showToast('Se cortó la conexión. Toca otra vez: si ya se cobró, no se cobra dos veces.');
+        btn.dataset.llave = '';
+        if (j.error === 'tarjeta_vencida') { me.tarjeta = null; pintarTarjeta(); }
+        showToast({ requiere_verificacion: 'Tu banco pide confirmar este pago: te llevamos a Stripe.', rechazada: 'Tu banco no aprobó el cargo. No se te cobró nada: te llevamos a Stripe para usar otra.', tarjeta_vencida: 'Tu tarjeta venció: te llevamos a Stripe para usar otra.', tope_del_dia: 'Más de $5,000 en un día se pagan en Stripe: te llevamos.' }[j.error] || 'No se pudo cobrar. No se te cobró nada.', 4000);
+        if (['requiere_verificacion', 'rechazada', 'tarjeta_vencida', 'tope_del_dia', 'sin_tarjeta'].includes(j.error)) setTimeout(() => aCheckoutM(btn), 1500);
+        return;
+      }
+      return aCheckoutM(btn);
+    };
+  });
+  content.querySelectorAll('[data-legacy-amt]').forEach((btn) => {
     btn.onclick = async () => {
       if (btn.disabled) return;
       btn.disabled = true;

@@ -13,7 +13,7 @@ export default defineConfig(async () => {
         miniflare: {
           // Sin llave real de Resend en pruebas: ningún correo de prueba debe salir
           // al mundo (y sendEmail además ignora dominios reservados como .local).
-          bindings: { TEST_MIGRATIONS: migrations, RESEND_API_KEY: "sin-envios-en-pruebas" },
+          bindings: { TEST_MIGRATIONS: migrations, RESEND_API_KEY: "sin-envios-en-pruebas", STRIPE_SECRET_KEY: "sk_test_pruebas", STRIPE_WEBHOOK_SECRET: "whsec_pruebas" },
         },
       }),
     ],

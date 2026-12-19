@@ -859,6 +859,26 @@ con «reducir movimiento»): el robot que rebota en el candado, el botón que se
 prende en un sitio, la llave que llena un tablero, los avisos que llegan, la
 terminal que responde.
 
+## Pagar: un toque, sin salir de la sala (`src/lib/pagos.ts`)
+
+Hoy cobra Stripe. Orkesta Pay entrará después, y todo el cobro está en `lib/pagos.ts` y `lib/stripe.ts` para cambiar de motor en un solo lugar.
+
+**Nadie tiene que recargar antes.** Si a la persona le falta saldo para entrar, para otra hora, para mandar dinero o para la membresía, ahí mismo sale una hoja: «Te faltan $35 para entrar · Cargas $50 una vez y te quedan $15». Se carga el monto de recarga más chico que alcance. Al pagar, la acción sigue sola.
+
+- **La primera vez** se paga en Stripe Checkout, con tarjeta, Apple Pay o Google Pay.
+  - Checkout regresa directo a la sala con `?pagado=<sesión>`.
+  - La sala confirma el pago con Stripe en ese momento (`POST /api/wallet/confirmar`), sin esperar el webhook, y sigue sola: entra, vuelve a abrir la hoja de dinero o arma la membresía.
+  - La tarjeta queda guardada en Stripe (`setup_future_usage=off_session`, un cliente de Stripe por cuenta). Aquí solo se guardan la marca, los últimos 4 y el vencimiento (`users.tarjeta`).
+- **Después, un toque**: «Pagar $50 con Visa •••• 4242» cobra la tarjeta guardada sin salir de la sala (`POST /api/wallet/un-toque`).
+  - Cada intento lleva su propia llave, así que dos toques o un reintento por red cortada son un solo cobro.
+  - Si el banco pide 3-D Secure, rechaza o la tarjeta venció, la misma hoja ofrece Stripe Checkout. La tarjeta vencida se olvida.
+  - Tope de un toque: $5,000 en 24 horas. Más que eso pasa por Checkout (si alguien se roba la sesión, no puede vaciar la tarjeta).
+- **En el monedero**: la tarjeta guardada con «Quitar», que la borra también en Stripe. Las recargas se hacen con dos toques: el primero dice «Cobrar $100 a •••• 4242» y el segundo cobra.
+- **Nunca dos veces**: el webhook (`checkout.session.completed`, y `payment_intent.succeeded` de los cobros de un toque) y la confirmación al volver abonan con la misma llave `recarga:<id de Stripe>`. `creditLedger` es atómico.
+- **Lo que de verdad se cobró**: se abona `amount_total` de la sesión, que se vuelve a pedir a Stripe, solo si `payment_status=paid` y en pesos. El monto de la etiqueta no cuenta.
+- **El webhook acepta varias firmas** v1 (mientras Stripe rota el secreto) y las compara en tiempo constante.
+- **Retiros**: si la respuesta de Stripe se pierde, antes de regresar el dinero se pregunta por el `transfer_group` del retiro, para que nunca salga dos veces. Lo que pasa después de la transferencia ya no puede «reembolsar».
+
 ## Quién entra, quién espera y quién ya no vuelve (la puerta y la Bitácora)
 
 Si tienes el link, entras pagando. Nadie entra sin pagar, y nadie bloqueado sigue viendo.

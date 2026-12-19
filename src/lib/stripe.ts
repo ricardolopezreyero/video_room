@@ -9,6 +9,16 @@ export class StripeApiError extends Error {
     super(`Stripe error: ${raw}`);
     this.raw = raw;
   }
+  /** El código de Stripe (card_declined, authentication_required, …) y,
+   *  si el banco lo dio, el motivo del rechazo. */
+  get detalle(): { code: string; decline_code: string; payment_intent: string | null } {
+    try {
+      const e = JSON.parse(this.raw)?.error || {};
+      return { code: String(e.code || ""), decline_code: String(e.decline_code || ""), payment_intent: e.payment_intent?.id || null };
+    } catch {
+      return { code: "", decline_code: "", payment_intent: null };
+    }
+  }
   get isConnectNotEnabled(): boolean {
     return /not.*enabled.*connect|connect.*not.*enabled|signed up for Connect/i.test(this.raw);
   }
@@ -31,7 +41,7 @@ async function stripeRequest(
 
 export async function stripeCreateCheckoutSession(
   secretKey: string,
-  params: { amountCents: number; userId: string; successUrl: string; cancelUrl: string }
+  params: { amountCents: number; userId: string; customerId: string; successUrl: string; cancelUrl: string }
 ): Promise<{ url: string; id: string }> {
   const body = new URLSearchParams({
     mode: "payment",
@@ -42,6 +52,14 @@ export async function stripeCreateCheckoutSession(
     // checkout.session.async_payment_succeeded aparte — hoy solo escuchamos
     // checkout.session.completed, que para "card" siempre es pago inmediato.
     "payment_method_types[0]": "card",
+    customer: params.customerId,
+    // La tarjeta se queda guardada en Stripe para la próxima: un toque y
+    // listo, sin volver a escribirla. Stripe se lo dice a la persona en la
+    // misma página de pago; la quita cuando quiera desde su monedero.
+    "payment_intent_data[setup_future_usage]": "off_session",
+    "payment_intent_data[description]": "Recarga de saldo veme.la",
+    "payment_intent_data[metadata][user_id]": params.userId,
+    "payment_intent_data[metadata][kind]": "recarga_checkout",
     "line_items[0][price_data][currency]": "mxn",
     "line_items[0][price_data][product_data][name]": "Recarga de saldo veme.la",
     "line_items[0][price_data][unit_amount]": String(params.amountCents),
@@ -52,16 +70,80 @@ export async function stripeCreateCheckoutSession(
     "metadata[amount_cents]": String(params.amountCents),
     "metadata[kind]": "recarga",
   });
-  const res = await fetch(`${STRIPE_API}/checkout/sessions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${secretKey}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body,
-  });
-  if (!res.ok) throw new Error(`Stripe error: ${await res.text()}`);
-  return res.json();
+  return stripeRequest(secretKey, "POST", "/checkout/sessions", body);
+}
+
+/** El cliente de Stripe de la persona (uno por cuenta). La llave de
+ *  idempotencia evita dos clientes si se toca dos veces. */
+export async function stripeCreateCustomer(
+  secretKey: string,
+  params: { userId: string; email: string; name: string }
+): Promise<{ id: string }> {
+  return stripeRequest(
+    secretKey,
+    "POST",
+    "/customers",
+    new URLSearchParams({ email: params.email, name: params.name, "metadata[user_id]": params.userId }),
+    `cliente:${params.userId}`
+  );
+}
+
+export interface TarjetaStripe {
+  id: string;
+  card?: { brand?: string; last4?: string; exp_month?: number; exp_year?: number };
+}
+export interface SesionCheckout {
+  id: string;
+  payment_status: string;
+  amount_total: number | null;
+  currency: string | null;
+  customer: string | null;
+  metadata: Record<string, string> | null;
+  payment_intent: { id: string; payment_method: TarjetaStripe | string | null } | string | null;
+}
+
+/** La sesión de Checkout tal como la tiene Stripe, con la tarjeta usada. */
+export async function stripeGetCheckoutSession(secretKey: string, sessionId: string): Promise<SesionCheckout> {
+  return stripeRequest(secretKey, "GET", `/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=payment_intent.payment_method`);
+}
+
+export interface CobroStripe {
+  id: string;
+  status: string;
+  amount: number;
+  amount_received: number;
+  currency: string;
+  metadata: Record<string, string> | null;
+}
+
+/** Cobra la tarjeta guardada sin que la persona salga de donde está. Si el
+ *  banco pide verificar (3-D Secure) o rechaza, Stripe responde con error y
+ *  quien llama la manda a Checkout. */
+export async function stripeCobrarUnToque(
+  secretKey: string,
+  params: { customerId: string; paymentMethodId: string; amountCents: number; userId: string; idempotencyKey: string }
+): Promise<CobroStripe> {
+  return stripeRequest(
+    secretKey,
+    "POST",
+    "/payment_intents",
+    new URLSearchParams({
+      amount: String(params.amountCents),
+      currency: "mxn",
+      customer: params.customerId,
+      payment_method: params.paymentMethodId,
+      off_session: "true",
+      confirm: "true",
+      description: "Recarga de saldo veme.la",
+      "metadata[user_id]": params.userId,
+      "metadata[kind]": "un_toque",
+    }),
+    params.idempotencyKey
+  );
+}
+
+export async function stripeDetachPaymentMethod(secretKey: string, paymentMethodId: string): Promise<void> {
+  await stripeRequest(secretKey, "POST", `/payment_methods/${encodeURIComponent(paymentMethodId)}/detach`, new URLSearchParams());
 }
 
 // Cuenta Express de Stripe Connect: Stripe se encarga del formulario de alta
@@ -117,9 +199,18 @@ export async function stripeCreateTransfer(
       amount: String(params.amountCents),
       currency: "mxn",
       destination: params.destinationAccountId,
+      // El mismo id del retiro: si la respuesta se pierde, se puede preguntar
+      // a Stripe si la transferencia sí salió antes de regresar el dinero.
+      transfer_group: params.idempotencyKey,
     }),
     params.idempotencyKey
   );
+}
+
+/** ¿Salió alguna transferencia de este retiro? (por su grupo) */
+export async function stripeTransferDelGrupo(secretKey: string, grupo: string): Promise<{ id: string } | null> {
+  const r = await stripeRequest(secretKey, "GET", `/transfers?limit=1&transfer_group=${encodeURIComponent(grupo)}`);
+  return r?.data?.[0] ?? null;
 }
 
 async function hmacSha256Hex(secret: string, data: string): Promise<string> {
@@ -141,13 +232,22 @@ export async function verifyStripeSignature(
   sigHeader: string,
   secret: string
 ): Promise<boolean> {
-  const parts = Object.fromEntries(sigHeader.split(",").map((kv) => kv.split("=") as [string, string]));
-  const timestamp = parts["t"];
-  const v1 = parts["v1"];
-  if (!timestamp || !v1) return false;
+  // Puede traer varias firmas v1 (mientras Stripe rota el secreto): basta una.
+  const pares = sigHeader.split(",").map((kv) => { const k = kv.indexOf("="); return [kv.slice(0, k).trim(), kv.slice(k + 1).trim()] as const; });
+  const timestamp = pares.find(([k]) => k === "t")?.[1];
+  const firmas = pares.filter(([k]) => k === "v1").map(([, v]) => v);
+  if (!timestamp || !firmas.length) return false;
   // Rechaza payloads viejos reenviados (ataque de repetición) aunque la firma sea válida.
   const age = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp));
   if (!Number.isFinite(age) || age > STRIPE_SIGNATURE_TOLERANCE_SECONDS) return false;
   const expected = await hmacSha256Hex(secret, `${timestamp}.${payload}`);
-  return expected === v1;
+  return firmas.some((v1) => igualesSinPrisa(expected, v1));
+}
+
+// Comparación de tiempo constante: no deja adivinar la firma byte por byte.
+function igualesSinPrisa(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
 }

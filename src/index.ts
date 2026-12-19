@@ -23,6 +23,7 @@ import { paginaNoEncontrada } from "./lib/rescate";
 import { vencerOfertas } from "./lib/compraventa";
 import { apiV1 } from "./routes/api-v1";
 import { renderRoomPage } from "./lib/room-page";
+import { tarjetaPublica } from "./lib/pagos";
 import { verifyUnsubscribeToken } from "./lib/unsubscribe";
 import { currentUser, sessionUid } from "./lib/current-user";
 import { endLiveSession } from "./lib/room-lifecycle";
@@ -518,7 +519,7 @@ app.get("/:slug", async (c) => {
     // /api/rooms/:slug/offer: room.js no distingue de dónde vinieron.
     status: { room: roomRow, live_session: live ?? null },
     me: user
-      ? { id: user.id, name: user.name, avatar_url: user.avatar_url, balance_cents: user.balance_cents, creator_balance_cents: user.creator_balance_cents }
+      ? { id: user.id, name: user.name, avatar_url: user.avatar_url, balance_cents: user.balance_cents, creator_balance_cents: user.creator_balance_cents, tarjeta: tarjetaPublica(user.tarjeta) }
       : null,
     offer: {
       price_cents: cortesia ? 0 : room.price_cents || 2000,

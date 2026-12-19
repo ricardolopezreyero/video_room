@@ -19,6 +19,9 @@ export interface User {
   creator_balance_cents: number;
   stripe_connect_account_id: string | null;
   stripe_connect_payouts_enabled: number;
+  stripe_customer_id?: string | null;
+  /** JSON {pm, marca, ultimos4, mes, anio} — la tarjeta guardada en Stripe; NULL = ninguna. */
+  tarjeta?: string | null;
   created_at: number;
   signup_utm_source: string | null;
   signup_utm_medium: string | null;
@@ -128,13 +131,15 @@ export async function creditLedger(
   idemKey: string,
   balanceField: "balance_cents" | "creator_balance_cents" = "balance_cents"
 ): Promise<boolean> {
-  const existing = await db.prepare("SELECT id FROM ledger WHERE idem_key = ?").bind(idemKey).first();
-  if (existing) return false;
-  await db.batch([
+  // Una sola transacción, y la llave decide: si dos avisos del mismo pago
+  // llegan al mismo tiempo (el webhook y la confirmación al volver de
+  // Stripe), uno abona y el otro no hace nada. Nunca dos veces.
+  const ledgerId = newId("ldg");
+  const [, upd] = await db.batch([
     db.prepare(
-      "INSERT INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(newId("ldg"), userId, amountCents, type, refId, idemKey),
-    db.prepare(`UPDATE users SET ${balanceField} = ${balanceField} + ? WHERE id = ?`).bind(amountCents, userId),
+      "INSERT OR IGNORE INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(ledgerId, userId, amountCents, type, refId, idemKey),
+    db.prepare(`UPDATE users SET ${balanceField} = ${balanceField} + ? WHERE id = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`).bind(amountCents, userId, ledgerId),
   ]);
-  return true;
+  return upd.meta.changes === 1;
 }

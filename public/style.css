@@ -2911,3 +2911,15 @@ html.con-marcador, html.con-marcador body { overflow: hidden; }
 .bt-table th, .bt-table td { padding: 11px 10px; }
 .espera-pie button { border: 0; border-radius: 12px; padding: 13px 14px; font: 700 14px/1 inherit; cursor: pointer; background: color-mix(in srgb, var(--tinta) 10%, transparent); color: var(--tinta); }
 .espera-pie #espera-todos { background: var(--tinta); color: var(--lienzo); }
+/* Pagar lo que falta (sala) */
+.pago-hoja .btn-primary { width: 100%; margin-top: 14px; padding: 15px; font-size: 16px; }
+.pago-hoja .pago-nota { font-size: 12.5px; line-height: 1.45; color: var(--suave); margin: 10px 2px 4px; }
+.pago-hoja .pago-nota.aviso { color: var(--tinta); }
+.pago-hoja .pago-otra, .pago-hoja .pago-no { width: 100%; margin-top: 8px; padding: 12px; border-radius: 12px; border: 0; font: 600 14px/1 inherit; cursor: pointer; background: color-mix(in srgb, var(--tinta) 8%, transparent); color: var(--tinta); }
+.pago-hoja .pago-no { background: transparent; color: var(--suave); }
+/* Tarjeta guardada (monedero) */
+.tarjeta-fila { display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--tinta) 6%, transparent); }
+.tarjeta-fila .tf-txt { flex: 1; font-size: 14px; }
+.tarjeta-fila .tf-txt small { display: block; color: var(--suave); font-size: 12px; margin-top: 2px; }
+.tarjeta-fila button { border: 0; background: transparent; color: var(--suave); font: 600 13px/1 inherit; cursor: pointer; padding: 6px; }
+.tarjeta-fila button:hover { color: var(--tinta); }
