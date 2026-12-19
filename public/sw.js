@@ -9,12 +9,12 @@
 // publicación nueva tarda exactamente una navegación en llegar; a cambio,
 // ninguna navegación espera a la red.
 var _k = "eye", _rev = 181218;
-var VERSION = "2026-12-19e";
+var VERSION = "2026-12-19f";
 var CACHE = "video-room-" + VERSION;
 var GUARDADO = [
   "/", "/app/monedero", "/app/estadisticas", "/app/transacciones", "/app/faq", "/app/materiales",
   "/app/manifiesto", "/app/api", "/app/bienvenida",
-  "/style.css", "/veloz.js", "/room.js", "/motor-video.js", "/motor-audio.js", "/motor-sincronia.js", "/chat.js", "/qr-lib.js", "/qr.js", "/materiales.js", "/materiales-motor.js", "/materiales-video.js", "/mp4-muxer.js", "/foto-editor.js", "/materiales-catalogo.js", "/puente-login.js", "/utm.js", "/og-default.svg",
+  "/style.css", "/veloz.js", "/room.js", "/motor-video.js", "/motor-audio.js", "/motor-sincronia.js", "/onda.js", "/voz-viva.js", "/chat.js", "/qr-lib.js", "/qr.js", "/materiales.js", "/materiales-motor.js", "/materiales-video.js", "/mp4-muxer.js", "/foto-editor.js", "/materiales-catalogo.js", "/puente-login.js", "/utm.js", "/og-default.svg",
   "/fonts/plus-jakarta-sans.woff2", "/fonts/plus-jakarta-sans-italic.woff2",
   "/app-instalar.js", "/medidor.js", "/manifest.webmanifest", "/favicon.svg", "/icono-32.png", "/apple-touch-icon.png"
 ];

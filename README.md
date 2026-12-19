@@ -248,6 +248,23 @@ puede estar en grande y el tamaño también manda cómo codifica la persona
 invitada: 360p en ficha, 720p a dúo o de protagonista. Quien entró con cámara
 y está en escritorio puede compartir su pantalla desde su propia ficha (🖥️).
 
+**Voz viva: ecualizador sin retraso (`public/voz-viva.js`).** En la plática
+la voz de quien habla (creador e invitados) pasa solo por filtros de respuesta
+inmediata: corte de retumbo a 80 Hz, graves, cuerpo, presencia y aire, y un
+recorte suave. Sin compresor ni puerta (esos esperan unos milisegundos para
+ver qué viene). Medido en Chrome: el paso por Web Audio agrega ~16–20 ms.
+«Auto» escucha la voz unos segundos y acomoda los cuatro filtros hacia una
+voz de referencia (±6 dB, despacio): una voz opaca gana presencia y aire, una
+chillona gana cuerpo. Perfiles: Directo (sin filtros, 0 ms), Auto, Natural,
+Cálida, Clara y Radio, más ajuste fino; se guarda en el aparato. El invitado
+lo abre con 🎚️ en su barra; el creador, en ⋯ → «Tu voz en la plática».
+
+**La barra de quien tiene la palabra.** Abajo al centro: su onda, 🎙️ pausar
+voz, 📷 apagar cámara, 🔄 voltear cámara, 🖥️ pantalla (en computadora), 🎚️ su
+voz y ✕ dejar la palabra. La onda es la del Teleprompter (`public/onda.js`):
+barras espejadas desde el centro, solo la banda de la voz, que respiran en
+silencio; también es la de la barra del chat.
+
 **Modo conversación (lo más cerca del tiempo real).** Mientras alguien
 tiene la palabra, el creador cambia solo a: voz *directa* (el micrófono con
 el procesado nativo del teléfono, sin la cadena de efectos de Web Audio que

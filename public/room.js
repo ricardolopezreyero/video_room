@@ -786,90 +786,14 @@
     $("chat-panel").style.display = chatVisible ? "flex" : "none";
   }
 
-  // Medidor de espectro tipo estudio de grabación: barras por banda de
-  // frecuencia (no una sola onda pareja) que suben rápido y bajan con calma,
-  // como un medidor de audio real — así se ve genuinamente distinto según lo
-  // que capta el mic (silencio se aplana, voz mueve bandas distintas).
+  // La onda: la misma del Teleprompter (barras espejadas desde el centro,
+  // solo la banda de la voz, respira en silencio). Ver public/onda.js.
   function setupWaveform(stream) {
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const audioCtx = new AudioCtx();
-      audioCtx.resume().catch(() => {});
-      const source = audioCtx.createMediaStreamSource(stream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256; // 128 bandas de frecuencia
-      analyser.smoothingTimeConstant = 0.4;
-      source.connect(analyser);
-      const freqData = new Uint8Array(analyser.frequencyBinCount);
-      const canvas = $("chat-wave");
-      const ctx2d = canvas.getContext("2d");
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
-
-      function resize() {
-        const w = canvas.clientWidth || 120;
-        const h = canvas.clientHeight || 32;
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-        ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-      resize();
-      window.addEventListener("resize", resize);
-
-      const BAR_COUNT = 26;
-      const barLevels = new Array(BAR_COUNT).fill(0);
-      // Agrupa las bandas de forma logarítmica (más resolución en graves y
-      // medios, donde vive la voz humana) y descarta el ruido de muy alta
-      // frecuencia — igual que un analizador de espectro real.
-      const maxBin = Math.floor(freqData.length * 0.65);
-      const edges = [];
-      for (let i = 0; i <= BAR_COUNT; i++) {
-        edges.push(Math.max(1, Math.floor(maxBin * Math.pow(i / BAR_COUNT, 1.8))));
-      }
-      const canRound = typeof ctx2d.roundRect === "function";
-
-      (function draw() {
-        requestAnimationFrame(draw);
-        analyser.getByteFrequencyData(freqData);
-        const w = canvas.clientWidth || 120;
-        const h = canvas.clientHeight || 32;
-        ctx2d.clearRect(0, 0, w, h);
-
-        const gap = 2;
-        const barWidth = (w - gap * (BAR_COUNT - 1)) / BAR_COUNT;
-
-        for (let i = 0; i < BAR_COUNT; i++) {
-          const start = edges[i];
-          const end = Math.max(edges[i + 1], start + 1);
-          let sum = 0;
-          for (let j = start; j < end; j++) sum += freqData[j];
-          const avg = sum / (end - start);
-          const target = (avg / 255) * h;
-          // Sube rápido (se siente al instante), baja con calma (el "decay"
-          // clásico de un medidor de estudio, no un parpadeo nervioso).
-          barLevels[i] = target > barLevels[i]
-            ? barLevels[i] + (target - barLevels[i]) * 0.65
-            : barLevels[i] * 0.8;
-
-          const barH = Math.max(barLevels[i], 2);
-          const x = i * (barWidth + gap);
-          const y = h - barH;
-          const grad = ctx2d.createLinearGradient(0, y, 0, h);
-          grad.addColorStop(0, "#B9FFDD");
-          grad.addColorStop(1, "#22A66B");
-          ctx2d.fillStyle = grad;
-          if (canRound) {
-            const r = Math.min(barWidth / 2, 2.5);
-            ctx2d.beginPath();
-            ctx2d.roundRect(x, y, barWidth, barH, [r, r, 0, 0]);
-            ctx2d.fill();
-          } else {
-            ctx2d.fillRect(x, y, barWidth, barH);
-          }
-        }
-      })();
-    } catch {
-      // sin soporte de Web Audio API: la barra de comentarios sigue funcionando sin la onda
-    }
+      const t = stream.getAudioTracks()[0];
+      const a = window.Onda && Onda.analizadorDe(t);
+      if (a) new Onda.Onda($("chat-wave"), a.an);
+    } catch {}
   }
 
   function maybeSetupWaveform(stream) {
@@ -1226,12 +1150,12 @@
       .filter(([id]) => { const b = $(id); return b && b.style.display !== "none"; });
     const sheet = document.createElement("div");
     sheet.className = "sheet";
-    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button></div><button id="mas-cerrar">Cerrar</button></div>`;
+    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button>${isOwner && conversando ? `<button data-id="voz"><span>🎚️</span>Tu voz en la plática</button>` : ""}</div><button id="mas-cerrar">Cerrar</button></div>`;
     document.body.appendChild(sheet);
     const cerrar = () => sheet.remove();
     sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
     sheet.querySelector("#mas-cerrar").onclick = cerrar;
-    sheet.querySelectorAll(".mas-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (b.dataset.id === "senal") abrirSenal(); else $(b.dataset.id).click(); }; });
+    sheet.querySelectorAll(".mas-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (b.dataset.id === "senal") abrirSenal(); else if (b.dataset.id === "voz") abrirHojaVoz(vozCreador); else $(b.dataset.id).click(); }; });
   }
 
   // El video principal llena la pantalla siempre. iPhone voltea la cámara
@@ -1666,18 +1590,27 @@
   //  · Video a 720p y 30 fps: se codifica más rápido y hay menos paquetes
   //    haciendo fila; el audio nunca baja de 64 kb/s.
   //  · Eco: el cancelador se prende siempre (ver cancelarEco).
-  let conversando = false, micLoDirecto = null;
+  // Voz viva: en la plática el micrófono pasa solo por filtros sin retraso
+  // (ver voz-viva.js), no por la cadena de estudio con compresor y puerta.
+  let conversando = false, micLoDirecto = null, vozCreador = null;
   function aplicarDirecto(on) {
     if (!isOwner || !audioSender || !micTrackCrudo) return;
     try {
       if (on) {
         try { micTrackCrudo.contentHint = "speech"; } catch {}
-        audioSender.replaceTrack(micTrackCrudo).catch(() => {});
-        if (audioLoSender) { if (!micLoDirecto) micLoDirecto = micTrackCrudo.clone(); audioLoSender.replaceTrack(micLoDirecto).catch(() => {}); }
+        if (!vozCreador && window.VozViva) {
+          vozCreador = VozViva.crear(micTrackCrudo);
+          if (vozCreador) vozCreador.onSalida = () => { if (conversando) { if (micLoDirecto) { try { micLoDirecto.stop(); } catch {} micLoDirecto = null; } aplicarDirecto(true); } };
+        }
+        const sale = vozCreador ? vozCreador.salida : micTrackCrudo;
+        if (vozCreador) vozCreador.mudo = !micOn;
+        audioSender.replaceTrack(sale).catch(() => {});
+        if (audioLoSender) { if (!micLoDirecto) micLoDirecto = sale.clone(); micLoDirecto.enabled = micOn; audioLoSender.replaceTrack(micLoDirecto).catch(() => {}); }
       } else {
         audioSender.replaceTrack(micTrack).catch(() => {});
         if (audioLoSender && micTrackLo) audioLoSender.replaceTrack(micTrackLo).catch(() => {});
         if (micLoDirecto) { try { micLoDirecto.stop(); } catch {} micLoDirecto = null; }
+        if (vozCreador) { vozCreador.destruir(); vozCreador = null; }
       }
     } catch {}
   }
@@ -2091,8 +2024,11 @@
     const videoTrack = stream.getVideoTracks()[0] || null;
     if (!audioTrack) { stream.getTracks().forEach((t) => t.stop()); return toast("No encontramos un micrófono.", 5000); }
     try { audioTrack.contentHint = "speech"; if (videoTrack) videoTrack.contentHint = "motion"; } catch {}
+    // La voz sale por el ecualizador sin retraso (Auto se ajusta a su voz).
+    const voz = window.VozViva ? VozViva.crear(audioTrack) : null;
     const npc = new RTCPeerConnection();
-    const aTx = npc.addTransceiver(audioTrack, { direction: "sendonly" });
+    const aTx = npc.addTransceiver(voz ? voz.salida : audioTrack, { direction: "sendonly" });
+    if (voz) voz.onSalida = (t) => aTx.sender.replaceTrack(t).catch(() => {});
     const vTx = videoTrack ? npc.addTransceiver(videoTrack, { direction: "sendonly", sendEncodings: [{ maxBitrate: 500000, maxFramerate: 30, scaleResolutionDownBy: 2 }] }) : null;
     // H.264 primero: lo decodifican por hardware todos los aparatos, y
     // decodificar rápido también es menos latencia.
@@ -2107,6 +2043,7 @@
     try { res = await api(`/api/rooms/${slug}/invitado/publish`, { body: { sdp: offer.sdp, tracks, video: !!videoTrack } }); } catch { res = { error: "red" }; }
     if (res.error) {
       stream.getTracks().forEach((t) => t.stop());
+      if (voz) voz.destruir();
       try { npc.close(); } catch {}
       return toast(res.error === "sin_palabra" ? "El creador ya retomó la palabra." : "No se pudo entrar al aire. Intenta de nuevo.", 5000);
     }
@@ -2115,22 +2052,17 @@
       if (window.MotorVideo && MotorVideo.prioridadVoz) MotorVideo.prioridadVoz(aTx.sender);
     } catch {
       stream.getTracks().forEach((t) => t.stop());
+      if (voz) voz.destruir();
       try { npc.close(); } catch {}
       return toast("No se pudo entrar al aire. Intenta de nuevo.", 5000);
     }
     const el = fichaInvitado({ user_id: me.id, name: me.name, avatar_url: me.avatar_url || null }, { yo: true });
     if (videoTrack) ponerVideoEnFicha(el, new MediaStream([videoTrack]), { muted: true, espejo: true });
     const medidor = medidorLocal(audioTrack);
-    miPalabra = { pc: npc, stream, el, mudo: false, medidor, nivelTimer: null, videoSender: vTx ? vTx.sender : null, tamano: 1, pantalla: null, camara: videoTrack, sincPrincipal: null };
+    miPalabra = { pc: npc, stream, el, mudo: false, medidor, nivelTimer: null, videoSender: vTx ? vTx.sender : null, tamano: 1, pantalla: null, camara: videoTrack, sincPrincipal: null, voz, camApagada: false, frente: "user" };
     miPalabra.nivelTimer = vigilarVoz(el, () => (miPalabra && miPalabra.mudo ? 0 : medidor.nivel()));
     if (miPalabra.videoSender && window.MotorSincronia) MotorSincronia.emisor(miPalabra.videoSender, 1);
-    // Con cámara y en escritorio, también puede compartir su pantalla.
-    if (videoTrack && navigator.mediaDevices.getDisplayMedia) {
-      const b = document.createElement("button");
-      b.className = "invitado-pantalla"; b.textContent = "🖥️"; b.title = "Compartir mi pantalla";
-      b.onclick = (ev) => { ev.stopPropagation(); alternarPantallaInvitado(b); };
-      el.appendChild(b);
-    }
+    armarBarraAire();
     // Conversación: al creador lo oigo con el colchón mínimo, y a los demás
     // invitados también. El colchón automático del espectador se apaga.
     if (window.MotorSincronia && pc) { colchonMs = 0; miPalabra.sincPrincipal = MotorSincronia.conversacion(pc); }
@@ -2146,6 +2078,9 @@
     miPalabra = null;
     clearInterval(m.nivelTimer);
     m.medidor.cerrar();
+    if (m.voz) m.voz.destruir();
+    if (m.onda) m.onda.apagar();
+    const barra = $("mi-aire"); if (barra) barra.remove();
     if (m.sincPrincipal) m.sincPrincipal.detener();
     if (m.pantalla) { try { m.pantalla.getTracks().forEach((t) => t.stop()); } catch {} }
     m.stream.getTracks().forEach((t) => t.stop());
@@ -2168,7 +2103,7 @@
       if (window.MotorSincronia) MotorSincronia.emisor(miPalabra.videoSender, miPalabra.tamano);
       miPalabra.el.classList.remove("pantalla");
       api(`/api/rooms/${slug}/invitado/pantalla`, { body: { pantalla: false } }).catch(() => {});
-      boton.classList.remove("active"); boton.title = "Compartir mi pantalla";
+      if (boton) { boton.classList.remove("active"); boton.title = "Compartir mi pantalla"; }
       return toast("Volviste a tu cámara.", 2500);
     }
     let pantalla;
@@ -2182,9 +2117,113 @@
     miPalabra.el.classList.add("pantalla");
     api(`/api/rooms/${slug}/invitado/pantalla`, { body: { pantalla: true } }).catch(() => {});
     track.onended = () => { if (miPalabra && miPalabra.pantalla) alternarPantallaInvitado(boton); };
-    boton.classList.add("active"); boton.title = "Volver a mi cámara";
+    if (boton) { boton.classList.add("active"); boton.title = "Volver a mi cámara"; }
     toast("🖥️ Compartiendo tu pantalla con la sala. El creador puede ponerla en grande.", 5000);
   }
+  // ---- Barra de quien tiene la palabra ----
+  // Abajo, al centro: su onda y sus controles. Voz, cámara (prender/apagar y
+  // voltear), pantalla en escritorio, su voz (ecualizador) y salir.
+  function armarBarraAire() {
+    if (!miPalabra) return;
+    const vieja = $("mi-aire"); if (vieja) vieja.remove();
+    const conCam = !!miPalabra.camara;
+    const b = document.createElement("div");
+    b.id = "mi-aire";
+    b.innerHTML = `<canvas class="mi-aire-onda" aria-hidden="true"></canvas>
+      <button data-a="voz" title="Pausar mi voz">🎙️</button>
+      ${conCam ? `<button data-a="cam" title="Apagar mi cámara">📷</button><button data-a="voltear" title="Voltear la cámara">🔄</button>` : ""}
+      ${conCam && navigator.mediaDevices.getDisplayMedia && !esMovil() ? `<button data-a="pantalla" title="Compartir mi pantalla">🖥️</button>` : ""}
+      <button data-a="eq" title="Mi voz: ecualizador">🎚️</button>
+      <button data-a="salir" class="salir" title="Dejar la palabra">✕</button>`;
+    document.body.appendChild(b);
+    b.addEventListener("pointerdown", () => buzz(6), { passive: true });
+    b.querySelectorAll("button").forEach((x) => {
+      x.onclick = (e) => {
+        e.stopPropagation();
+        const a = x.dataset.a;
+        if (a === "voz") alternarMiVoz();
+        else if (a === "cam") alternarMiCamara();
+        else if (a === "voltear") voltearMiCamara();
+        else if (a === "pantalla") alternarPantallaInvitado(x);
+        else if (a === "eq") abrirHojaVoz(miPalabra && miPalabra.voz);
+        else if (a === "salir") dejarPalabra();
+      };
+    });
+    const an = miPalabra.voz ? miPalabra.voz.analizador : (window.Onda && Onda.analizadorDe(miPalabra.stream.getAudioTracks()[0]) || {}).an;
+    if (window.Onda && an) miPalabra.onda = new Onda.Onda(b.querySelector(".mi-aire-onda"), an);
+    pintarBarraAire();
+  }
+  function esMovil() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); }
+  function pintarBarraAire() {
+    const b = $("mi-aire"); if (!b || !miPalabra) return;
+    const v = b.querySelector('[data-a="voz"]'); if (v) { v.textContent = miPalabra.mudo ? "🔇" : "🎙️"; v.classList.toggle("off", miPalabra.mudo); v.title = miPalabra.mudo ? "Volver a hablar" : "Pausar mi voz"; }
+    const c = b.querySelector('[data-a="cam"]'); if (c) { c.classList.toggle("off", miPalabra.camApagada); c.title = miPalabra.camApagada ? "Prender mi cámara" : "Apagar mi cámara"; }
+  }
+  function alternarMiCamara() {
+    if (!miPalabra || !miPalabra.camara) return;
+    miPalabra.camApagada = !miPalabra.camApagada;
+    miPalabra.camara.enabled = !miPalabra.camApagada;
+    miPalabra.el.classList.toggle("cam-apagada", miPalabra.camApagada);
+    pintarBarraAire();
+    toast(miPalabra.camApagada ? "📷 Tu cámara está apagada; tu voz sigue." : "📷 Tu cámara volvió.", 2500);
+  }
+  async function voltearMiCamara() {
+    if (!miPalabra || !miPalabra.camara || miPalabra.pantalla) return;
+    const otra = miPalabra.frente === "user" ? "environment" : "user";
+    let nuevo;
+    try {
+      const base = window.MotorSincronia ? MotorSincronia.capturaCamara() : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+      // Algunos teléfonos no abren dos cámaras a la vez: se suelta la actual primero.
+      miPalabra.camara.stop();
+      nuevo = (await withTimeout(navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, { facingMode: { exact: otra } }) }), 8000)).getVideoTracks()[0];
+    } catch {
+      try { nuevo = (await navigator.mediaDevices.getUserMedia({ video: window.MotorSincronia ? MotorSincronia.capturaCamara() : true })).getVideoTracks()[0]; } catch {}
+      if (!nuevo) return toast("No se pudo cambiar de cámara.", 3000);
+      toast("Este aparato tiene una sola cámara.", 2500);
+    }
+    if (!miPalabra) { nuevo.stop(); return; }
+    try { nuevo.contentHint = "motion"; } catch {}
+    nuevo.enabled = !miPalabra.camApagada;
+    const s = nuevo.getSettings ? nuevo.getSettings() : {};
+    miPalabra.frente = s.facingMode || otra;
+    miPalabra.stream.getVideoTracks().forEach((t) => miPalabra.stream.removeTrack(t));
+    miPalabra.stream.addTrack(nuevo);
+    miPalabra.camara = nuevo;
+    await miPalabra.videoSender.replaceTrack(nuevo).catch(() => {});
+    ponerVideoEnFicha(miPalabra.el, new MediaStream([nuevo]), { muted: true, espejo: miPalabra.frente !== "environment" });
+  }
+
+  // ---- Mi voz: el ecualizador (invitado y creador) ----
+  function abrirHojaVoz(voz) {
+    if (!voz || !window.VozViva) return toast("El ecualizador se enciende cuando estás al aire en una plática.", 3500);
+    const st = voz.estado();
+    const sheet = document.createElement("div");
+    sheet.className = "sheet";
+    const perfiles = Object.entries(VozViva.PERFILES).map(([id, p]) => `<button data-p="${id}" class="${st.perfil === id ? "active" : ""}"><b>${p.nombre}</b><small>${p.desc}</small></button>`).join("");
+    const filas = VozViva.BANDAS.map((b) => `<label class="voz-fila"><span>${b.nombre}</span><input type="range" min="-6" max="6" step="1" value="${st.fino[b.id] || 0}" data-b="${b.id}"><output>${st.final[b.id].toFixed(0)} dB</output></label>`).join("");
+    sheet.innerHTML = `<div class="sheet-inner voz-hoja">
+      <h3>🎚️ Tu voz</h3>
+      <p class="sheet-sub">Filtros que no esperan: mejor sonido por ~15 ms. «Directo» los salta.</p>
+      <div class="voz-perfiles">${perfiles}</div>
+      <div class="voz-fino">${filas}</div>
+      <button id="voz-cerrar">Listo</button>
+    </div>`;
+    document.body.appendChild(sheet);
+    const cerrar = () => { clearInterval(t); sheet.remove(); };
+    sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
+    sheet.querySelector("#voz-cerrar").onclick = cerrar;
+    sheet.querySelectorAll(".voz-perfiles button").forEach((b) => b.onclick = () => {
+      voz.setPerfil(b.dataset.p);
+      sheet.querySelectorAll(".voz-perfiles button").forEach((x) => x.classList.toggle("active", x === b));
+    });
+    sheet.querySelectorAll(".voz-fino input").forEach((r) => r.oninput = () => voz.setFino(r.dataset.b, r.value));
+    // Los números muestran lo que de verdad está sonando (Auto se mueve solo).
+    const t = setInterval(() => {
+      const f = voz.estado().final;
+      sheet.querySelectorAll(".voz-fino input").forEach((r) => { r.nextElementSibling.textContent = `${f[r.dataset.b] > 0 ? "+" : ""}${f[r.dataset.b].toFixed(0)} dB`; });
+    }, 400);
+  }
+
   // Si quien tiene la palabra cierra la pestaña, la suelta de una vez (sin
   // esperar los 30 s de gracia del servidor).
   window.addEventListener("pagehide", () => {
@@ -2194,8 +2233,11 @@
     if (!miPalabra) return;
     miPalabra.mudo = !miPalabra.mudo;
     miPalabra.stream.getAudioTracks().forEach((t) => { t.enabled = !miPalabra.mudo; });
+    if (miPalabra.voz) miPalabra.voz.mudo = miPalabra.mudo;
+    if (miPalabra.onda) miPalabra.onda.mudo = miPalabra.mudo;
     miPalabra.el.classList.toggle("mudo", miPalabra.mudo);
     pintarBotonMano();
+    pintarBarraAire();
     toast(miPalabra.mudo ? "🔇 Tu voz está en pausa." : "🎙️ Tu voz vuelve a salir.", 2500);
   }
   // Con la palabra, el botón de la mano se vuelve el de tu voz.
@@ -2218,6 +2260,9 @@
     micOn = !micOn;
     if (micTrack) micTrack.enabled = micOn;
     if (micTrackLo) micTrackLo.enabled = micOn;
+    // En la plática sale la voz viva: también se pausa.
+    if (vozCreador) vozCreador.mudo = !micOn;
+    if (micLoDirecto) micLoDirecto.enabled = micOn;
     $("btn-mic").textContent = micOn ? "🎙️" : "🔇";
     $("btn-mic").classList.toggle("off", !micOn);
     if (!micOn && !shownMicToast) {
@@ -3138,6 +3183,18 @@
         },
         escena: (m) => aplicarEscena(m),
         // Simula pistas que llegan una por una, como las manda el servidor.
+        // Prueba de la barra de quien tiene la palabra, sin red: arma su ficha
+        // y su barra con un audio y (si se da) un video de prueba.
+        aire: (audio, video) => {
+          if (miPalabra || !me) return false;
+          const stream = new MediaStream([audio].concat(video ? [video] : []));
+          const voz = window.VozViva ? VozViva.crear(audio) : null;
+          const el = fichaInvitado({ user_id: me.id, name: me.name }, { yo: true });
+          if (video) ponerVideoEnFicha(el, new MediaStream([video]), { muted: true, espejo: true });
+          const medidor = medidorLocal(audio);
+          miPalabra = { pc: { close() {}, getSenders: () => [] }, stream, el, mudo: false, medidor, nivelTimer: null, videoSender: { replaceTrack: async () => {} }, tamano: 1, pantalla: null, camara: video || null, sincPrincipal: null, voz, camApagada: false, frente: "user" };
+          armarBarraAire(); acomodar(); return true;
+        },
         pista: (uid, track) => { const e = invitados.get(uid); if (!e) return false; if (!e.stream.getTrackById(track.id)) e.stream.addTrack(track); conectarMediosFicha(e); return true; },
         quitar: (uid) => quitarFichaInvitado(uid, { silencioso: true }),
         estado: () => ({ escena, zona: zona(), invitados: [...invitados.values()].map((e) => ({ uid: e.info.user_id, tamano: e.info.tamano, acomodo: e.info.acomodo })), miPalabra: !!miPalabra }),

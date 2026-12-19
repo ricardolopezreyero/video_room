@@ -2316,11 +2316,11 @@ body.dock-corto #btn-fx, body.dock-corto #btn-audio, body.dock-corto #btn-screen
 .mas-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
 .mas-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px; background: rgba(255,255,255,.06); border: .5px solid rgba(255,255,255,.14); border-radius: 14px; color: #fff; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .mas-grid button span { font-size: 24px; }
-.sheet-inner #mas-cerrar { background: none; border: none; color: #9aa1b0; padding: 8px 0; cursor: pointer; font-family: inherit; }
+.sheet-inner #mas-cerrar, .sheet-inner #voz-cerrar { width: 100%; background: none; border: none; color: #9aa1b0; padding: 8px 0; cursor: pointer; font-family: inherit; }
 .studio-bar { flex-wrap: nowrap; gap: 10px; padding: 7px 8px 7px 12px; }
 .studio-bar #stream-quality { display: none; }
 .studio-bar .btn-stop-secondary { min-height: 30px; padding: 5px 11px; }
-#chat-wave { flex: 0 1 96px; height: 14px; opacity: .8; }
+#chat-wave { flex: 0 1 90px; height: 24px; }
 @media (max-width: 700px) {
   .chat-privacy-note, .teclas-pista { display: none; }
   .chat-chips { display: none; }
@@ -2341,3 +2341,23 @@ body.acomodando .viewer-presence, body.acomodando .senal, body.acomodando .pinne
   background: var(--green); color: var(--navy); border: none; border-radius: 999px; padding: 12px 18px; font: 800 14px "Plus Jakarta Sans", sans-serif;
   box-shadow: 0 10px 28px rgba(0,0,0,.45); cursor: pointer;
 }
+
+/* ---- La barra de quien tiene la palabra (RLR) ---- */
+#mi-aire { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-radius: 999px; background: rgba(13,17,23,.82); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(86,239,159,.35); box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+#mi-aire .mi-aire-onda { width: 72px; height: 26px; flex: none; }
+#mi-aire button { width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255,255,255,.1); color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-family: inherit; -webkit-tap-highlight-color: transparent; }
+#mi-aire button:active { transform: scale(.94); }
+#mi-aire button.off { background: rgba(229,72,77,.85); }
+#mi-aire button.active { background: var(--green); color: var(--navy); }
+#mi-aire button.salir { background: #E5484D; font-size: 16px; font-weight: 800; }
+body.acomodando #mi-aire { opacity: 0; pointer-events: none; }
+.invitado.cam-apagada video { opacity: 0; }
+.invitado.yo .invitado-x { display: none; }
+@media (max-width: 380px) { #mi-aire { gap: 4px; } #mi-aire button { width: 36px; height: 36px; font-size: 16px; } #mi-aire .mi-aire-onda { width: 56px; } }
+.voz-hoja .voz-perfiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 10px 0 14px; }
+.voz-hoja .voz-perfiles button { text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font-family: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.voz-hoja .voz-perfiles button small { opacity: .7; font-size: 12px; }
+.voz-hoja .voz-perfiles button.active { border-color: var(--green); background: rgba(86,239,159,.14); }
+.voz-hoja .voz-fila { display: grid; grid-template-columns: 82px 1fr 52px; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
+.voz-hoja .voz-fila input { width: 100%; accent-color: var(--green); }
+.voz-hoja .voz-fila output { text-align: right; font-variant-numeric: tabular-nums; opacity: .8; font-size: 13px; }

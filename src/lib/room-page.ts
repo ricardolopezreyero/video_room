@@ -263,6 +263,8 @@ export function renderRoomPage(opts: {
   ${inicioJson ? `<script>window.__VR_INICIO = ${inicioJson};</script>` : ""}
   <script src="/motor-video.js${v}" defer></script>
   <script src="/motor-audio.js${v}" defer></script>
+  <script src="/onda.js${v}" defer></script>
+  <script src="/voz-viva.js${v}" defer></script>
   <script src="/motor-sincronia.js${v}" defer></script>
   <script src="/medidor.js${v}" defer></script>
   <script src="/chat.js${v}" defer></script>
