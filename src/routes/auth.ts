@@ -9,6 +9,8 @@ import { cartaUno } from "../lib/cartas";
 import type { Env } from "../env";
 import { verificarPase } from "../lib/verificar-ct";
 import { ponerSesion, quitarSesion } from "../lib/current-user";
+import { guardarFotoDeGoogle } from "../lib/fotos";
+import { afterResponse } from "../lib/segundo-plano";
 
 export const auth = new Hono<{ Bindings: Env }>();
 
@@ -57,16 +59,22 @@ async function entrarConPerfil(c: Context<{ Bindings: Env }>, profile: Perfil): 
   let isNewUser = false;
   if (existing) {
     userId = existing.id;
-    await c.env.DB.prepare("UPDATE users SET name = ?, avatar_url = ?, email = ? WHERE id = ?")
-      .bind(profile.name, profile.picture || existing.avatar_url, profile.email, userId)
-      .run();
+    // La foto: si es la misma de Google que ya copiamos, se queda la copia
+    // (nuestra, no caduca). Si cambió, guardarFotoDeGoogle trae la nueva.
+    const mismaFoto = !profile.picture || profile.picture === existing.avatar_google;
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE users SET name = ?, avatar_url = ?, email = ?, last_login = unixepoch() WHERE id = ?")
+        .bind(profile.name, mismaFoto ? existing.avatar_url : profile.picture, profile.email, userId),
+      // Entrar cancela cualquier herencia pedida sobre sus salas: sigue aquí.
+      c.env.DB.prepare("UPDATE traspasos SET estado = 'cancelado', resuelto = unixepoch() WHERE de_user = ? AND tipo = 'herencia' AND estado = 'pendiente'").bind(userId),
+    ]);
   } else {
     isNewUser = true;
     userId = newId("usr");
     const utm = readUtmCookie(c);
     await c.env.DB.prepare(
-      `INSERT INTO users (id, google_id, email, name, avatar_url, signup_utm_source, signup_utm_medium, signup_utm_campaign)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO users (id, google_id, email, name, avatar_url, signup_utm_source, signup_utm_medium, signup_utm_campaign, last_login)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch())`
     ).bind(
       userId, profile.sub, profile.email, profile.name, profile.picture || null,
       utm.utm_source ?? null, utm.utm_medium ?? null, utm.utm_campaign ?? null
@@ -92,6 +100,8 @@ async function entrarConPerfil(c: Context<{ Bindings: Env }>, profile: Perfil): 
       console.error("cartaUno", err);
     }
   }
+  // La copia de la foto va después de responder: el ingreso no la espera.
+  if (profile.picture) afterResponse(c, guardarFotoDeGoogle(c.env, userId, profile.picture));
   return { userId, isNewUser };
 }
 

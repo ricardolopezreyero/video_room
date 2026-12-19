@@ -1,6 +1,7 @@
 // RLR
 import type { Room } from "./db";
 import { entrySplit } from "./pricing";
+import { estiloTema, type Tema } from "./tema";
 
 function escapeHtml(input: string): string {
   return input
@@ -29,6 +30,8 @@ export function renderRoomPage(opts: {
   modoLlamada?: boolean;
   /** Cortesía de la casa: la entrada es gratis para quien ve esta página. */
   cortesia?: boolean;
+  /** Los colores que escogió el dueño (letra y fondo); null = blanco y negro. */
+  tema?: Tema | null;
 }): string {
   const { room, ownerAvatar, live, viewerCount, appUrl, status, inicio } = opts;
   const v = opts.assetVersion ? `?v=${encodeURIComponent(opts.assetVersion)}` : "";
@@ -93,8 +96,8 @@ export function renderRoomPage(opts: {
 <meta name="twitter:description" content="${seoDesc}">
 <meta name="twitter:image" content="${ogImage}">
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>${avatarPreconnect}
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css${v}">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="${opts.tema?.fondo ?? "#0a0a0a"}"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="/style.css${v}">${estiloTema(opts.tema ?? null)}
 <script src="/veloz.js${v}"></script>
 </head>
 <body data-slug="${room.slug}" data-live="${live}"${opts.modoLlamada ? ' class="llamada"' : ""}>

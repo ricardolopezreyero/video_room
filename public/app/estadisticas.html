@@ -6,14 +6,14 @@
 <title>Tus estadísticas — veme.la</title>
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://login.capitaltorreon.com">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
 </head>
 <body class="app-shell">
 <!-- RLR -->
 <nav class="nav">
-  <a class="logo" href="/app/monedero"><span>veme<span class="green">.la</span></span></a>
+  <a class="logo" href="/app/monedero"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></a>
   <div style="display:flex; align-items:center; gap:10px;">
     <button class="icon-btn" id="btn-copy-link-nav" title="Copiar link de tu sala" aria-label="Copiar link de tu sala" style="display:none;">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
@@ -175,20 +175,20 @@ function render() {
     const dayLabel = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
     const rows = d.revenue_by_day.map((r) => ({ l: r.day.slice(5).replace('-', '/'), v: r.entradas_cents + r.propinas_cents, day: r.day, tip: `${dayLabel(r.day)} · ${fmt(r.entradas_cents)} entradas + ${fmt(r.propinas_cents)} propinas = ${fmt(r.entradas_cents + r.propinas_cents)}` }));
     const best = rows.reduce((a, b) => (b.v > a.v ? b : a), rows[0]);
-    html.push(section('Ingresos por día', `Tu mejor día fue el <strong style="color:#fff">${dayLabel(best.day)}</strong> con ${fmt(best.v)}.`, svgBars(rows, { labelEvery: Math.ceil(rows.length / 10), valueFmt: fmt, title: 'Ingresos por día' })));
+    html.push(section('Ingresos por día', `Tu mejor día fue el <strong style="color:var(--tinta)">${dayLabel(best.day)}</strong> con ${fmt(best.v)}.`, svgBars(rows, { labelEvery: Math.ceil(rows.length / 10), valueFmt: fmt, title: 'Ingresos por día' })));
   }
 
   // Audiencia: retención promedio y minuto de caída.
   if (d.retention.length > 1) {
     const pts = d.retention.map((r) => ({ x: r.minute, y: r.pct }));
     const sub = d.drop_minute != null
-      ? `En promedio, <strong style="color:#fff">la gente empieza a irse en el minuto ${d.drop_minute}</strong>. Ahí conviene cambiar de ritmo: una pregunta, un anuncio, algo que mostrar.`
+      ? `En promedio, <strong style="color:var(--tinta)">la gente empieza a irse en el minuto ${d.drop_minute}</strong>. Ahí conviene cambiar de ritmo: una pregunta, un anuncio, algo que mostrar.`
       : 'Porcentaje del pico que sigue viendo, minuto a minuto, promediando tus transmisiones.';
     html.push(section('¿En qué minuto se va la gente?', sub, svgLine(pts, { yMax: 100, yFmt: (v) => v + '% del pico', xFmt: (x) => 'min ' + x, marker: d.drop_minute, title: 'Retención por minuto' })));
   }
 
   // Mejor hora y mejor día.
-  html.push(section('¿Cuándo conviene transmitir?', `Tu mejor hora es a las <strong style="color:#fff">${bestHour.hour}:00</strong> y tu mejor día <strong style="color:#fff">${DIAS[bestDay.weekday]}</strong> (lo que ganaste por hora del día y día de la semana, hora CDMX).`,
+  html.push(section('¿Cuándo conviene transmitir?', `Tu mejor hora es a las <strong style="color:var(--tinta)">${bestHour.hour}:00</strong> y tu mejor día <strong style="color:var(--tinta)">${DIAS[bestDay.weekday]}</strong> (lo que ganaste por hora del día y día de la semana, hora CDMX).`,
     `<div class="two-charts">
       <div><div class="chart-cap">Por hora del día</div>${svgBars(d.by_hour.map((h) => ({ l: h.hour % 3 === 0 ? String(h.hour) : '', v: h.cents, tip: `${h.hour}:00 · ${fmt(h.cents)} · ${h.entradas} entradas`, dim: h.hour !== bestHour.hour })), { height: 130, valueFmt: fmt })}</div>
       <div><div class="chart-cap">Por día de la semana</div>${svgBars(d.by_weekday.map((w) => ({ l: DIAS[w.weekday], v: w.cents, tip: `${DIAS[w.weekday]} · ${fmt(w.cents)} · ${w.entradas} entradas`, dim: w.weekday !== bestDay.weekday })), { height: 130, valueFmt: fmt })}</div>
@@ -261,12 +261,12 @@ async function openSession(id) {
   const pts = d.samples.map((p) => ({ x: p.minute, y: p.viewers }));
   const tipsByMin = {}; d.tips.forEach((t) => { tipsByMin[t.minute] = (tipsByMin[t.minute] || 0) + t.amount_cents; });
   const maxMin = pts.length ? pts[pts.length - 1].x : 0;
-  const tipRows = Array.from({ length: maxMin + 1 }, (_, m) => ({ l: m % Math.max(1, Math.ceil(maxMin / 10)) === 0 ? String(m) : '', v: tipsByMin[m] || 0, tip: `min ${m} · ${fmt(tipsByMin[m] || 0)}`, color: '#F5C542' }));
+  const tipRows = Array.from({ length: maxMin + 1 }, (_, m) => ({ l: m % Math.max(1, Math.ceil(maxMin / 10)) === 0 ? String(m) : '', v: tipsByMin[m] || 0, tip: `min ${m} · ${fmt(tipsByMin[m] || 0)}`, color: 'var(--acento)' }));
   box.innerHTML = `
     <div class="label">Transmisión</div>
     <h3 style="margin:2px 0 4px">${fecha(s.started_at, { weekday: 'long', year: 'numeric' })} · ${hora(s.started_at)}</h3>
     <p class="muted" style="margin:0 0 12px">${s.ended_at ? dur(s.ended_at - s.started_at) : 'en vivo'} · pico ${s.peak_viewers} · ${fmt(s.earned_cents)} ganados · ${s.hearts} ❤ · ${s.comments_count} 💬</p>
-    ${pts.length > 1 ? `<div class="chart-cap">Personas viendo, minuto a minuto${dropIdx.m != null ? ` — la mayor caída fue en el <strong style="color:#fff">minuto ${dropIdx.m}</strong> (−${dropIdx.d})` : ''}</div>${svgLine(pts, { yFmt: (v) => v + ' viendo', xFmt: (x) => 'min ' + x, marker: dropIdx.m ?? null, height: 170, title: 'Audiencia por minuto' })}` : '<p class="muted">Esta transmisión no tiene muestras por minuto (es anterior a esta función o duró menos de un minuto).</p>'}
+    ${pts.length > 1 ? `<div class="chart-cap">Personas viendo, minuto a minuto${dropIdx.m != null ? ` — la mayor caída fue en el <strong style="color:var(--tinta)">minuto ${dropIdx.m}</strong> (−${dropIdx.d})` : ''}</div>${svgLine(pts, { yFmt: (v) => v + ' viendo', xFmt: (x) => 'min ' + x, marker: dropIdx.m ?? null, height: 170, title: 'Audiencia por minuto' })}` : '<p class="muted">Esta transmisión no tiene muestras por minuto (es anterior a esta función o duró menos de un minuto).</p>'}
     ${d.tips.length ? `<div class="chart-cap">Propinas por minuto</div>${svgBars(tipRows, { height: 110, valueFmt: fmt, title: 'Propinas por minuto' })}
       <ul class="donor-list" style="margin-top:8px">${d.tips.map((t) => `<li class="donor-row"><div class="donor-info"><div class="donor-name">${esc(t.name)} · min ${t.minute}</div>${t.message ? `<div class="donor-meta">“${esc(t.message)}”</div>` : ''}</div><div class="donor-total">${fmt(t.amount_cents)}</div></li>`).join('')}</ul>` : ''}
     ${d.entradas.length ? `<div class="chart-cap">Cuándo entró la gente</div><p class="muted">${d.entradas.map((e) => 'min ' + e.minute).join(' · ')}</p>` : ''}`;

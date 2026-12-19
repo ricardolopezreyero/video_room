@@ -14,7 +14,7 @@
   const N = 26; // barras (par: se espejan al centro)
 
   class Onda {
-    constructor(canvas, analizador, { color = [86, 239, 159] } = {}) {
+    constructor(canvas, analizador, { color = [255, 255, 255] } = {}) {
       this.canvas = canvas;
       this.ctx = canvas.getContext("2d");
       this.an = analizador;

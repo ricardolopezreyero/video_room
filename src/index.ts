@@ -11,6 +11,10 @@ import { stats } from "./routes/stats";
 import { notifications } from "./routes/notifications";
 import { phrase } from "./routes/phrase";
 import { velocidad } from "./routes/velocidad";
+import { cuenta } from "./routes/cuenta";
+import { leerTema } from "./lib/tema";
+import { revisarTraspasos } from "./lib/heredable";
+import { copiarFotosPendientes } from "./lib/fotos";
 import { apiV1 } from "./routes/api-v1";
 import { renderRoomPage } from "./lib/room-page";
 import { verifyUnsubscribeToken } from "./lib/unsubscribe";
@@ -101,6 +105,7 @@ app.route("/", notifications);
 app.route("/", phrase);
 app.route("/", apiV1);
 app.route("/", velocidad);
+app.route("/", cuenta);
 
 // Quien ya entró no necesita que le expliquen qué es veme.la: el home lo
 // manda a su monedero (con ?ver=1 se queda a verlo). El service worker puede
@@ -352,7 +357,7 @@ function unsubscribePage(message: string): string {
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>veme.la</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css"></head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css"></head>
 <body class="app-shell">
   <div class="onboarding-wrap"><div class="onboarding-card">
     <div class="onboarding-emoji">🔕</div>
@@ -408,8 +413,8 @@ app.get("/:slug", async (c) => {
   // en el HTML. La sala es usable en cuanto se pinta.
   const [room, user] = await Promise.all([
     c.env.DB.prepare(
-      "SELECT rooms.*, users.avatar_url as owner_avatar, users.email as owner_email FROM rooms JOIN users ON users.id = rooms.owner_id WHERE rooms.slug = ?"
-    ).bind(slug).first<Room & { owner_avatar: string | null; owner_email: string }>(),
+      "SELECT rooms.*, users.avatar_url as owner_avatar, users.email as owner_email, users.tema as owner_tema FROM rooms JOIN users ON users.id = rooms.owner_id WHERE rooms.slug = ?"
+    ).bind(slug).first<Room & { owner_avatar: string | null; owner_email: string; owner_tema: string | null }>(),
     currentUser(c).catch(() => null),
   ]);
   // No existe con ese nombre: el rescatador busca a dónde quería ir (una
@@ -441,7 +446,7 @@ app.get("/:slug", async (c) => {
   afterResponse(c, evaluateRelics(c.env, room.owner_id));
 
   const viewerCount = live ? (info.viewerCount ?? 0) : 0;
-  const { owner_avatar, owner_email, ...roomRow } = room;
+  const { owner_avatar, owner_email, owner_tema, ...roomRow } = room;
   const cortesia = entradaGratis(owner_email, user?.email);
   const inicio = {
     // Misma forma que /api/rooms/:slug/status, /api/wallet/me y
@@ -472,7 +477,7 @@ app.get("/:slug", async (c) => {
     `</style.css${v}>; rel=preload; as=style, </veloz.js${v}>; rel=preload; as=script, </motor-video.js${v}>; rel=preload; as=script, </motor-audio.js${v}>; rel=preload; as=script, </chat.js${v}>; rel=preload; as=script, </room.js${v}>; rel=preload; as=script, </fonts/plus-jakarta-sans.woff2>; rel=preload; as=font; type=font/woff2; crossorigin`
   );
   return c.html(
-    renderRoomPage({ room: roomRow, ownerAvatar: owner_avatar, live: !!live, viewerCount, appUrl: c.env.APP_URL, status, inicio, assetVersion, modoLlamada: c.req.query("modo") === "llamada", cortesia })
+    renderRoomPage({ room: roomRow, ownerAvatar: owner_avatar, tema: leerTema(owner_tema), live: !!live, viewerCount, appUrl: c.env.APP_URL, status, inicio, assetVersion, modoLlamada: c.req.query("modo") === "llamada", cortesia })
   );
 });
 
@@ -553,6 +558,10 @@ export default {
       // Las dos guías (qué puedes hacer y cómo se hace): a las 12 y 36 horas del alta.
       ctx.waitUntil(programarGuias(env).then((r) => { if (r.programadas || r.apagadas) console.log("guias", r); }).catch((err) => console.error("guias", err)));
       // La música de los videos: si falta algún fondo, se le pide a ElevenLabs.
+      // Salas heredadas cuyo plazo venció, traspasos viejos que vencen, y
+      // fotos de Google que todavía no tienen su copia en la casa.
+      ctx.waitUntil(revisarTraspasos(env).then((r) => { if (r.heredadas || r.vencidos) console.log("traspasos", r); }).catch((err) => console.error("traspasos", err)));
+      ctx.waitUntil(copiarFotosPendientes(env).then((n) => { if (n) console.log("fotos copiadas", n); }).catch((err) => console.error("fotos", err)));
       ctx.waitUntil(asegurarMusica(env).then((n) => { if (n) console.log("música nueva", n); }).catch((err) => console.error("música", err)));
       // Los puntos de control del plan se cumplen solos: cada media hora se
       // comparan con los números reales y se guarda la fecha del que se alcanza.

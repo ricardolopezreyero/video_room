@@ -16,14 +16,14 @@
   const ROJO = "#FF4D55", TINTA = "#0D1117", VERDE = "#56EF9F";
 
   const PALETAS = {
-    noche: { bg: TINTA, bg2: "#18212d", fg: "#FFFFFF", suave: "#A7AFBD", ac: VERDE, sobre: TINTA, tarjeta: "rgba(255,255,255,.07)", borde: "rgba(255,255,255,.16)", brillo: "86,239,159" },
+    noche: { bg: "#0A0A0A", bg2: "#161616", fg: "#FFFFFF", suave: "#A8A8A8", ac: "#FFFFFF", sobre: TINTA, tarjeta: "rgba(255,255,255,.07)", borde: "rgba(255,255,255,.16)", brillo: "255,255,255" },
     vivo: { bg: TINTA, bg2: "#1d1419", fg: "#FFFFFF", suave: "#A7AFBD", ac: VERDE, sobre: TINTA, tarjeta: "rgba(255,255,255,.07)", borde: "rgba(255,255,255,.16)", brillo: "255,77,85", anillo: ROJO },
     oro: { bg: TINTA, bg2: "#1f1b10", fg: "#FFFFFF", suave: "#A7AFBD", ac: "#F5C542", sobre: TINTA, tarjeta: "rgba(255,255,255,.07)", borde: "rgba(255,255,255,.16)", brillo: "245,197,66" },
     verde: { bg: VERDE, bg2: "#8bf7c0", fg: TINTA, suave: "rgba(13,17,23,.74)", ac: TINTA, sobre: VERDE, tarjeta: "rgba(13,17,23,.09)", borde: "rgba(13,17,23,.22)", brillo: "255,255,255", realce: "#FFFFFF" },
-    claro: { bg: "#F3F5F7", bg2: "#FFFFFF", fg: TINTA, suave: "#566070", ac: "#0C9A57", sobre: "#FFFFFF", tarjeta: "#FFFFFF", borde: "rgba(13,17,23,.13)", brillo: "86,239,159" },
-    papel: { bg: "#FFFFFF", bg2: "#FFFFFF", fg: TINTA, suave: "#566070", ac: "#0C9A57", sobre: "#FFFFFF", tarjeta: "#FFFFFF", borde: "rgba(13,17,23,.18)", brillo: "255,255,255" },
+    claro: { bg: "#F4F4F4", bg2: "#FFFFFF", fg: "#0A0A0A", suave: "#5C5C5C", ac: "#0A0A0A", sobre: "#FFFFFF", tarjeta: "#FFFFFF", borde: "rgba(10,10,10,.13)", brillo: "255,255,255" },
+    papel: { bg: "#FFFFFF", bg2: "#FFFFFF", fg: "#0A0A0A", suave: "#5C5C5C", ac: "#0A0A0A", sobre: "#FFFFFF", tarjeta: "#FFFFFF", borde: "rgba(13,17,23,.18)", brillo: "255,255,255" },
   };
-  PALETAS.papel.b1 = TINTA; PALETAS.papel.b2 = VERDE;
+  PALETAS.papel.b1 = "#0A0A0A"; PALETAS.papel.b2 = "#FF3B3B";
 
   /* ── colores propios: principal y secundario ────────────────────────────
      Con los de casa (verde y tinta) las paletas son las de arriba, tal cual.
@@ -208,14 +208,18 @@
     k.ctx.beginPath(); k.ctx.arc(cx + dx, cy, r2 + g * 2.6, 0, Math.PI * 2); k.ctx.fillStyle = (o && o.fondo) || k.P.bg; k.ctx.fill(); // respiro entre las dos
     unaFoto(k, fs[1], cx + dx, cy, r2, o2);
   }
+  // La marca: el punto rojo en vivo (tres intensidades, de adentro hacia
+  // afuera) y «veme.la» en un solo color, el del texto de la pieza.
+  function puntoVivo(ctx, cx, cy, r) {
+    [[1, 0.22], [0.66, 0.55], [0.36, 1]].forEach(([f, a]) => { ctx.beginPath(); ctx.arc(cx, cy, r * f, 0, Math.PI * 2); ctx.fillStyle = `rgba(255,59,59,${a})`; ctx.fill(); });
+  }
   function marca(k, x, y, tam, alin, color) {
     const ctx = k.ctx; fuente(ctx, tam, 800); if ("letterSpacing" in ctx) ctx.letterSpacing = `${(-tam * 0.02).toFixed(2)}px`;
-    // La marca es el dominio: «veme» y «.la» con el color de acento.
-    const w1 = ctx.measureText("veme").width, w2 = ctx.measureText(".la").width, w = w1 + w2;
+    const r = tam * 0.27, hueco = tam * 0.3, wt = ctx.measureText(HOST).width, w = r * 2 + hueco + wt;
     const x0 = alin === "center" ? x - w / 2 : alin === "right" ? x - w : x;
+    puntoVivo(ctx, x0 + r, y + tam * 0.48, r);
     ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
-    ctx.fillStyle = color || k.P.fg; ctx.fillText("veme", x0, y + tam * 0.8);
-    ctx.fillStyle = color || (k.P.ac === k.P.fg ? (k.P.realce || k.P.fg) : k.P.ac); ctx.fillText(".la", x0 + w1, y + tam * 0.8);
+    ctx.fillStyle = color || k.P.fg; ctx.fillText(HOST, x0 + r * 2 + hueco, y + tam * 0.8);
     return w;
   }
   function fondo(k, deco, cx, cy) {

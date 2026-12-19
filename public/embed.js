@@ -26,7 +26,7 @@
     "text-decoration:none;letter-spacing:-.1px;transition:transform .12s ease,box-shadow .2s;" +
     (light
       ? "background:#fff;color:#0D1117;border:1px solid #e3e6ec;box-shadow:0 2px 10px rgba(13,17,23,.06);"
-      : "background:#0D1117;color:#fff;border:1px solid rgba(86,239,159,.25);box-shadow:0 6px 18px rgba(0,0,0,.25);");
+      : "background:#0a0a0a;color:#fff;border:1px solid rgba(255,255,255,.25);box-shadow:0 6px 18px rgba(0,0,0,.25);");
   a.onmouseenter = function () { a.style.transform = "translateY(-1px)"; };
   a.onmouseleave = function () { a.style.transform = "none"; };
 
@@ -49,7 +49,7 @@
       dot.style.background = "#E5484D";
       dot.style.animation = "vr-pulse 1.6s ease-in-out infinite";
       text.textContent = "En vivo ahora" + (r.viewers ? " · " + r.viewers + (r.viewers === 1 ? " persona" : " personas") : "") + " — Entrar";
-      a.style.borderColor = "#56EF9F";
+      a.style.borderColor = "#ffffff";
     } else {
       dot.style.background = "#8a94a6";
       dot.style.animation = "none";

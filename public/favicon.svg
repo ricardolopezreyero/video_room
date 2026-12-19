@@ -1,5 +1,7 @@
 <svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
-  <rect x="30" y="30" width="180" height="180" rx="40" fill="#0A2A66"/>
-  <polygon points="98,76 98,164 158,120" fill="#00D97E"/>
-  <circle cx="203" cy="47" r="21" fill="#FF3B30"/>
+  <!-- veme.la: el punto en vivo con sus tres intensidades, sobre negro. -->
+  <rect width="240" height="240" rx="54" fill="#0A0A0A"/>
+  <circle cx="120" cy="120" r="66" fill="#FF3B3B" fill-opacity=".22"/>
+  <circle cx="120" cy="120" r="44" fill="#FF3B3B" fill-opacity=".55"/>
+  <circle cx="120" cy="120" r="24" fill="#FF3B3B"/>
 </svg>

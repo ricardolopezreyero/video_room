@@ -6,16 +6,18 @@
 <title>Tu monedero — veme.la</title>
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://login.capitaltorreon.com">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
 <script src="/app-instalar.js"></script>
 <script src="/medidor.js"></script>
 <script src="/monedero-vivo.js"></script>
+<script src="/colores.js" defer></script>
+<script src="/heredable.js" defer></script>
 </head>
 <body class="app-shell">
 <nav class="nav">
-  <a class="logo" href="/app/monedero"><span>veme<span class="green">.la</span></span></a>
+  <a class="logo" href="/app/monedero"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></a>
   <div style="display:flex; align-items:center; gap:10px;">
     <button type="button" class="senal-nav" id="senal-nav" hidden aria-label="Tu señal de internet: abrir"></button>
     <button class="icon-btn" id="btn-copy-link-nav" title="Copiar link de tu sala" aria-label="Copiar link de tu sala" style="display:none;">
@@ -111,6 +113,9 @@ async function main() {
   const me = await res.json();
   perfilYo = me;
 
+  // La foto: la copia de la casa (se renueva sola cuando cambias la de
+  // Google). La liga se recuerda en este navegador para pintarla al instante.
+  if (me.avatar_url) { try { localStorage.setItem('vr_foto', me.avatar_url); } catch (e) {} }
   document.getElementById('user-avatar').src = me.avatar_url || '';
   document.getElementById('user-name').textContent = me.name || '';
   document.getElementById('user-chip').style.display = 'flex';
@@ -159,6 +164,8 @@ async function main() {
       <div class="label">Tu sala</div>
       <div id="room-info">Cargando…</div>
     </div>
+    <div class="balance-box" id="heredable" hidden></div>
+    <div class="balance-box col-tarjeta" id="colores"></div>
     <div class="balance-box app-tarjeta" id="app-instalar" hidden></div>
     <div class="balance-box" id="correos">
       <div class="label">Correos · tú eliges qué te llega</div>
@@ -177,6 +184,11 @@ async function main() {
     </div>
   `;
   loadPhrase('phrase-text', false);
+  const tarjetasCuenta = () => {
+    if (window.Colores) Colores.tarjeta(document.getElementById('colores'), me.tema || null);
+    if (window.Heredable) Heredable.tarjeta(document.getElementById('heredable'), (m) => showToast(m, 4200));
+  };
+  if (window.Colores && window.Heredable) tarjetasCuenta(); else window.addEventListener('DOMContentLoaded', tarjetasCuenta, { once: true });
   if (window.MonederoVivo) MonederoVivo.iniciar(me.creator_balance_cents);
   loadIntegrations();
   loadStatus();
@@ -377,13 +389,13 @@ function renderRoom(room) {
     <!-- El generador de QR vive cerrado; se arma la primera vez que lo abren. -->
     <div id="qr-tool" style="display:none; margin-top:14px;"></div>
     <div id="edit-slug-form" style="display:none; margin-top:14px;">
-      <input id="new-slug-input" placeholder="mi-nombre-de-sala" style="width:100%; padding:12px; border-radius:10px; border:.5px solid rgba(255,255,255,.15); background:rgba(255,255,255,.04); color:#fff; margin-bottom:8px; box-sizing:border-box;">
+      <input id="new-slug-input" placeholder="mi-nombre-de-sala" style="width:100%; padding:12px; border-radius:10px; border:.5px solid color-mix(in srgb, var(--tinta) 15%, transparent); background:color-mix(in srgb, var(--tinta) 4%, transparent); color:var(--tinta); margin-bottom:8px; box-sizing:border-box;">
       <div style="display:flex; gap:10px;">
         <button class="btn-navy" id="btn-save-slug">Guardar</button>
         <button class="btn-ghost" id="btn-cancel-slug">Cancelar</button>
       </div>
     </div>
-    <div style="margin-top:22px; padding-top:20px; border-top:.5px solid rgba(255,255,255,.08);">
+    <div style="margin-top:22px; padding-top:20px; border-top:.5px solid color-mix(in srgb, var(--tinta) 8%, transparent);">
       <div class="label">Cuánto cobras</div>
       <p class="muted" style="margin:4px 0 12px;">Tú decides el precio de tu hora. De cada entrada, 1 de cada 5 pesos sostiene veme.la; lo demás es tuyo al instante. Lo que te manden adentro te llega completo.</p>
       <div class="price-grid" id="price-grid">
@@ -396,14 +408,14 @@ function renderRoom(room) {
         ${(room.membership_options_cents || []).map((p) => `<button data-membership="${p}" class="${p === room.membership_cents ? 'active' : ''}"><strong>$${Math.round(p / 100).toLocaleString('es-MX')}</strong><span>te quedas ${pesosM(p - Math.round(p * 0.2))}</span></button>`).join('')}
       </div>
     </div>
-    <div style="margin-top:22px; padding-top:20px; border-top:.5px solid rgba(255,255,255,.08);">
+    <div style="margin-top:22px; padding-top:20px; border-top:.5px solid color-mix(in srgb, var(--tinta) 8%, transparent);">
       <div class="label">Avisar que ya casi empiezas</div>
       <p class="muted" style="margin:4px 0 12px;">
-        Tienes <strong style="color:#fff;">${room.notify_count}</strong> persona${room.notify_count === 1 ? '' : 's'} esperando que le${room.notify_count === 1 ? '' : 's'} avises.
+        Tienes <strong style="color:var(--tinta);">${room.notify_count}</strong> persona${room.notify_count === 1 ? '' : 's'} esperando que le${room.notify_count === 1 ? '' : 's'} avises.
       </p>
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
         <input id="starting-minutes" type="number" min="1" max="1440" value="${localStorage.getItem('vr_notify_minutes') || '60'}" inputmode="numeric"
-          style="width:90px; padding:12px; border-radius:10px; border:.5px solid rgba(255,255,255,.15); background:rgba(255,255,255,.04); color:#fff; box-sizing:border-box;">
+          style="width:90px; padding:12px; border-radius:10px; border:.5px solid color-mix(in srgb, var(--tinta) 15%, transparent); background:color-mix(in srgb, var(--tinta) 4%, transparent); color:var(--tinta); box-sizing:border-box;">
         <span class="muted">minutos</span>
         <button class="btn-primary" id="btn-notify-starting">Avisar que empiezo</button>
       </div>
@@ -515,11 +527,11 @@ async function loadStatus() {
   const rank = (r, unit) => `
     <div>
       <div class="status-rank">
-        <span class="status-name">${escapeHtml(r.rank.name)}${r.rank.mark ? ` <span style="color:#F5C542;font-size:16px;">${r.rank.mark}</span>` : ''}</span>
+        <span class="status-name">${escapeHtml(r.rank.name)}${r.rank.mark ? ` <span style="color:var(--acento);font-size:16px;">${r.rank.mark}</span>` : ''}</span>
         <span class="status-meta">${r.hours} h ${unit}</span>
       </div>
       <div class="status-track"><div style="width:${Math.round((r.next ? r.progress : 1) * 100)}%"></div></div>
-      <div class="status-meta">${r.next ? `${hoursLeft(r)} h más para <strong style="color:#fff;">${escapeHtml(r.next.name)}</strong>` : 'El rango más alto. Gracias por estar aquí.'}</div>
+      <div class="status-meta">${r.next ? `${hoursLeft(r)} h más para <strong style="color:var(--tinta);">${escapeHtml(r.next.name)}</strong>` : 'El rango más alto. Gracias por estar aquí.'}</div>
     </div>`;
   const relicCard = (r, earned) => `
     <div class="relic-card ${earned ? 'earned' : 'pending'}" title="${escapeHtml(r.how)}">

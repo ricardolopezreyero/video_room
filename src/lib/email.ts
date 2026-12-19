@@ -224,9 +224,9 @@ interface ShellOpts {
 }
 
 const TONES = {
-  green: { badgeBg: "rgba(86,239,159,.14)", badgeFg: "#1f9d5c", ring: "#56EF9F", btnBg: "#56EF9F", btnFg: "#0D1117" },
+  green: { badgeBg: "#f1f1f1", badgeFg: "#0a0a0a", ring: "#0a0a0a", btnBg: "#0a0a0a", btnFg: "#ffffff" },
   red: { badgeBg: "rgba(229,72,77,.12)", badgeFg: "#c93a3f", ring: "#E5484D", btnBg: "#0D1117", btnFg: "#ffffff" },
-  gold: { badgeBg: "rgba(245,197,66,.16)", badgeFg: "#9a6f00", ring: "#F5C542", btnBg: "#56EF9F", btnFg: "#0D1117" },
+  gold: { badgeBg: "#f1f1f1", badgeFg: "#0a0a0a", ring: "#0a0a0a", btnBg: "#0a0a0a", btnFg: "#ffffff" },
 };
 
 // Tablas, estilos en línea y nada de flex/grid: es lo único que pintan igual
@@ -245,7 +245,7 @@ export function renderShell(o: ShellOpts): string {
         <tr>${o.stats
           .map(
             (s) => `<td width="${Math.floor(100 / o.stats!.length)}%" valign="top" style="background:#f3f5f8; border:1px solid #e6e9ef; border-radius:12px; padding:14px 12px; text-align:center;">
-              <div style="font-size:24px; line-height:1.1; font-weight:800; letter-spacing:-.5px; color:${s.green ? "#1f9d5c" : "#0D1117"};">${escapeHtml(s.value)}</div>
+              <div style="font-size:24px; line-height:1.1; font-weight:800; letter-spacing:-.5px; color:${s.green ? "#0a0a0a" : "#0D1117"};">${escapeHtml(s.value)}</div>
               <div style="font-size:11px; font-weight:700; letter-spacing:.4px; text-transform:uppercase; color:#7c8696; margin-top:6px;">${escapeHtml(s.label)}</div>
             </td>`
           )
@@ -267,11 +267,11 @@ export function renderShell(o: ShellOpts): string {
     : "";
 
   const funcionesHtml = o.funciones && o.funciones.length
-    ? `${o.funcionesTitulo ? `<p style="margin:8px 0 18px; font-size:11px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; color:#1f9d5c;">${escapeHtml(o.funcionesTitulo)}</p>` : ""}
+    ? `${o.funcionesTitulo ? `<p style="margin:8px 0 18px; font-size:11px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; color:#0a0a0a;">${escapeHtml(o.funcionesTitulo)}</p>` : ""}
       ${o.funciones
         .map(
           (f, i) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 ${f.img ? 26 : 18}px; ${i ? `border-top:1px solid #eef1f5; padding-top:${f.img ? 22 : 16}px;` : ""}">
-            <tr><td style="padding:0 0 6px; font-size:17px; font-weight:800; color:#0D1117; letter-spacing:-.2px;"><span style="color:#1f9d5c;">${i + 1}.</span> ${escapeHtml(f.titulo)}</td></tr>
+            <tr><td style="padding:0 0 6px; font-size:17px; font-weight:800; color:#0D1117; letter-spacing:-.2px;"><span style="color:#0a0a0a;">${i + 1}.</span> ${escapeHtml(f.titulo)}</td></tr>
             <tr><td style="padding:0 0 ${f.img ? 14 : 0}px; font-size:14.5px; line-height:1.6; color:#44505f;">${escapeHtml(f.texto)}</td></tr>
             ${f.img ? `<tr><td align="center" style="background:#0D1117; border-radius:16px; padding:14px 10px;">
               <img src="${escapeHtml(f.img)}" width="${f.ancho ?? 440}" alt="${escapeHtml(f.alt)}" style="width:${f.ancho ?? 440}px; max-width:100%; height:auto; display:block; border:0; border-radius:10px;">
@@ -307,7 +307,7 @@ export function renderShell(o: ShellOpts): string {
             <td style="background:#0D1117; padding:20px 32px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
                 <td style="font-size:17px; font-weight:800; letter-spacing:-.3px;">
-                  <a href="${escapeHtml(o.appUrl)}" style="text-decoration:none; color:#ffffff;">veme<span style="color:#56EF9F;">.la</span></a>
+                  <a href="${escapeHtml(o.appUrl)}" style="text-decoration:none; color:#ffffff;"><span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:#ff3b3b; box-shadow:0 0 0 3px rgba(255,59,59,.45), 0 0 0 6px rgba(255,59,59,.18); margin:0 12px 0 6px; vertical-align:middle;"></span>veme.la</a>
                 </td>
                 <td align="right" style="font-size:11px; font-weight:700; letter-spacing:.4px; color:rgba(255,255,255,.45); text-transform:uppercase;">${escapeHtml(host)}</td>
               </tr></table>
@@ -335,8 +335,8 @@ export function renderShell(o: ShellOpts): string {
               ${o.afterHtml ? `<p style="margin:0 0 18px; font-size:13.5px; line-height:1.6; color:#5b6678;">${o.afterHtml}</p>` : ""}
               <p style="margin:0 0 6px; font-size:11px; font-weight:800; letter-spacing:.4px; text-transform:uppercase; color:#9aa5b8;">O copia este link</p>
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f8; border:1px solid #e6e9ef; border-radius:10px;"><tr>
-                <td style="padding:12px 16px; font-size:14px; font-weight:700; color:#1f9d5c; word-break:break-all;">
-                  <a href="${escapeHtml(o.linkUrl)}" style="color:#1f9d5c; text-decoration:none;">${escapeHtml(o.linkUrl.replace(/^https?:\/\//, ""))}</a>
+                <td style="padding:12px 16px; font-size:14px; font-weight:700; color:#0a0a0a; word-break:break-all;">
+                  <a href="${escapeHtml(o.linkUrl)}" style="color:#0a0a0a; text-decoration:none;">${escapeHtml(o.linkUrl.replace(/^https?:\/\//, ""))}</a>
                 </td>
               </tr></table>
               ${o.fineprint ? `<p style="margin:22px 0 0; font-size:12.5px; line-height:1.6; color:#8a94a6;">${escapeHtml(o.fineprint)}</p>` : ""}
@@ -534,7 +534,7 @@ export function newFollowerEmail(opts: {
     ],
     ctaLabel: "Avisar que empiezo",
     linkUrl: monederoUrl,
-    afterHtml: `Tu sala: <a href="${escapeHtml(roomUrl)}" style="color:#1f9d5c; font-weight:700; text-decoration:none;">${escapeHtml(roomUrl.replace(/^https?:\/\//, ""))}</a>`,
+    afterHtml: `Tu sala: <a href="${escapeHtml(roomUrl)}" style="color:#0a0a0a; font-weight:700; text-decoration:none;">${escapeHtml(roomUrl.replace(/^https?:\/\//, ""))}</a>`,
   });
   const text = renderText({
     headline: subject,

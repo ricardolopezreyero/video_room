@@ -580,6 +580,38 @@ Probar en local: `window.__vr.chat()` y `__vr.estado().chat` (filas en
 memoria, ventana pintada, `pegado`, `sinLeer`); `__vr.simular({type:"comment",
 seq, ...})` mete filas sin servidor. Pruebas: `test/chat.spec.ts`.
 
+## La marca: el punto en vivo, en blanco y negro
+
+veme.la es un servicio que pasa casi desapercibido para que la persona
+brille. La marca es un **punto rojo apenas más grande que un punto, con tres
+intensidades del centro hacia afuera** (rojo pleno, 55 %, 22 %); el anillo de
+afuera respira despacio (2.8 s), y se queda quieto con
+`prefers-reduced-motion`. Va a la izquierda de «veme.la», todo en un solo
+color y una sola tipografía (Plus Jakarta Sans, también para el código de la
+API). En HTML: `<span class="marca"><i class="punto"></i>veme.la</span>`; en
+los materiales impresos lo dibuja `marca()` de `materiales-motor.js`; en los
+correos es un punto con dos sombras. El ícono (favicon, pantalla de inicio,
+máscara) es el mismo punto sobre negro.
+
+**Blanco y negro por omisión.** Toda la paleta sale de dos variables:
+`--tinta` (letra) y `--lienzo` (fondo); lo demás (capas, bordes, grises,
+acentos) se mezcla de esas dos con `color-mix`. El único color de la casa es
+`--rojo`, para lo en vivo y los errores. Las páginas de la casa (inicio,
+FAQ, manifiesto) llevan `body.claro`: negro sobre blanco con barra, portada y
+pie en negro, y no toman los colores de nadie.
+
+### Tus colores (monedero → «Tus colores», `public/colores.js`)
+
+Cada quien escoge **letra y fondo** con un selector como el de Figma: cuadro
+de saturación y brillo (ratón, dedo o flechas), barra de tono, y HEX o RGB a
+mano; cuatro combinaciones listas y «Volver al blanco y negro». Todo se ve en
+vivo en la página mientras se mueve. Si letra y fondo se leen mal (contraste
+menor a 3:1), avisa y no guarda. Se guarda en la cuenta (`users.tema`, `PUT
+/api/cuenta/tema`) y en el navegador (`vr_tema`, que `veloz.js` aplica antes
+del primer cuadro en `/app/*`). La sala de cada quien se pinta con los
+colores de su dueño desde el servidor (`estiloTema` en `room-page.ts`): así la
+ve su público, en cualquier dispositivo.
+
 ## La marca y el dominio: veme.la
 
 Desde el 19-dic-2026 la marca **es** el dominio: **veme.la** (antes se llamaba
@@ -637,6 +669,51 @@ negocio encima. Reglas (auditoría 10-oct-2026):
   día pueden ser rutas. Si se agrega una ruta o un archivo en la raíz,
   **se agrega aquí** o el link de alguien deja de servir su sala.
 - **`/r/<slug>`** sigue redirigiendo (links de la primera época).
+- **Las rutas de la raíz con varios tramos** (`/foto-perfil/<usuario>/<archivo>`,
+  `/invitacion-foto/<archivo>`) no chocan con una sala (las salas son de un
+  solo tramo), pero su primera palabra también está reservada.
+
+Auditoría 19-dic-2026 (para que dure y se pueda heredar): el link no depende
+de la persona. `rooms.owner_id` es lo único que cambia al pasar una sala; el
+slug, los alias viejos, los seguidores (`notify_me`), los miembros y la
+historia cuelgan de `room.id` y se van con ella. Lo que es de la persona
+(saldo, ganancias, retiros, recibos) se queda con quien lo ganó.
+
+### La sala es heredable (`src/lib/heredable.ts`, monedero → «Tu sala es heredable»)
+
+Dos caminos, los dos sin tocar el link:
+
+- **Pasarla hoy (traspaso).** El dueño escribe un correo; a esa persona le
+  llega una invitación (`/app/recibir?c=<código>`, vence en 14 días). Entra
+  con ese mismo Google y acepta. Solo funciona con ese correo.
+- **Heredero.** El dueño nombra un correo. Si el dueño pasa **un año sin
+  entrar** (`users.last_login`, se actualiza en cada ingreso), el heredero
+  puede pedir la sala desde su monedero; al dueño le llega un aviso y, si en
+  **30 días** no entra, la sala pasa sola (cron de cada media hora,
+  `revisarTraspasos`). Si el dueño entra, la petición se cancela sola.
+
+Reglas que no se rompen: toda cuenta tiene exactamente una sala. Quien recibe
+deja su sala vacía a quien entrega (o se le crea una nueva con número que
+nadie tuvo), así nadie se queda sin link y ningún link se borra. Si quien
+recibe ya tiene una sala con historia (transmisiones, miembros o gente
+esperándola), no procede: una persona, una sala. Una sala en vivo no se pasa
+en ese momento. Todo el cambio va en un solo `batch` de D1: o pasa completo o
+no pasa nada. Tablas: `herederos` (una fila por sala) y `traspasos` (cada
+intento, con estado `pendiente · hecho · cancelado · vencido`).
+
+### La foto de perfil: la de Google, copiada a la casa (`src/lib/fotos.ts`)
+
+Como en el login de SuperLeads, la foto es la que la persona tiene en Google,
+y en cada ingreso se revisa si cambió. Pero aquí no se enlaza la de Google (es
+una liga ajena que cambia y que Google limita cuando muchos la piden a la
+vez, como un chat de 200 personas): en cada ingreso se compara la liga que
+trae el pase con `users.avatar_google`; si es otra, se baja en 512 px y se
+guarda en R2 con su huella (`avatares/<usuario>/<huella>.jpg`).
+`avatar_url` pasa a ser `https://veme.la/foto-perfil/<usuario>/<huella>.jpg`,
+que se sirve con `Cache-Control: immutable` de un año: el navegador la guarda
+y no la vuelve a pedir. Foto nueva = liga nueva. La copia va después de
+responder (no frena el ingreso) y el cron copia poco a poco las cuentas que
+todavía enlazan la de Google. Si algo falla, se queda la de Google.
 
 ### UTM: de qué link vino cada entrada
 

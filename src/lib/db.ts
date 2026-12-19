@@ -8,6 +8,11 @@ export interface User {
   email: string;
   name: string;
   avatar_url: string | null;
+  /** Liga de Google de la que salió la copia de avatar_url (lib/fotos.ts). */
+  avatar_google?: string | null;
+  last_login?: number | null;
+  /** JSON {letra, fondo} — los colores que la persona escogió; NULL = blanco y negro. */
+  tema?: string | null;
   balance_cents: number;
   creator_balance_cents: number;
   stripe_connect_account_id: string | null;

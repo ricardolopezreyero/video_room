@@ -10,31 +10,31 @@
 <meta name="rev" content="181218">
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://login.capitaltorreon.com">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
 <style>
   /* RLR — la documentación es una página pública, legible, con ejemplos que se copian tal cual. */
-  .doc { max-width: 820px; margin: 0 auto; padding: 48px 24px 80px; color: #e8edf8; }
+  .doc { max-width: 820px; margin: 0 auto; padding: 48px 24px 80px; color: var(--tinta); }
   .doc h1 { font-size: 34px; font-weight: 800; letter-spacing: -1px; margin: 0 0 10px; }
-  .doc .lead { font-size: 17px; line-height: 1.6; color: #b4bcc9; margin: 0 0 28px; }
-  .doc h2 { font-size: 22px; font-weight: 800; letter-spacing: -.5px; margin: 44px 0 10px; padding-top: 24px; border-top: .5px solid rgba(255,255,255,.08); }
+  .doc .lead { font-size: 17px; line-height: 1.6; color: var(--suave); margin: 0 0 28px; }
+  .doc h2 { font-size: 22px; font-weight: 800; letter-spacing: -.5px; margin: 44px 0 10px; padding-top: 24px; border-top: .5px solid color-mix(in srgb, var(--tinta) 8%, transparent); }
   .doc h3 { font-size: 15px; font-weight: 800; color: var(--green); margin: 26px 0 6px; letter-spacing: .2px; }
-  .doc p, .doc li { font-size: 15px; line-height: 1.65; color: #c7cdd8; }
-  .doc pre { background: rgba(13,17,23,.95); border: .5px solid rgba(86,239,159,.22); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.55; color: #c9f7dd; margin: 10px 0 18px; }
+  .doc p, .doc li { font-size: 15px; line-height: 1.65; color: var(--suave); }
+  .doc pre { background: color-mix(in srgb, var(--lienzo) 95%, transparent); border: .5px solid color-mix(in srgb, var(--tinta) 22%, transparent); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.55; color: var(--tinta); margin: 10px 0 18px; }
   .doc code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .doc p code, .doc li code, .doc td code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; font-size: 12.5px; color: #fff; }
+  .doc p code, .doc li code, .doc td code { background: color-mix(in srgb, var(--tinta) 7%, transparent); padding: 1px 6px; border-radius: 6px; font-size: 12.5px; color: var(--tinta); }
   .doc table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: 13.5px; }
-  .doc th, .doc td { text-align: left; padding: 10px 10px; border-bottom: .5px solid rgba(255,255,255,.08); vertical-align: top; }
-  .doc th { color: #9aa1b0; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  .doc th, .doc td { text-align: left; padding: 10px 10px; border-bottom: .5px solid color-mix(in srgb, var(--tinta) 8%, transparent); vertical-align: top; }
+  .doc th { color: var(--suave); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
   .pill { display: inline-block; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }
-  .pill.get { background: rgba(86,239,159,.15); color: var(--green); }
-  .pill.post { background: rgba(245,197,66,.18); color: #F5C542; }
-  .pill.del { background: rgba(229,72,77,.18); color: #ff9a9e; }
+  .pill.get { background: color-mix(in srgb, var(--tinta) 15%, transparent); color: var(--green); }
+  .pill.post { background: color-mix(in srgb, var(--acento) 18%, transparent); color: var(--acento); }
+  .pill.del { background: color-mix(in srgb, var(--rojo) 18%, transparent); color: var(--rojo); }
   .toc { display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; }
-  .toc a { font-size: 12.5px; font-weight: 700; color: #c7cdd8; border: .5px solid rgba(255,255,255,.14); border-radius: 999px; padding: 7px 12px; }
+  .toc a { font-size: 12.5px; font-weight: 700; color: var(--suave); border: .5px solid color-mix(in srgb, var(--tinta) 14%, transparent); border-radius: 999px; padding: 7px 12px; }
   .toc a:hover { border-color: var(--green); color: var(--green); }
-  .callout { background: rgba(86,239,159,.08); border: .5px solid rgba(86,239,159,.3); border-radius: 12px; padding: 14px 16px; margin: 14px 0 20px; }
+  .callout { background: color-mix(in srgb, var(--tinta) 8%, transparent); border: .5px solid color-mix(in srgb, var(--tinta) 30%, transparent); border-radius: 12px; padding: 14px 16px; margin: 14px 0 20px; }
   .callout p { margin: 0; }
   @media (max-width: 720px) { .doc { padding: 32px 18px 64px; } .doc h1 { font-size: 28px; } }
 </style>
@@ -42,7 +42,7 @@
 <body class="app-shell">
 <!-- RLR -->
 <nav class="nav">
-  <a class="logo" href="/app/monedero"><span>veme<span class="green">.la</span></span></a>
+  <a class="logo" href="/app/monedero"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></a>
   <div class="links"><a href="/?ver=1">Inicio</a><a href="/app/manifiesto">Manifiesto</a><a href="/app/faq">FAQ</a></div>
   <a href="/app/monedero"><button class="btn-primary nav-cta">Mi monedero</button></a>
 </nav>
@@ -158,9 +158,9 @@ DELETE /api/v1/webhooks/:id</code></pre>
   <div class="callout" style="margin-top:36px;"><p><strong>¿Falta algo que necesitas?</strong> Escríbenos a <a href="mailto:hola@capitaltorreon.com" style="color:var(--green);font-weight:700;">hola@capitaltorreon.com</a> con lo que quieres conectar. La API crece con lo que la gente de verdad usa.</p></div>
 </main>
 <footer class="site-footer">
-  <div class="logo">veme.la</div>
+  <div class="logo"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></div>
   <div><a href="/app/manifiesto">Manifiesto</a> &nbsp;·&nbsp; <a href="/app/faq">Preguntas frecuentes</a> &nbsp;·&nbsp; <a href="/app/api">API</a></div>
-  <div style="font-size:11px; color:rgba(255,255,255,.25)">© veme.la</div>
+  <div style="font-size:11px; color:color-mix(in srgb, var(--tinta) 25%, transparent)">© veme.la</div>
 </footer>
 <!-- RLR · Login de CapitalTorreon: todo funciona sin entrar; entrar solo agrega -->
 <div data-login-ct style="position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:9999"></div>

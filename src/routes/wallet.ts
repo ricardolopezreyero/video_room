@@ -18,6 +18,7 @@ import {
 import { sendEmail, walletRechargeEmail, payoutSentEmail, payoutFailedEmail, bankConnectedEmail, ADMIN_EMAIL } from "../lib/email";
 import { emitEvent } from "../lib/webhooks";
 import { evaluateRelics } from "../lib/status";
+import { leerTema } from "../lib/tema";
 import type { Env } from "../env";
 import { marcadorDe } from "../lib/monedero-vivo";
 
@@ -42,6 +43,12 @@ wallet.get("/api/wallet/avatar", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.text("", 401);
   const url = user.avatar_url || "";
+  // Ya es nuestra copia (lib/fotos.ts): se sirve de R2.
+  const propia = url.match(/\/foto-perfil\/([a-z0-9_]+)\/([0-9a-f]+)\.jpg$/);
+  if (propia && c.env.MEDIOS) {
+    const obj = await c.env.MEDIOS.get(`avatares/${propia[1]}/${propia[2]}.jpg`);
+    if (obj) return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType || "image/jpeg", "Cache-Control": "private, max-age=3600" } });
+  }
   if (!/^https:\/\/[a-z0-9.-]+\.(googleusercontent|ggpht)\.com\//i.test(url)) return c.text("", 404);
   const r = await fetch(url.replace(/=s\d+(-c)?$/, "=s400-c"), { cf: { cacheTtl: 86400, cacheEverything: true } }).catch(() => null);
   if (!r || !r.ok) return c.text("", 404);
@@ -146,6 +153,7 @@ wallet.get("/api/wallet/me", async (c) => {
     creator_balance_cents: user.creator_balance_cents,
     name: user.name,
     avatar_url: user.avatar_url,
+    tema: leerTema(user.tema),
     // Lo que puede gastar adentro: lo recargado + lo ganado (lo ganado también se retira).
     gastable_cents: gastable(user),
     recarga_options_cents: RECHARGE_OPTIONS_CENTS,

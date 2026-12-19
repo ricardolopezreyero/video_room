@@ -1,0 +1,191 @@
+// RLR · La cuenta que dura: foto propia, colores propios y sala heredable.
+import { Hono } from "hono";
+import { currentUser } from "../lib/current-user";
+import type { Env } from "../env";
+import { leerTema, limpiarHex, contraste, CONTRASTE_MINIMO } from "../lib/tema";
+import { sendEmail } from "../lib/email";
+import {
+  correoValido, normalizarCorreo, crearTraspaso, ejecutarTraspaso, avisarTraspasoHecho, tieneHistoria,
+  correoTraspaso, correoHeredero, correoHerenciaPedida,
+  DIAS_TRASPASO, DIAS_SIN_ENTRAR, DIAS_AVISO_HERENCIA, type Traspaso,
+} from "../lib/heredable";
+import { afterResponse } from "../lib/segundo-plano";
+
+export const cuenta = new Hono<{ Bindings: Env }>();
+const DIA = 86400;
+
+// ── La foto de perfil, servida desde la casa ─────────────────────────────
+// La liga lleva la huella del archivo: nunca cambia de contenido, así que el
+// navegador la guarda un año. Foto nueva = liga nueva.
+cuenta.get("/foto-perfil/:uid/:archivo", async (c) => {
+  const { uid, archivo } = c.req.param();
+  if (!/^[a-z0-9_]+$/.test(uid) || !/^[0-9a-f]{12}\.jpg$/.test(archivo) || !c.env.MEDIOS) return c.text("", 404);
+  const obj = await c.env.MEDIOS.get(`avatares/${uid}/${archivo}`);
+  if (!obj) return c.text("", 404);
+  return new Response(obj.body, {
+    headers: {
+      "Content-Type": obj.httpMetadata?.contentType || "image/jpeg",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
+});
+
+// ── Los colores ──────────────────────────────────────────────────────────
+cuenta.get("/api/cuenta/tema", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  return c.json({ tema: leerTema(user.tema) });
+});
+
+cuenta.put("/api/cuenta/tema", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const b = await c.req.json<{ letra?: string; fondo?: string } | null>().catch(() => null);
+  // Sin colores = regresar al blanco y negro de la casa.
+  if (!b || (!b.letra && !b.fondo)) {
+    await c.env.DB.prepare("UPDATE users SET tema = NULL WHERE id = ?").bind(user.id).run();
+    return c.json({ ok: true, tema: null });
+  }
+  const letra = limpiarHex(b.letra), fondo = limpiarHex(b.fondo);
+  if (!letra || !fondo) return c.json({ error: "color_invalido" }, 400);
+  const k = contraste(letra, fondo);
+  if (k < CONTRASTE_MINIMO) return c.json({ error: "poco_contraste", contraste: Math.round(k * 100) / 100 }, 400);
+  const tema = { letra, fondo };
+  await c.env.DB.prepare("UPDATE users SET tema = ? WHERE id = ?").bind(JSON.stringify(tema), user.id).run();
+  return c.json({ ok: true, tema });
+});
+
+// ── La sala heredable ────────────────────────────────────────────────────
+async function salaDe(env: Env, userId: string) {
+  return env.DB.prepare("SELECT id, slug FROM rooms WHERE owner_id = ?").bind(userId).first<{ id: string; slug: string }>();
+}
+
+/** Todo lo que el monedero necesita para el cuadro «Tu sala es heredable». */
+cuenta.get("/api/cuenta/heredable", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const sala = await salaDe(c.env, user.id);
+  const correo = normalizarCorreo(user.email);
+  const [heredero, traspaso, paraMi, deMi] = await Promise.all([
+    sala ? c.env.DB.prepare("SELECT email, creado FROM herederos WHERE room_id = ?").bind(sala.id).first<{ email: string; creado: number }>() : null,
+    sala ? c.env.DB.prepare("SELECT para_email, vence FROM traspasos WHERE room_id = ? AND tipo = 'traspaso' AND estado = 'pendiente'").bind(sala.id).first<{ para_email: string; vence: number }>() : null,
+    // Traspasos que me ofrecen a mí.
+    c.env.DB.prepare(
+      `SELECT t.codigo, t.vence, r.slug, u.name AS de FROM traspasos t JOIN rooms r ON r.id = t.room_id JOIN users u ON u.id = t.de_user
+        WHERE t.para_email = ? AND t.tipo = 'traspaso' AND t.estado = 'pendiente' AND t.vence > unixepoch()`
+    ).bind(correo).all<{ codigo: string; vence: number; slug: string; de: string }>(),
+    // Salas de las que soy heredero (y si ya se pueden pedir).
+    c.env.DB.prepare(
+      `SELECT r.slug, u.name AS de, COALESCE(u.last_login, u.created_at) AS ultimo,
+              (SELECT vence FROM traspasos t WHERE t.room_id = r.id AND t.tipo = 'herencia' AND t.estado = 'pendiente') AS pedida_vence
+         FROM herederos h JOIN rooms r ON r.id = h.room_id JOIN users u ON u.id = r.owner_id
+        WHERE h.email = ? AND r.owner_id != ?`
+    ).bind(correo, user.id).all<{ slug: string; de: string; ultimo: number; pedida_vence: number | null }>(),
+  ]);
+  const ahora = Math.floor(Date.now() / 1000);
+  return c.json({
+    sala: sala?.slug ?? null,
+    heredero: heredero?.email ?? null,
+    traspaso: traspaso ? { para: traspaso.para_email, vence: traspaso.vence } : null,
+    me_ofrecen: paraMi.results,
+    heredo: deMi.results.map((h) => ({
+      slug: h.slug, de: h.de, pedida_vence: h.pedida_vence,
+      se_puede_pedir: !h.pedida_vence && ahora - h.ultimo >= DIAS_SIN_ENTRAR * DIA,
+      desde: ahora - h.ultimo >= DIAS_SIN_ENTRAR * DIA ? null : h.ultimo + DIAS_SIN_ENTRAR * DIA,
+    })),
+    reglas: { dias_traspaso: DIAS_TRASPASO, dias_sin_entrar: DIAS_SIN_ENTRAR, dias_aviso: DIAS_AVISO_HERENCIA },
+  });
+});
+
+cuenta.put("/api/cuenta/heredero", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const sala = await salaDe(c.env, user.id);
+  if (!sala) return c.json({ error: "sin_sala" }, 404);
+  const b = await c.req.json<{ email?: string } | null>().catch(() => null);
+  const email = normalizarCorreo(b?.email);
+  if (!email) {
+    await c.env.DB.prepare("DELETE FROM herederos WHERE room_id = ?").bind(sala.id).run();
+    return c.json({ ok: true, heredero: null });
+  }
+  if (!correoValido(email)) return c.json({ error: "correo_invalido" }, 400);
+  if (email === normalizarCorreo(user.email)) return c.json({ error: "es_tu_correo" }, 400);
+  const antes = await c.env.DB.prepare("SELECT email FROM herederos WHERE room_id = ?").bind(sala.id).first<{ email: string }>();
+  await c.env.DB.prepare("INSERT INTO herederos (room_id, email) VALUES (?, ?) ON CONFLICT(room_id) DO UPDATE SET email = excluded.email, creado = unixepoch()")
+    .bind(sala.id, email).run();
+  if (antes?.email !== email) afterResponse(c, sendEmail(c.env.RESEND_API_KEY, { to: email, ...correoHeredero(c.env.APP_URL, user.name, sala.slug) }));
+  return c.json({ ok: true, heredero: email });
+});
+
+cuenta.post("/api/cuenta/traspaso", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const sala = await salaDe(c.env, user.id);
+  if (!sala) return c.json({ error: "sin_sala" }, 404);
+  const b = await c.req.json<{ email?: string } | null>().catch(() => null);
+  const email = normalizarCorreo(b?.email);
+  if (!correoValido(email)) return c.json({ error: "correo_invalido" }, 400);
+  if (email === normalizarCorreo(user.email)) return c.json({ error: "es_tu_correo" }, 400);
+  const t = await crearTraspaso(c.env, { roomId: sala.id, deUser: user.id, paraEmail: email, tipo: "traspaso", dias: DIAS_TRASPASO });
+  afterResponse(c, sendEmail(c.env.RESEND_API_KEY, { to: email, ...correoTraspaso(c.env.APP_URL, user.name, sala.slug, t.codigo) }));
+  return c.json({ ok: true, para: email, vence: t.vence });
+});
+
+cuenta.delete("/api/cuenta/traspaso", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const sala = await salaDe(c.env, user.id);
+  if (sala) await c.env.DB.prepare("UPDATE traspasos SET estado = 'cancelado', resuelto = unixepoch() WHERE room_id = ? AND tipo = 'traspaso' AND estado = 'pendiente'").bind(sala.id).run();
+  return c.json({ ok: true });
+});
+
+/** Lo que ve quien recibe la invitación (sin sesión: solo lo público). */
+cuenta.get("/api/traspasos/:codigo", async (c) => {
+  const t = await c.env.DB.prepare(
+    `SELECT t.estado, t.vence, t.para_email, r.slug, r.title, u.name AS de FROM traspasos t JOIN rooms r ON r.id = t.room_id JOIN users u ON u.id = t.de_user
+      WHERE t.codigo = ? AND t.tipo = 'traspaso'`
+  ).bind(c.req.param("codigo")).first<{ estado: string; vence: number; para_email: string; slug: string; title: string; de: string }>();
+  if (!t) return c.json({ error: "no_existe" }, 404);
+  const user = await currentUser(c);
+  const vigente = t.estado === "pendiente" && t.vence > Date.now() / 1000;
+  return c.json({
+    de: t.de, slug: t.slug, estado: vigente ? "pendiente" : t.estado === "pendiente" ? "vencido" : t.estado, vence: t.vence,
+    sesion: !!user,
+    es_para_ti: !!user && normalizarCorreo(user.email) === t.para_email,
+    tu_sala_tiene_historia: user ? await (async () => { const s = await salaDe(c.env, user.id); return s ? tieneHistoria(c.env.DB, s.id) : false; })() : null,
+  });
+});
+
+cuenta.post("/api/traspasos/:codigo/aceptar", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const t = await c.env.DB.prepare("SELECT * FROM traspasos WHERE codigo = ? AND tipo = 'traspaso'").bind(c.req.param("codigo")).first<Traspaso>();
+  if (!t) return c.json({ error: "no_existe" }, 404);
+  if (t.estado !== "pendiente" || t.vence <= Date.now() / 1000) return c.json({ error: "vencido" }, 410);
+  // Solo la persona a la que se le ofreció, con ese mismo correo.
+  if (normalizarCorreo(user.email) !== t.para_email) return c.json({ error: "otro_correo" }, 403);
+  const r = await ejecutarTraspaso(c.env, t, user.id);
+  if (!r.ok) return c.json({ error: r.error }, 409);
+  afterResponse(c, avisarTraspasoHecho(c.env, t, r, user.id));
+  return c.json({ ok: true, slug: r.slug });
+});
+
+/** El heredero pide la sala: solo si el dueño lleva un año sin entrar. */
+cuenta.post("/api/cuenta/herencia/:slug", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const fila = await c.env.DB.prepare(
+    `SELECT r.id AS room_id, r.slug, r.owner_id, u.name, u.email, COALESCE(u.last_login, u.created_at) AS ultimo, h.email AS heredero
+       FROM rooms r JOIN users u ON u.id = r.owner_id JOIN herederos h ON h.room_id = r.id WHERE r.slug = ?`
+  ).bind(c.req.param("slug")).first<{ room_id: string; slug: string; owner_id: string; name: string; email: string; ultimo: number; heredero: string }>();
+  if (!fila || fila.heredero !== normalizarCorreo(user.email) || fila.owner_id === user.id) return c.json({ error: "no_eres_heredero" }, 403);
+  const ahora = Math.floor(Date.now() / 1000);
+  if (ahora - fila.ultimo < DIAS_SIN_ENTRAR * DIA) return c.json({ error: "todavia_no", desde: fila.ultimo + DIAS_SIN_ENTRAR * DIA }, 409);
+  const ya = await c.env.DB.prepare("SELECT vence FROM traspasos WHERE room_id = ? AND tipo = 'herencia' AND estado = 'pendiente'").bind(fila.room_id).first<{ vence: number }>();
+  if (ya) return c.json({ ok: true, vence: ya.vence });
+  const t = await crearTraspaso(c.env, { roomId: fila.room_id, deUser: fila.owner_id, paraEmail: fila.heredero, tipo: "herencia", dias: DIAS_AVISO_HERENCIA });
+  await c.env.DB.prepare("UPDATE traspasos SET para_user = ? WHERE id = ?").bind(user.id, t.id).run();
+  afterResponse(c, sendEmail(c.env.RESEND_API_KEY, { to: fila.email, ...correoHerenciaPedida(c.env.APP_URL, user.name, fila.slug, t.vence) }));
+  return c.json({ ok: true, vence: t.vence });
+});

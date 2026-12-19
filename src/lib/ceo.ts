@@ -77,11 +77,11 @@ export function paginaCeo(v: string): string {
 <meta property="og:description" content="El producto está hecho. El plan está escrito. Falta la persona. Si al leerlo piensas «por supuesto que soy yo», abajo está la prueba.">
 <meta property="og:type" content="website"><meta property="og:image" content="https://veme.la/og-default.svg">
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0D1117"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${q}"></head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/style.css${q}"></head>
 <body class="app-shell gtm-cuerpo">
 <div class="gtm-hoja ceo-hoja">
   <header class="ceo-cab">
-    <a class="logo" href="/?ver=1"><span>veme<span class="green">.la</span></span></a>
+    <a class="logo" href="/?ver=1"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></a>
     <a class="btn-ghost small ceo-ir" href="#prueba">Ir a la prueba</a>
   </header>
 

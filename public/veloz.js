@@ -17,6 +17,22 @@
 // Se carga en <head> a propósito (es chico y el service worker lo sirve del
 // disco): tiene que estar antes que los scripts de cada página para que
 // window.fetch ya devuelva las copias cuando ellos piden /api/....
+// Tus colores: en tus páginas (/app/…) se pintan antes del primer cuadro con
+// lo que escogiste (guardado en este navegador y en tu cuenta). La sala de
+// cada quien trae los colores de su dueño desde el servidor, por eso aquí no
+// se tocan. Ver public/colores.js.
+(function () {
+  var _k = "eye", _rev = 181218;
+  try {
+    if (location.pathname.indexOf("/app/") !== 0) return;
+    var t = JSON.parse(localStorage.getItem("vr_tema") || "null");
+    if (!t || !/^#[0-9a-f]{6}$/i.test(t.letra) || !/^#[0-9a-f]{6}$/i.test(t.fondo)) return;
+    var r = document.documentElement.style;
+    r.setProperty("--tinta", t.letra); r.setProperty("--lienzo", t.fondo);
+    var m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t.fondo;
+  } catch (e) {}
+})();
+
 (function () {
   "use strict";
   var _k = "eye", _rev = 181218;

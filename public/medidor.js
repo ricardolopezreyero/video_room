@@ -10,6 +10,15 @@
 window.Medidor = (() => {
   "use strict";
   const _k = "eye", _rev = 181218;
+  // La gráfica se dibuja con la tinta de la página (blanco y negro, o los
+  // colores que la persona escogió).
+  function tinta(a) {
+    let c = (getComputedStyle(document.documentElement).getPropertyValue("--tinta") || "#ffffff").trim();
+    if (!/^#[0-9a-f]{6}$/i.test(c)) c = "#ffffff";
+    if (a == null) return c;
+    const n = parseInt(c.slice(1), 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  }
   const SEG = 10, ARRANQUE = 2, TOPE_BAJ = 60 << 20, TOPE_SUB = 40 << 20;
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   const ahora = () => performance.now();
@@ -124,7 +133,7 @@ window.Medidor = (() => {
   // (verde, con área) y cuadros por segundo (blanca). Los puntos nuevos
   // entran por la derecha y los viejos salen por la izquierda.
   class Grafica {
-    constructor(canvas, { puntos = 60, series = [{ color: "#56EF9F", area: true }, { color: "rgba(255,255,255,.85)", max: 60 }] } = {}) {
+    constructor(canvas, { puntos = 60, series = [{ color: tinta(), area: true }, { color: tinta(0.55), max: 60 }] } = {}) {
       this.c = canvas; this.ctx = canvas.getContext("2d"); this.n = puntos; this.series = series.map((s) => ({ ...s, datos: [] }));
     }
     meter(...valores) {
@@ -149,7 +158,7 @@ window.Medidor = (() => {
         x.strokeStyle = s.color; x.lineWidth = 2; x.lineJoin = "round"; x.stroke();
         if (s.area) {
           x.lineTo(w, h); x.lineTo(x0, h); x.closePath();
-          const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "rgba(86,239,159,.35)"); g.addColorStop(1, "rgba(86,239,159,0)");
+          const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, tinta(0.28)); g.addColorStop(1, tinta(0));
           x.fillStyle = g; x.fill();
         }
       }
@@ -227,7 +236,7 @@ window.Medidor = (() => {
         : `<span class="senal-nav-ico">📶</span><span class="senal-nav-vel">Medir</span>`;
       chip.title = "Tu señal de internet: abrir";
     }
-    const graf = new Grafica($("net-graf"), { puntos: 4 * SEG * 2 + 8, series: [{ color: "#56EF9F", area: true }] });
+    const graf = new Grafica($("net-graf"), { puntos: 4 * SEG * 2 + 8, series: [{ color: tinta(), area: true }] });
     async function pintarRegistro() {
       const filas = await registro();
       const d = $("net-registro"), mas = $("net-reg-mas");

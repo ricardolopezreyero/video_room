@@ -61,7 +61,7 @@
       ]);
     }
     tarjeta.innerHTML =
-      '<div class="app-cabeza"><img src="/apple-touch-icon.png?v=1" alt="" width="48" height="48" class="app-icono">' +
+      '<div class="app-cabeza"><img src="/apple-touch-icon.png?v=2" alt="" width="48" height="48" class="app-icono">' +
       '<div><div class="label">veme.la en tu pantalla de inicio</div>' +
       '<p class="muted app-que">Es una SuperLeads.mx app: se guarda desde el navegador, sin tiendas ni descargas, y abre directo a tu sala.</p></div></div>' +
       cuerpo;

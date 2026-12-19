@@ -118,7 +118,7 @@ export function recibosDe(ev: EventoDinero): { viewer: Mail; creator: Mail } {
   const txUrl = `${ev.appUrl}/app/transacciones`;
   const msg = (ev.message ?? "").trim();
   const pdf = ev.pdfUrl
-    ? ` <a href="${escapeHtml(ev.pdfUrl)}" style="color:#1f9d5c; font-weight:700; text-decoration:underline;">Descarga el recibo en PDF</a>: con la hora exacta en grande y las dos fotos, para guardarlo.`
+    ? ` <a href="${escapeHtml(ev.pdfUrl)}" style="color:#0a0a0a; font-weight:700; text-decoration:underline;">Descarga el recibo en PDF</a>: con la hora exacta en grande y las dos fotos, para guardarlo.`
     : "";
   const sello = (otro: string) =>
     `Este mismo folio <strong>${escapeHtml(folio)}</strong> le llegó a <strong>${escapeHtml(otro)}</strong> en su recibo, en este mismo segundo. Para los dos quedó constancia de que estuvieron ahí.${pdf}`;
