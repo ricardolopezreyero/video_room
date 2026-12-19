@@ -261,6 +261,8 @@
       const preg = E.filas.reduce((n, f) => n + (FILTROS.preguntas(f) ? 1 : 0), 0), din = E.filas.reduce((n, f) => n + (f.kind === "dinero" ? f.amount_cents || 0 : 0), 0), mi = E.filas.reduce((n, f) => n + (meMenciona(f) ? 1 : 0), 0);
       const p = chips.querySelector('[data-f="preguntas"] i'), d = chips.querySelector('[data-f="dinero"] i'), m = chips.querySelector('[data-f="mi"] i');
       if (p) p.textContent = preg ? preg : ""; if (d) d.textContent = din ? pesos(din) : ""; if (m) m.textContent = mi ? mi : "";
+      // Un filtro sin nada que filtrar no se enseña: aparece cuando hay algo.
+      for (const [f, n] of [["preguntas", preg], ["dinero", din], ["mi", mi]]) { const b = chips.querySelector(`[data-f="${f}"]`); if (b) b.hidden = !n && E.filtro !== f; }
     }
     const ORDEN = ["todo", "preguntas", "dinero", "creador", "mi"];
     function filtrar(nombre) {
@@ -271,7 +273,8 @@
       if (feed.querySelector(".chat-msg") == null && nombre !== "todo") { const d = document.createElement("div"); d.className = "chat-sep vacio"; const sp = document.createElement("span"); sp.textContent = { preguntas: "Todavía no hay preguntas", dinero: "Todavía nadie ha mandado dinero", creador: "Quien transmite todavía no escribe", mi: "Nadie te ha mencionado todavía" }[nombre]; d.appendChild(sp); feed.appendChild(d); }
       if (o.toast && nombre !== "todo") o.toast({ preguntas: "Solo preguntas", dinero: "Solo dinero", creador: "Solo quien transmite", mi: "Lo tuyo y donde te mencionan" }[nombre] + " · f cambia, Esc quita", 1800);
     }
-    if (chips) chips.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => filtrar(b.dataset.f)));
+    if (chips) chips.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filtrar(b.dataset.f); pintarChips(); }));
+    pintarChips();
 
     /* ── buscar: una barra, un contador y dos flechas ───────────────────── */
     function marcarPalabras(el, palabras) {
@@ -340,7 +343,8 @@
     }
     if ($("chat-lupa")) $("chat-lupa").onclick = () => (busca.hidden ? abrirBusqueda() : cerrarBusqueda());
     if ($("chat-alto")) $("chat-alto").onclick = () => expandir();
-    function expandir(valor) { E.alto = valor == null ? !E.alto : !!valor; panel.classList.toggle("alto", E.alto); $("chat-alto")?.classList.toggle("on", E.alto); if (E.pegado) feed.scrollTop = feed.scrollHeight; }
+    function expandir(valor) { E.alto = valor == null ? !E.alto : !!valor; panel.classList.toggle("alto", E.alto); $("chat-alto")?.classList.toggle("on", E.alto); try { localStorage.setItem("vr_chat_alto", E.alto ? "1" : "0"); } catch {} if (E.pegado) feed.scrollTop = feed.scrollHeight; }
+    try { if (localStorage.getItem("vr_chat_alto") === "1") expandir(true); } catch {}
 
     /* ── toques ─────────────────────────────────────────────────────────── */
     feed.addEventListener("dblclick", (e) => { // doble toque: el creador da like; el público manda un corazón

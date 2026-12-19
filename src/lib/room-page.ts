@@ -102,7 +102,7 @@ export function renderRoomPage(opts: {
     <!-- playsinline: en iPhone, sin esto el video se abre en el reproductor del
          sistema. x-webkit-airplay: deja que Safari ofrezca AirPlay. Sin
          disableRemotePlayback: Chrome puede ofrecer Transmitir. -->
-    <video id="player" playsinline webkit-playsinline autoplay muted x-webkit-airplay="allow"></video>
+    <video id="player" playsinline webkit-playsinline autoplay muted autopictureinpicture x-webkit-airplay="allow"></video>
     <!-- Modo tele: salir con un toque; y si el teléfono está vertical, la pista. -->
     <button id="tv-exit" class="tv-exit" style="display:none" aria-label="Salir del modo tele">✕ Salir de la tele</button>
     <div id="tv-hint" class="tv-hint" style="display:none">📱 Gira tu teléfono: así la tele se llena.</div>
@@ -134,7 +134,6 @@ export function renderRoomPage(opts: {
     <div id="chat-panel" class="chat-panel" style="display:none">
       <div class="chat-panel-header">
         <canvas id="chat-wave" width="360" height="32" title="Audio en vivo"></canvas>
-        <input id="dim-slider" type="range" min="30" max="100" value="100" title="Atenuar el video">
       </div>
       <div id="pinned-msg" class="pinned-msg" style="display:none">
         <span class="pin-icon" aria-hidden="true">📌</span>
@@ -163,7 +162,7 @@ export function renderRoomPage(opts: {
       </div>
       <div class="chat-input-row">
         <input id="chat-input" maxlength="240" placeholder="Escribe un comentario…" autocomplete="off" enterkeyhint="send">
-        <button id="btn-chat-send" title="Enviar (Enter)">➤</button>
+        <button id="btn-chat-send" title="Enviar (Enter)" aria-label="Enviar">➤</button>
       </div>
       <p class="chat-privacy-note">🔒 Nada se graba — se borra al cerrar la sala.</p>
       <p id="teclas-pista" class="teclas-pista" hidden><kbd>c</kbd> escribir · <kbd>/</kbd> buscar · <kbd>End</kbd> en vivo · <kbd>?</kbd> todas las teclas</p>
@@ -174,7 +173,15 @@ export function renderRoomPage(opts: {
       <iframe id="call-frame" class="call-frame" allow="autoplay; fullscreen" title="Sala de la otra persona"></iframe>
       <button id="call-close" class="call-close" aria-label="Terminar llamada" title="Cerrar la sala de la otra persona">✕</button>
     </div>
-    <div id="viewer-presence" class="viewer-presence" style="display:none">🟢 <span id="presence-count">0</span> en la sala<span id="viewer-quality" class="stream-quality"></span></div>
+    <!-- Arriba, para quien ve: de quién es la sala, cuánto lleva en vivo y
+         cuántos están. Un toque abre la señal en vivo. -->
+    <div id="viewer-presence" class="viewer-presence" style="display:none">
+      <span class="vp-punto" aria-hidden="true"></span>
+      <span id="vp-titulo" class="vp-titulo"></span>
+      <span id="vp-tiempo" class="vp-tiempo"></span>
+      <span class="vp-gente" title="Personas en la sala">👁 <span id="presence-count">0</span></span>
+      <span id="viewer-quality" class="stream-quality"></span>
+    </div>
     <!-- La palabra: fichas de quienes hablan (voz, o voz y cámara) y, para el
          creador, las manos levantadas con el botón de dar la palabra. -->
     <!-- Señal en vivo: se abre tocando la calidad de arriba o con «i». -->

@@ -87,6 +87,7 @@
   let republishTimer = null;
   let republicando = false;
   let roomTitle = "";
+  let salaDesdeMs = 0; // cuándo empezó la transmisión en vivo (para el reloj de quien ve)
   let viewerSessionId = null;
   let videoMid = null;
   let simulcastViewer = false;
@@ -105,6 +106,34 @@
   let shownHeartHintToast = false;
   let shownPrivacyToast = false;
   let handRaised = false;
+  // Lo que el espectador acomoda para ver (se queda para la próxima vez).
+  let brillo = Math.min(100, Math.max(30, Number(localStorage.getItem("vr_brillo")) || 100));
+  // Fondo del chat: 0 % transparente, 50 % como venía, 100 % sólido.
+  let fondoChat = (() => { const v = Number(localStorage.getItem("vr_chat_fondo")); return Number.isFinite(v) && localStorage.getItem("vr_chat_fondo") !== null ? Math.min(100, Math.max(0, v)) : 50; })();
+  function aplicarFondoChat(v) {
+    fondoChat = Math.min(100, Math.max(0, Math.round(v)));
+    const p = $("chat-panel");
+    if (p) { p.style.setProperty("--cf", String(fondoChat / 50)); p.classList.toggle("sin-fondo", fondoChat < 20); }
+  }
+  // La fila del slider, igual en la hoja de quien ve y en la de quien transmite.
+  function filaFondoChat() {
+    return `<div class="vista-tit">Fondo del chat <output id="chat-fondo-n"></output></div>
+      <input type="range" id="chat-fondo" class="rango-chat" min="0" max="100" step="1" aria-label="Fondo del chat: transparente a sólido">
+      <div class="rango-extremos"><span>Transparente</span><span>Sólido</span></div>`;
+  }
+  function armarFondoChat(sheet) {
+    const r = sheet.querySelector("#chat-fondo"), n = sheet.querySelector("#chat-fondo-n");
+    if (!r) return;
+    const pintar = () => { r.value = String(fondoChat); n.textContent = `${fondoChat} %`; r.style.setProperty("--p", `${fondoChat}%`); };
+    r.addEventListener("input", () => { aplicarFondoChat(Number(r.value)); pintar(); });
+    r.addEventListener("change", () => {
+      try { localStorage.setItem("vr_chat_fondo", String(fondoChat)); } catch {}
+      toast(`💬 Fondo del chat ${fondoChat} % · se queda para la próxima vez`, 2000);
+    });
+    pintar();
+  }
+  let miPase = null; // lo que contestó /pass al entrar: hasta cuándo vale, cortesía, miembro
+  let relojVistaTimer = null;
   let handRaiseTimer = null;
 
   // Las tres calidades que puede pedir un espectador (alta/media/baja) las
@@ -144,6 +173,24 @@
     };
     tick();
     liveTimerInterval = setInterval(tick, 1000);
+  }
+
+  // El mismo reloj, para quien ve: «🔴 12:34» junto al nombre de la sala.
+  function relojEspectador(startedAtMs) {
+    clearInterval(relojVistaTimer);
+    const el = $("vp-tiempo");
+    if (!el || !startedAtMs) return;
+    const tick = () => {
+      const t = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+      const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = String(t % 60).padStart(2, "0");
+      el.textContent = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+    };
+    tick();
+    relojVistaTimer = setInterval(tick, 1000);
+  }
+  function aplicarBrillo(v) {
+    brillo = Math.min(100, Math.max(30, Math.round(v)));
+    player.style.filter = brillo >= 100 ? "" : `brightness(${brillo}%)`;
   }
 
   // Cada corazón (doble-tap en el video) se ve como una animación flotando
@@ -773,6 +820,7 @@
       if (monto >= 1000 && monto <= 500000) { input.value = ""; openTipSheet({ monto, mensaje: (dinero[2] || "").trim() }); return; }
     }
     input.value = "";
+    if (window.__pintarEnviar) window.__pintarEnviar();
     const res = await api(`/api/rooms/${slug}/comment`, { body: { text } });
     if (res.error === "sin_pase") toast("Necesitas un pase vigente para comentar.");
     else if (res.error === "sala_cerrada") toast("La sala ya cerró.");
@@ -782,6 +830,7 @@
   }
 
   function revealChatUI() {
+    aplicarFondoChat(fondoChat);
     $("btn-chat").style.display = "flex";
     $("chat-panel").style.display = chatVisible ? "flex" : "none";
     $("btn-chat").classList.toggle("active", chatVisible);
@@ -1151,12 +1200,145 @@
       .filter(([id]) => { const b = $(id); return b && b.style.display !== "none"; });
     const sheet = document.createElement("div");
     sheet.className = "sheet";
-    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button>${isOwner && micTrackCrudo ? `<button data-id="voz"><span>🎚️</span>Tu voz</button>` : ""}${isOwner && cameraTrack ? `<button data-id="invitar"><span>📣</span>Invitar a los que no han entrado</button>` : ""}</div><button id="mas-cerrar">Cerrar</button></div>`;
+    sheet.innerHTML = `<div class="sheet-inner"><h3>Más controles</h3><div class="mas-grid">${items.map(([id, ic, n]) => `<button data-id="${id}"><span>${ic}</span>${n}</button>`).join("")}<button data-id="senal"><span>📶</span>Señal en vivo</button>${isOwner && micTrackCrudo ? `<button data-id="voz"><span>🎚️</span>Tu voz</button>` : ""}${isOwner && cameraTrack ? `<button data-id="invitar"><span>📣</span>Invitar a los que no han entrado</button>` : ""}</div><div class="vista-hoja mas-fondo">${filaFondoChat()}</div><button id="mas-cerrar">Cerrar</button></div>`;
     document.body.appendChild(sheet);
+    armarFondoChat(sheet);
     const cerrar = () => sheet.remove();
     sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
     sheet.querySelector("#mas-cerrar").onclick = cerrar;
     sheet.querySelectorAll(".mas-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (b.dataset.id === "senal") abrirSenal(); else if (b.dataset.id === "voz") abrirHojaVoz(vozCreador, micTrackCrudo); else if (b.dataset.id === "invitar") abrirHojaInvitar(); else $(b.dataset.id).click(); }; });
+  }
+
+  // ---- «⋯» de quien ve: Tu vista ----
+  // Todo lo que no es dinero, mano o chat vive aquí, en una sola hoja: su
+  // pase, la calidad, el brillo y las acciones (sonido, ventanita, pantalla
+  // completa, tele, compartir, señal, teclas, salir). Cada cambio se nota
+  // (verde, aviso) y lo que se ajusta se queda para la próxima vez.
+  const CALIDADES = [
+    ["auto", "Auto", "La mejor que aguante tu internet, sin trabarse."],
+    ["high", "Alta", "Máxima nitidez. Pide buen internet."],
+    ["medium", "Media", "Nítida y ligera a la vez."],
+    ["low", "Baja", "Ahorra datos; ideal con datos del celular."],
+    ["off", "Solo audio", "Como radio: sin video y casi sin datos."],
+  ];
+  function abrirHojaVista() {
+    const pase = miPase && miPase.cortesia ? "🎟️ Cortesía de la casa. Sales y vuelves cuando quieras."
+      : miPase && miPase.member ? "🪪 Entras como miembro, sin pagar la hora."
+      : miPase && miPase.expires_at ? `🎟️ Tu hora vale hasta las <b>${horaCDMX(miPase.expires_at)}</b>; sales y vuelves sin pagar de nuevo.` : "";
+    const hayPip = !!((document.pictureInPictureEnabled && !player.disablePictureInPicture) || typeof player.webkitSetPresentationMode === "function");
+    const sheet = document.createElement("div");
+    sheet.className = "sheet";
+    sheet.innerHTML = `<div class="sheet-inner vista-hoja">
+      <h3>Tu vista</h3>
+      ${pase ? `<p class="vista-pase">${pase}</p>` : ""}
+      <div class="vista-tit">Calidad del video</div>
+      <div class="vista-chips" id="vista-cal">${CALIDADES.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
+      <p class="vista-desc" id="vista-cal-desc"></p>
+      <div class="vista-tit">Brillo <output id="vista-brillo-n"></output></div>
+      <input type="range" id="vista-brillo" min="30" max="100" step="1" aria-label="Brillo del video">
+      ${filaFondoChat()}
+      <div class="vista-grid">
+        <button type="button" data-a="sonido"><span></span><b></b></button>
+        ${hayPip ? `<button type="button" data-a="pip"><span>🖼️</span><b>Ventanita</b></button>` : ""}
+        <button type="button" data-a="completa"><span>⛶</span><b></b></button>
+        <button type="button" data-a="tele"><span>📺</span><b>En la tele</b></button>
+        <button type="button" data-a="compartir"><span>🔗</span><b>Compartir</b></button>
+        <button type="button" data-a="senal"><span>📶</span><b>Señal</b></button>
+        ${window.ChatVivo && ChatVivo.ESCRITORIO ? `<button type="button" data-a="teclas"><span>⌨️</span><b>Teclas</b></button>` : ""}
+        <button type="button" data-a="salir" class="salir"><span>🚪</span><b>Salir</b></button>
+      </div>
+      <button id="mas-cerrar">Listo</button></div>`;
+    document.body.appendChild(sheet);
+    requestAnimationFrame(() => sheet.classList.add("abierta"));
+    const cerrar = () => sheet.remove();
+    sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
+    sheet.querySelector("#mas-cerrar").onclick = cerrar;
+    const q = (s) => sheet.querySelector(s);
+
+    const pintarCal = () => {
+      sheet.querySelectorAll("#vista-cal button").forEach((b) => b.classList.toggle("on", b.dataset.v === qualityPref));
+      const c = CALIDADES.find(([v]) => v === qualityPref);
+      q("#vista-cal-desc").textContent = c ? c[2] : "";
+    };
+    sheet.querySelectorAll("#vista-cal button").forEach((b) => (b.onclick = () => {
+      if (b.dataset.v === qualityPref) return;
+      elegirCalidad(b.dataset.v);
+      pintarCal();
+      buzz(8); // el aviso («Calidad: …» o si no se pudo) lo da switchQuality
+    }));
+    pintarCal();
+
+    const rango = q("#vista-brillo"), salida = q("#vista-brillo-n");
+    const pintarBrillo = () => {
+      rango.value = String(brillo);
+      salida.textContent = `${brillo} %`;
+      rango.style.setProperty("--p", `${((brillo - 30) / 70) * 100}%`);
+    };
+    rango.addEventListener("input", () => { aplicarBrillo(Number(rango.value)); pintarBrillo(); });
+    rango.addEventListener("change", () => {
+      try { localStorage.setItem("vr_brillo", String(brillo)); } catch {}
+      toast(`☀️ Brillo ${brillo} % · se queda para la próxima vez`, 2000);
+    });
+    pintarBrillo();
+    armarFondoChat(sheet);
+
+    const pintarAcciones = () => {
+      const s = q('[data-a="sonido"]');
+      s.querySelector("span").textContent = player.muted ? "🔇" : "🔊";
+      s.querySelector("b").textContent = player.muted ? "Sin sonido" : "Sonido";
+      s.classList.toggle("off", player.muted);
+      const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      const c = q('[data-a="completa"]');
+      c.querySelector("b").textContent = fs ? "Salir de pantalla completa" : "Pantalla completa";
+      c.classList.toggle("on", fs);
+    };
+    pintarAcciones();
+    let confirmarSalir = null;
+    sheet.querySelectorAll(".vista-grid button").forEach((b) => (b.onclick = async () => {
+      const a = b.dataset.a;
+      buzz(8);
+      if (a === "sonido") {
+        player.muted = !player.muted;
+        if (!player.muted) player.play().catch(() => {});
+        pintarAcciones();
+        toast(player.muted ? "🔇 Sala en silencio. Tú sigues adentro." : "🔊 Con sonido.", 2000);
+      } else if (a === "pip") {
+        try {
+          if (document.pictureInPictureElement) await document.exitPictureInPicture();
+          else if (player.requestPictureInPicture) await player.requestPictureInPicture();
+          else player.webkitSetPresentationMode("picture-in-picture");
+          cerrar();
+          toast("🖼️ El video sigue en una ventanita aunque cambies de app.", 3500);
+        } catch { toast("Tu navegador no deja la ventanita ahorita. Intenta con el video corriendo.", 3500); }
+      } else if (a === "completa") {
+        const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        pantallaCompleta(!fs);
+        cerrar();
+      } else if (a === "tele") { cerrar(); abrirHojaTele(); }
+      else if (a === "compartir") {
+        const url = `${location.origin}/${slug}`;
+        try {
+          if (navigator.share) { await navigator.share({ title: roomTitle, text: `${roomTitle} está en vivo`, url }); }
+          else { await navigator.clipboard.writeText(url); toast("🔗 Link de la sala copiado. Pégalo donde quieras.", 2600); }
+        } catch {}
+      } else if (a === "senal") { cerrar(); abrirSenal(); }
+      else if (a === "teclas") { cerrar(); $("chat-teclas") && $("chat-teclas").click(); }
+      else if (a === "salir") {
+        if (!confirmarSalir) {
+          b.querySelector("b").textContent = "Toca otra vez";
+          b.classList.add("confirmando");
+          confirmarSalir = setTimeout(() => { confirmarSalir = null; b.querySelector("b").textContent = "Salir"; b.classList.remove("confirmando"); }, 4000);
+          return;
+        }
+        clearTimeout(confirmarSalir);
+        cerrar();
+        const vuelta = miPase && miPase.expires_at && !miPase.cortesia && !miPase.member ? ` Puedes volver sin pagar hasta las ${horaCDMX(miPase.expires_at)}.` : "";
+        toast(`👋 Saliste de la sala.${vuelta}`, 3000);
+        try { if (pc) pc.close(); } catch {}
+        player.srcObject = null;
+        setTimeout(() => { location.href = "/"; }, 1400);
+      }
+    }));
   }
 
   // ---- 📣 Invitar a los que no han entrado ----
@@ -2699,19 +2881,21 @@
   function setupQualitySelector() {
     const select = $("quality-select");
     select.value = qualityPref;
-    select.style.display = "inline-block";
-    select.onchange = () => {
-      qualityPref = select.value;
-      localStorage.setItem("vr_quality", qualityPref);
-      clearTimeout(rampUpTimer);
-      if (qualityPref === "auto") {
-        startViewerQualityMonitor();
-        switchQuality(targetTierForPref());
-      } else {
-        stopViewerQualityMonitor();
-        switchQuality(qualityPref);
-      }
-    };
+    select.onchange = () => elegirCalidad(select.value);
+  }
+  function elegirCalidad(v) {
+    if (v === qualityPref) return;
+    qualityPref = v;
+    $("quality-select").value = v;
+    localStorage.setItem("vr_quality", qualityPref);
+    clearTimeout(rampUpTimer);
+    if (qualityPref === "auto") {
+      startViewerQualityMonitor();
+      switchQuality(targetTierForPref());
+    } else {
+      stopViewerQualityMonitor();
+      switchQuality(qualityPref);
+    }
   }
 
   function stopViewerQualityMonitor() {
@@ -2887,6 +3071,21 @@
     if (!isOwner && pc && pc.connectionState !== "connected" && !sessionEnded) reconectarEspectador("online");
   });
 
+  // Quien ve: Dinero, Mano, Chat y «⋯» (calidad, brillo, tele, ventanita,
+  // compartir, señal, salir). La barra de arriba dice de quién es la sala.
+  function mostrarVistaEspectador() {
+    showControlsWithEntrance();
+    revealChatUI();
+    setupQualitySelector();
+    document.body.classList.add("espectador");
+    $("btn-tv").style.display = "none";
+    $("btn-mas").style.display = "flex";
+    $("vp-titulo").textContent = roomTitle;
+    relojEspectador(salaDesdeMs);
+    aplicarBrillo(brillo);
+    viewerPresenceEl.style.display = "flex";
+  }
+
   async function startSubscribing() {
     pausarDescargas();
     updateConnecting("Conectando con la transmisión…");
@@ -2907,10 +3106,7 @@
     hideOverlaySmoothly();
     pedirWakeLock(); // viendo, el teléfono tampoco se duerme
     if (modoTvAuto) setTimeout(entrarTv, 600);
-    showControlsWithEntrance();
-    revealChatUI();
-    setupQualitySelector();
-    viewerPresenceEl.style.display = "flex";
+    mostrarVistaEspectador();
 
     // Arrancamos bajo para que la entrada sea rápida, y subimos a la calidad
     // objetivo (1080p por default, vía "Auto") en cuanto ya hay imagen fluyendo.
@@ -2924,7 +3120,7 @@
     // corazón — se avisa una sola vez, ya con imagen en pantalla.
     if (!shownHeartHintToast) {
       shownHeartHintToast = true;
-      setTimeout(() => toast("💡 Doble toque en el video para mandar un corazón ❤️", 5000), 3000);
+      setTimeout(() => toast("💡 Manda un corazón con ❤️ junto al chat o con doble toque en el video", 5000), 3000);
     }
   }
 
@@ -3042,6 +3238,7 @@
     }
     if (status.error) return;
     roomTitle = status.room.title || "";
+    if (status.live_session && status.live_session.started_at) salaDesdeMs = status.live_session.started_at * 1000;
 
     connectWs();
 
@@ -3104,9 +3301,6 @@
       $("btn-enter").style.display = "none";
       $("btn-notify").style.display = "none";
       $("btn-start").style.display = isLive ? "none" : "block";
-      // El slider de "atenuar video" es para que un espectador ajuste lo que
-      // ve — no aplica a quien transmite.
-      $("dim-slider").style.display = "none";
       // Ver quién está conectado (ordenado por donación) es solo del creador
       // — reusa el mismo conteo que ya tenía en el studio-bar como entrada.
       viewerCountEl.classList.add("clickable");
@@ -3133,6 +3327,7 @@
       }
       if (res.error === "sala_cerrada") { endConnecting(); return toast("La sala cerró hace un momento. No se te cobró nada."); }
       if (res.error) { endConnecting(); return toast("No se pudo entrar. No se te cobró nada; intenta de nuevo."); }
+      miPase = res;
       reabrirWs();
       await startSubscribing();
       if (res.charged && res.expires_at) toast(`🎟️ Adentro. Tu hora vale hasta las ${horaCDMX(res.expires_at)}; puedes salir y volver. Tu recibo va en camino a tu correo.`, 6500);
@@ -3195,7 +3390,7 @@
     guarded($("btn-fx"), async () => abrirHojaEfectos());
     guarded($("btn-audio"), async () => abrirHojaAudio());
     guarded($("btn-tv"), async () => abrirHojaTele());
-    guarded($("btn-mas"), async () => abrirHojaMas());
+    guarded($("btn-mas"), async () => (isOwner ? abrirHojaMas() : abrirHojaVista()));
     $("tv-exit").addEventListener("click", salirTv);
     player.addEventListener("pointerdown", () => { if (modoTv) mostrarSalirTv(); }, { passive: true });
     // ?modo=tv (una tele con navegador, o un link pensado para ella): al
@@ -3237,6 +3432,11 @@
     });
     guarded($("btn-chat-send"), async () => {
       if (!me) return requireLogin();
+      if (!isOwner && !$("chat-input").value.trim()) {
+        if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "heart" }));
+        buzz(8);
+        return;
+      }
       await sendComment();
     });
     $("chat-input").addEventListener("keydown", (e) => {
@@ -3303,10 +3503,18 @@
     $("teclas-close").onclick = () => { $("teclas-sheet").style.display = "none"; };
     $("teclas-sheet").addEventListener("click", (ev) => { if (ev.target.id === "teclas-sheet") $("teclas-sheet").style.display = "none"; });
     if ($("chat-teclas")) $("chat-teclas").onclick = abrirTeclas;
-    $("dim-slider").addEventListener("input", (e) => {
-      const val = Number(e.target.value);
-      player.style.filter = val >= 100 ? "" : `brightness(${val}%)`;
-    });
+    // ❤️ / ➤ en el mismo botón: con la caja vacía manda un corazón; en
+    // cuanto escribes, se vuelve «enviar». (Quien transmite solo envía.)
+    const enviarBtn = $("btn-chat-send");
+    window.__pintarEnviar = () => {
+      const vacio = !isOwner && !$("chat-input").value.trim();
+      enviarBtn.textContent = vacio ? "❤️" : "➤";
+      enviarBtn.classList.toggle("corazon", vacio);
+      enviarBtn.title = vacio ? "Mandar un corazón (h)" : "Enviar (Enter)";
+      enviarBtn.setAttribute("aria-label", vacio ? "Mandar un corazón" : "Enviar");
+    };
+    $("chat-input").addEventListener("input", window.__pintarEnviar);
+    window.__pintarEnviar();
   }
 
   init();
@@ -3331,6 +3539,9 @@
       estado: () => ({ isOwner, effectiveTier, viewerCap, colchonMs, simulcastViewer, reconectando, ownerOfflineSince, codecNombre, peldano: motor && motor.actual, escalera: motor && motor.peld, audio: motorAudio && { modo: motorAudio.modo, elegido: motorAudio.elegido, procesado: motorAudio.procesado, nivel: motorAudio.nivel() }, filtro: filtro && { nombre: filtro.nombre, activo: filtro.activo }, chat: chat && chat.estado() }),
       chat: () => chat,
       hojaDinero: (o) => openTipSheet(o || {}),
+      // La vista de quien ve, sin servidor de video (el video lo pone la prueba).
+      comoEspectador: (pase) => { miPase = pase || miPase; overlay.style.display = "none"; document.body.classList.remove("puerta"); mostrarVistaEspectador(); },
+      vista: () => abrirHojaVista(),
       despedida: () => despedidaSuave(),
       // La palabra, para probar acomodos sin un invitado real: una ficha
       // falsa (sin conexión) que entra a la misma lista que las de verdad.

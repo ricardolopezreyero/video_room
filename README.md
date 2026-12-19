@@ -285,6 +285,19 @@ Audio; «Directo» se salta todo (0 ms).
   El invitado lo abre con 🎚️ en su barra; el creador, en ⋯ → «Tu voz»
   (cuando no está en plática, se guarda y se usa al dar la palabra).
 
+**Quien ve: simple y completo.** Arriba una sola pastilla: punto rojo, el
+nombre de la sala, cuánto lleva en vivo y cuántos están (un toque abre la
+señal). Abajo cuatro botones: 💵 Dinero, 🎤 Mano, 💬 Chat y ⋯. En el chat, el
+botón de enviar es ❤️ mientras la caja está vacía (manda un corazón) y ➤ en
+cuanto escribes; los filtros del chat solo aparecen cuando hay algo que
+filtrar. En ⋯ → «Tu vista»: hasta qué hora vale su pase, la calidad (Auto,
+Alta, Media, Baja, Solo audio), el brillo, el fondo del chat (de
+transparente a sólido; con poco fondo las letras llevan sombra), sonido,
+ventanita (el video sigue al cambiar de app), pantalla completa, tele,
+compartir la sala, señal, teclas y salir (dos toques). Calidad, brillo,
+fondo del chat, chat abierto y chat grande se quedan para la próxima vez. El
+fondo del chat también está en el ⋯ de quien transmite.
+
 **Lo que el creador acomoda se queda.** En este aparato y por sala: el lugar
 y tamaño de la 1.ª a la 4.ª persona que toma la palabra, fichas o mesa, la
 cámara (frontal o trasera) y si el chat va abierto. La siguiente vez cada
