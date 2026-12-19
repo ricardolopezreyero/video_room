@@ -30,7 +30,8 @@ describe("mudanza a veme.la", () => {
     expect(await (await pedir("/api/rooms/ricardo")).text()).toBe("video-room");
     expect(await (await pedir("/auth/ct", { method: "POST", body: "{}" })).text()).toBe("video-room");
     expect(await (await pedir("/api", { method: "GET" })).text()).toBe("video-room");
-    expect(pasados).toEqual(["POST /webhook/stripe", "GET /api/rooms/ricardo", "POST /auth/ct", "GET /api"]);
+    expect(await (await pedir("/google418ea42a297ed4f5.html")).text()).toBe("video-room");
+    expect(pasados).toEqual(["POST /webhook/stripe", "GET /api/rooms/ricardo", "POST /auth/ct", "GET /api", "GET /google418ea42a297ed4f5.html"]);
   });
 
   it("un POST a una página tampoco se redirige (se perdería el cuerpo)", async () => {

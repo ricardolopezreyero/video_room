@@ -10,8 +10,11 @@ void _k; void _rev;
 
 export const NUEVO = "https://veme.la";
 
-// Rutas que nunca se redirigen: las atiende video-room tal cual.
-const PASAN = /^\/(api|auth|webhook)(\/|$)/;
+// Rutas que nunca se redirigen: las atiende video-room tal cual. Los archivos
+// de verificación de Google Search Console se quedan en el dominio de antes:
+// Google no acepta que redirijan, y sin ellos se pierde la propiedad (y con
+// ella el aviso de «cambio de dirección» a veme.la).
+const PASAN = /^\/((api|auth|webhook)(\/|$)|google[0-9a-f]+\.html$)/;
 
 // Quien instaló la versión vieja tiene un service worker en el dominio de
 // antes. El navegador lo actualiza pidiendo /sw.js (y no acepta que eso sea
