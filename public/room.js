@@ -1212,7 +1212,7 @@
   // ---- «⋯» de quien ve: Tu vista ----
   // Una pantalla de ajustes: arriba su pase; luego dos bloques separados,
   // 🎥 Video (prender/apagar y la calidad) y 🔊 Sonido (silenciar, volumen y
-  // cómo suena); después la pantalla (brillo y fondo del chat) y las
+  // la calidad: alta o media); después la pantalla (brillo y fondo del chat) y las
   // acciones. ✕ arriba y «Listo» abajo. Lo que se ajusta se queda.
   const CALIDADES = [
     ["auto", "Auto", "La mejor que aguante tu internet, sin trabarse."],
@@ -1220,11 +1220,11 @@
     ["medium", "Media", "Nítida y ligera a la vez."],
     ["low", "Baja", "Ahorra datos; ideal con datos del celular."],
   ];
-  const SONIDOS = [
-    ["natural", "Natural", "Tal cual llega, sin tocar nada."],
-    ["clara", "Voz clara", "Cada palabra más nítida; ideal con bocina de teléfono o con ruido alrededor."],
-    ["noche", "Noche", "Iguala lo bajito y lo fuerte: oyes todo con volumen bajo."],
+  const AUDIOS = [
+    ["alta", "Alta", "Hasta 128 kb/s: la voz y la música con todo su detalle."],
+    ["media", "Media", "48 kb/s: se oye bien con internet flojo o con datos del celular."],
   ];
+
   function abrirHojaVista() {
     const pase = miPase && miPase.cortesia ? "🎟️ Cortesía de la casa. Sales y vuelves cuando quieras."
       : miPase && miPase.member ? "🪪 Entras como miembro, sin pagar la hora."
@@ -1245,7 +1245,8 @@
           <div class="vb-cab"><span><i>🔊</i>Sonido</span><button type="button" class="interruptor" id="vb-audio-on" role="switch" aria-label="Sonido"></button></div>
           <div class="vb-vol"><span class="vb-bocina" id="vb-bocina">🔉</span><input type="range" id="vb-vol" min="0" max="100" step="1" aria-label="Volumen"><output id="vb-vol-n"></output></div>
           <p class="vista-desc vb-nota" id="vb-vol-nota" hidden>En iPhone el volumen va con los botones del teléfono.</p>
-          <div class="vista-chips" id="vista-son">${SONIDOS.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
+          <div class="vista-tit">Calidad del sonido</div>
+          <div class="vista-chips" id="vista-son">${AUDIOS.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
           <p class="vista-desc" id="vista-son-desc"></p>
         </section>
       </div>
@@ -1301,9 +1302,9 @@
       q("#vb-bocina").textContent = !on || volumen === 0 ? "🔇" : volumen < 40 ? "🔈" : volumen < 75 ? "🔉" : "🔊";
       const r = q("#vb-vol"); r.value = String(volumen); r.style.setProperty("--p", `${volumen}%`); r.disabled = !on;
       q("#vb-vol-n").textContent = `${volumen} %`;
-      q("#vb-vol-nota").hidden = volumenNativo() || sonidoModo !== "natural";
-      sheet.querySelectorAll("#vista-son button").forEach((b) => { b.classList.toggle("on", b.dataset.v === sonidoModo); b.disabled = !on; });
-      const c = SONIDOS.find(([v]) => v === sonidoModo);
+      q("#vb-vol-nota").hidden = volumenNativo();
+      sheet.querySelectorAll("#vista-son button").forEach((b) => { b.classList.toggle("on", b.dataset.v === audioCalidad); b.disabled = !on; });
+      const c = AUDIOS.find(([v]) => v === audioCalidad);
       q("#vista-son-desc").textContent = on ? (c ? c[2] : "") : "En silencio: sigues adentro y el chat sigue vivo.";
     };
     q("#vb-audio-on").onclick = () => {
@@ -1314,12 +1315,8 @@
     q("#vb-vol").addEventListener("input", (e) => { volumen = Number(e.target.value); aplicarSonido(); pintarAudio(); });
     q("#vb-vol").addEventListener("change", () => { try { localStorage.setItem("vr_volumen", String(volumen)); } catch {} toast(`🔊 Volumen ${volumen} % · se queda para la próxima vez`, 1800); });
     sheet.querySelectorAll("#vista-son button").forEach((b) => (b.onclick = () => {
-      if (b.dataset.v === sonidoModo) return;
-      sonidoModo = b.dataset.v;
-      try { localStorage.setItem("vr_sonido", sonidoModo); } catch {}
-      aplicarSonido(); pintarAudio(); buzz(8);
-      const c = SONIDOS.find(([v]) => v === sonidoModo);
-      toast(`🔊 ${c[1]} · ${c[2]}`, 2400);
+      if (b.dataset.v === audioCalidad) return;
+      buzz(8); elegirAudio(b.dataset.v); pintarAudio();
     }));
     pintarAudio();
 
@@ -1412,54 +1409,35 @@
     }
   }
 
-  // ---- Sonido de quien ve: silencio, volumen y modo ----
-  // Natural va directo del video (cero retraso). «Voz clara» y «Noche» pasan
-  // la voz por Web Audio (filtros y compresor, sin mirar adelante) y el video
-  // queda mudo para que no suene doble.
+  // ---- Sonido de quien ve: silencio, volumen y calidad ----
+  // El sonido del creador no se toca: quien ve solo lo silencia, le sube o
+  // baja, y elige cuál de las dos versiones que manda la transmisión quiere
+  // oír (alta, hasta 128 kb/s, o media, 48 kb/s).
   let silenciado = false;
   let volumen = (() => { const v = Number(localStorage.getItem("vr_volumen")); return localStorage.getItem("vr_volumen") !== null && Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100; })();
-  let sonidoModo = ["natural", "clara", "noche"].includes(localStorage.getItem("vr_sonido")) ? localStorage.getItem("vr_sonido") : "natural";
-  let sonido = null; // { ctx, track, gain }
+  let audioCalidad = localStorage.getItem("vr_audio_calidad") === "media" ? "media" : "alta";
   function volumenNativo() {
     try { const v = player.volume; player.volume = v === 0.5 ? 0.6 : 0.5; const ok = player.volume !== v; player.volume = v; return ok; } catch { return false; }
   }
-  function soltarSonido() { if (sonido) { try { sonido.ctx.close(); } catch {} sonido = null; } }
   function aplicarSonido() {
     if (isOwner) { player.muted = false; return; }
-    const t = player.srcObject && player.srcObject.getAudioTracks ? player.srcObject.getAudioTracks()[0] : null;
-    if (sonidoModo === "natural" || !t) {
-      soltarSonido();
-      player.muted = silenciado;
-      try { player.volume = volumen / 100; } catch {}
-      return;
-    }
-    if (!sonido || sonido.track !== t || sonido.modo !== sonidoModo) {
-      soltarSonido();
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
-        const fuente = ctx.createMediaStreamSource(new MediaStream([t]));
-        const nodos = [];
-        const bq = (type, f, g, Q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; if (g != null) n.gain.value = g; if (Q) n.Q.value = Q; nodos.push(n); return n; };
-        const comp = ctx.createDynamicsCompressor();
-        let compensa = 1;
-        if (sonidoModo === "clara") {
-          bq("highpass", 110); bq("peaking", 300, -2, 0.9); bq("peaking", 3200, 4.5, 1); bq("highshelf", 7500, 2);
-          comp.threshold.value = -26; comp.ratio.value = 3; comp.knee.value = 10; comp.attack.value = 0.003; comp.release.value = 0.2; compensa = 1.5;
-        } else {
-          bq("highpass", 80);
-          comp.threshold.value = -38; comp.ratio.value = 8; comp.knee.value = 12; comp.attack.value = 0.002; comp.release.value = 0.25; compensa = 2.4;
-        }
-        nodos.push(comp);
-        const gain = ctx.createGain();
-        nodos.push(gain);
-        let previo = fuente; for (const n of nodos) { previo.connect(n); previo = n; }
-        gain.connect(ctx.destination);
-        ctx.resume().catch(() => {});
-        sonido = { ctx, track: t, gain, modo: sonidoModo, compensa };
-      } catch { sonido = null; sonidoModo = "natural"; player.muted = silenciado; return; }
-    }
-    player.muted = true;
-    sonido.gain.gain.setTargetAtTime(silenciado ? 0 : (volumen / 100) * sonido.compensa, sonido.ctx.currentTime, 0.03);
+    player.muted = silenciado;
+    try { player.volume = volumen / 100; } catch {}
+  }
+  // Cambiar la versión del audio es volver a suscribirse con la misma capa
+  // de video; el video no se apaga mientras tanto.
+  async function elegirAudio(v) {
+    if (v === audioCalidad) return;
+    audioCalidad = v;
+    try { localStorage.setItem("vr_audio_calidad", v); } catch {}
+    const nombre = v === "media" ? "Media · 48 kb/s" : "Alta · hasta 128 kb/s";
+    if (isOwner || !pc || switchingQuality || reconectando) { toast(`🔊 Sonido: ${nombre}`, 2000); return; }
+    switchingQuality = true;
+    const result = await subscribeAt(effectiveTier);
+    switchingQuality = false;
+    if (result.error) return toast("No se pudo cambiar el sonido. Sigues con el de antes.", 3000);
+    adoptarConexionEspectador(result);
+    toast(`🔊 Sonido: ${nombre}`, 2000);
   }
 
   // ---- 📣 Invitar a los que no han entrado ----
@@ -2928,7 +2906,7 @@
   // cuanto llega el primer track (o a los 6s, de respaldo, por si la red no
   // manda nada — no dejamos al espectador esperando para siempre).
   async function subscribeAt(tier) {
-    const res = await api(`/api/rooms/${slug}/subscribe`, { body: { quality: tier, cid: connectionId } });
+    const res = await api(`/api/rooms/${slug}/subscribe`, { body: { quality: tier, audio: audioCalidad, cid: connectionId } });
     if (res.error) return { error: res.error };
     const newPc = new RTCPeerConnection();
     const ready = new Promise((resolve) => {
@@ -3666,7 +3644,7 @@
       comoEspectador: (pase) => { miPase = pase || miPase; overlay.style.display = "none"; document.body.classList.remove("puerta"); mostrarVistaEspectador(); },
       vista: () => abrirHojaVista(),
       sinVideo: (on) => { effectiveTier = on ? "off" : "low"; pintarSinVideo(); },
-      sonido: () => ({ silenciado, volumen, sonidoModo, webAudio: !!sonido, muted: player.muted, volume: player.volume }),
+      sonido: () => ({ silenciado, volumen, audioCalidad, muted: player.muted, volume: player.volume }),
       despedida: () => despedidaSuave(),
       // La palabra, para probar acomodos sin un invitado real: una ficha
       // falsa (sin conexión) que entra a la misma lista que las de verdad.

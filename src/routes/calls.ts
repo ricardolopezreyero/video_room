@@ -62,7 +62,7 @@ calls.post("/api/rooms/:slug/subscribe", async (c) => {
   const [user, room, body] = await Promise.all([
     currentUser(c),
     c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(slug).first<Room>(),
-    c.req.json<{ quality?: "low" | "medium" | "high" | "off"; cid?: string }>().catch(() => ({ quality: undefined, cid: undefined })),
+    c.req.json<{ quality?: "low" | "medium" | "high" | "off"; audio?: "alta" | "media"; cid?: string }>().catch(() => ({ quality: undefined, audio: undefined, cid: undefined })),
   ]);
   if (!user) return c.json({ error: "no_session" }, 401);
   if (!room) return c.json({ error: "not_found" }, 404);
@@ -95,14 +95,16 @@ calls.post("/api/rooms/:slug/subscribe", async (c) => {
   // manda solo esa; si no está disponible, la siguiente hacia abajo. Los
   // publicadores viejos (un cliente sin recargar durante un deploy) siguen
   // mandando tres tracks separados (video_low/medium/high): se atiende igual.
-  const { quality, cid } = body;
+  const { quality, cid, audio: audioPref } = body;
   const RID: Record<string, string> = { high: "f", medium: "h", low: "q" };
   const simulcast = info.tracks.some((t) => t.trackName === "video");
   let tracksToRequest: unknown[];
-  // Dos versiones del audio: "audio" (hasta 128 kb/s) y "audio_lo" (48 kb/s)
-  // para quien pide la capa baja de video, señal de red floja.
+  // Dos versiones del audio: "audio" (alta, hasta 128 kb/s) y "audio_lo"
+  // (media, 48 kb/s). Quien ve la elige aparte del video; si no dice nada,
+  // la media va con la capa baja de video (señal de red floja).
   const hayLo = info.tracks.some((t) => t.trackName === "audio_lo");
-  const audioName = quality === "low" && hayLo ? "audio_lo" : "audio";
+  const quiereMedia = audioPref === "media" || (audioPref !== "alta" && quality === "low");
+  const audioName = quiereMedia && hayLo ? "audio_lo" : "audio";
   if (simulcast) {
     const audio = info.tracks.filter((t) => t.trackName === audioName).map((t) => ({ location: "remote", sessionId: info.sfuSessionId, trackName: t.trackName }));
     const video = quality === "off"
