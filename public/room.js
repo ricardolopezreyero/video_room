@@ -1210,16 +1210,20 @@
   }
 
   // ---- «⋯» de quien ve: Tu vista ----
-  // Todo lo que no es dinero, mano o chat vive aquí, en una sola hoja: su
-  // pase, la calidad, el brillo y las acciones (sonido, ventanita, pantalla
-  // completa, tele, compartir, señal, teclas, salir). Cada cambio se nota
-  // (verde, aviso) y lo que se ajusta se queda para la próxima vez.
+  // Una pantalla de ajustes: arriba su pase; luego dos bloques separados,
+  // 🎥 Video (prender/apagar y la calidad) y 🔊 Sonido (silenciar, volumen y
+  // cómo suena); después la pantalla (brillo y fondo del chat) y las
+  // acciones. ✕ arriba y «Listo» abajo. Lo que se ajusta se queda.
   const CALIDADES = [
     ["auto", "Auto", "La mejor que aguante tu internet, sin trabarse."],
     ["high", "Alta", "Máxima nitidez. Pide buen internet."],
     ["medium", "Media", "Nítida y ligera a la vez."],
     ["low", "Baja", "Ahorra datos; ideal con datos del celular."],
-    ["off", "Solo audio", "Como radio: sin video y casi sin datos."],
+  ];
+  const SONIDOS = [
+    ["natural", "Natural", "Tal cual llega, sin tocar nada."],
+    ["clara", "Voz clara", "Cada palabra más nítida; ideal con bocina de teléfono o con ruido alrededor."],
+    ["noche", "Noche", "Iguala lo bajito y lo fuerte: oyes todo con volumen bajo."],
   ];
   function abrirHojaVista() {
     const pase = miPase && miPase.cortesia ? "🎟️ Cortesía de la casa. Sales y vuelves cuando quieras."
@@ -1227,82 +1231,118 @@
       : miPase && miPase.expires_at ? `🎟️ Tu hora vale hasta las <b>${horaCDMX(miPase.expires_at)}</b>; sales y vuelves sin pagar de nuevo.` : "";
     const hayPip = !!((document.pictureInPictureEnabled && !player.disablePictureInPicture) || typeof player.webkitSetPresentationMode === "function");
     const sheet = document.createElement("div");
-    sheet.className = "sheet";
-    sheet.innerHTML = `<div class="sheet-inner vista-hoja">
-      <h3>Tu vista</h3>
+    sheet.className = "sheet sheet-ajustes";
+    sheet.innerHTML = `<div class="sheet-inner vista-hoja" role="dialog" aria-label="Tu vista">
+      <header class="vista-cab"><h3>Tu vista</h3><button type="button" class="vista-x" aria-label="Cerrar">✕</button></header>
       ${pase ? `<p class="vista-pase">${pase}</p>` : ""}
-      <div class="vista-tit">Calidad del video</div>
-      <div class="vista-chips" id="vista-cal">${CALIDADES.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
-      <p class="vista-desc" id="vista-cal-desc"></p>
-      <div class="vista-tit">Brillo <output id="vista-brillo-n"></output></div>
-      <input type="range" id="vista-brillo" min="30" max="100" step="1" aria-label="Brillo del video">
-      ${filaFondoChat()}
+      <div class="vista-bloques">
+        <section class="vista-bloque" id="vb-video">
+          <div class="vb-cab"><span><i>🎥</i>Video</span><button type="button" class="interruptor" id="vb-video-on" role="switch" aria-label="Video"></button></div>
+          <div class="vista-chips" id="vista-cal">${CALIDADES.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
+          <p class="vista-desc" id="vista-cal-desc"></p>
+        </section>
+        <section class="vista-bloque" id="vb-audio">
+          <div class="vb-cab"><span><i>🔊</i>Sonido</span><button type="button" class="interruptor" id="vb-audio-on" role="switch" aria-label="Sonido"></button></div>
+          <div class="vb-vol"><span class="vb-bocina" id="vb-bocina">🔉</span><input type="range" id="vb-vol" min="0" max="100" step="1" aria-label="Volumen"><output id="vb-vol-n"></output></div>
+          <p class="vista-desc vb-nota" id="vb-vol-nota" hidden>En iPhone el volumen va con los botones del teléfono.</p>
+          <div class="vista-chips" id="vista-son">${SONIDOS.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
+          <p class="vista-desc" id="vista-son-desc"></p>
+        </section>
+      </div>
+      <section class="vista-bloque">
+        <div class="vb-cab"><span><i>☀️</i>Pantalla</span></div>
+        <div class="vista-tit">Brillo del video <output id="vista-brillo-n"></output></div>
+        <input type="range" id="vista-brillo" min="30" max="100" step="1" aria-label="Brillo del video">
+        ${filaFondoChat()}
+      </section>
       <div class="vista-grid">
-        <button type="button" data-a="sonido"><span></span><b></b></button>
-        ${hayPip ? `<button type="button" data-a="pip"><span>🖼️</span><b>Ventanita</b></button>` : ""}
         <button type="button" data-a="completa"><span>⛶</span><b></b></button>
+        ${hayPip ? `<button type="button" data-a="pip"><span>🖼️</span><b>Ventanita</b></button>` : ""}
         <button type="button" data-a="tele"><span>📺</span><b>En la tele</b></button>
+        <button type="button" data-a="chat"><span>💬</span><b></b></button>
         <button type="button" data-a="compartir"><span>🔗</span><b>Compartir</b></button>
         <button type="button" data-a="senal"><span>📶</span><b>Señal</b></button>
-        ${window.ChatVivo && ChatVivo.ESCRITORIO ? `<button type="button" data-a="teclas"><span>⌨️</span><b>Teclas</b></button>` : ""}
+        <button type="button" data-a="reconectar"><span>🔄</span><b>Reconectar</b></button>
         <button type="button" data-a="salir" class="salir"><span>🚪</span><b>Salir</b></button>
       </div>
-      <button id="mas-cerrar">Listo</button></div>`;
+      <button type="button" class="btn-primary vista-listo">Listo</button>
+    </div>`;
     document.body.appendChild(sheet);
     requestAnimationFrame(() => sheet.classList.add("abierta"));
     const cerrar = () => sheet.remove();
     sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
-    sheet.querySelector("#mas-cerrar").onclick = cerrar;
-    const q = (s) => sheet.querySelector(s);
+    sheet.querySelector(".vista-x").onclick = cerrar;
+    sheet.querySelector(".vista-listo").onclick = cerrar;
+    const q = (sel) => sheet.querySelector(sel);
 
-    const pintarCal = () => {
-      sheet.querySelectorAll("#vista-cal button").forEach((b) => b.classList.toggle("on", b.dataset.v === qualityPref));
-      const c = CALIDADES.find(([v]) => v === qualityPref);
-      q("#vista-cal-desc").textContent = c ? c[2] : "";
+    // 🎥 Video: prender/apagar y la calidad
+    const pintarVideo = () => {
+      const on = qualityPref !== "off";
+      const sw = q("#vb-video-on"); sw.classList.toggle("on", on); sw.setAttribute("aria-checked", String(on));
+      q("#vb-video").classList.toggle("apagado", !on);
+      const elegida = on ? qualityPref : calidadPrevia();
+      sheet.querySelectorAll("#vista-cal button").forEach((b) => { b.classList.toggle("on", b.dataset.v === elegida); b.disabled = !on; });
+      const c = CALIDADES.find(([v]) => v === elegida);
+      q("#vista-cal-desc").textContent = on ? (c ? c[2] : "") : "Video apagado: solo escuchas y ves la foto de quien transmite. Casi no gasta datos.";
     };
+    q("#vb-video-on").onclick = () => { buzz(8); prenderVideo(qualityPref === "off"); pintarVideo(); };
     sheet.querySelectorAll("#vista-cal button").forEach((b) => (b.onclick = () => {
       if (b.dataset.v === qualityPref) return;
-      elegirCalidad(b.dataset.v);
-      pintarCal();
-      buzz(8); // el aviso («Calidad: …» o si no se pudo) lo da switchQuality
+      elegirCalidad(b.dataset.v); // el aviso «Calidad: …» lo da switchQuality
+      pintarVideo(); buzz(8);
     }));
-    pintarCal();
+    pintarVideo();
 
-    const rango = q("#vista-brillo"), salida = q("#vista-brillo-n");
-    const pintarBrillo = () => {
-      rango.value = String(brillo);
-      salida.textContent = `${brillo} %`;
-      rango.style.setProperty("--p", `${((brillo - 30) / 70) * 100}%`);
+    // 🔊 Sonido: silenciar, volumen y cómo suena
+    const pintarAudio = () => {
+      const on = !silenciado;
+      const sw = q("#vb-audio-on"); sw.classList.toggle("on", on); sw.setAttribute("aria-checked", String(on));
+      q("#vb-audio").classList.toggle("apagado", !on);
+      q("#vb-bocina").textContent = !on || volumen === 0 ? "🔇" : volumen < 40 ? "🔈" : volumen < 75 ? "🔉" : "🔊";
+      const r = q("#vb-vol"); r.value = String(volumen); r.style.setProperty("--p", `${volumen}%`); r.disabled = !on;
+      q("#vb-vol-n").textContent = `${volumen} %`;
+      q("#vb-vol-nota").hidden = volumenNativo() || sonidoModo !== "natural";
+      sheet.querySelectorAll("#vista-son button").forEach((b) => { b.classList.toggle("on", b.dataset.v === sonidoModo); b.disabled = !on; });
+      const c = SONIDOS.find(([v]) => v === sonidoModo);
+      q("#vista-son-desc").textContent = on ? (c ? c[2] : "") : "En silencio: sigues adentro y el chat sigue vivo.";
     };
+    q("#vb-audio-on").onclick = () => {
+      buzz(8); silenciado = !silenciado; aplicarSonido(); pintarAudio();
+      toast(silenciado ? "🔇 Sala en silencio. Sigues adentro." : "🔊 Con sonido.", 2000);
+    };
+    q("#vb-bocina").onclick = () => q("#vb-audio-on").click();
+    q("#vb-vol").addEventListener("input", (e) => { volumen = Number(e.target.value); aplicarSonido(); pintarAudio(); });
+    q("#vb-vol").addEventListener("change", () => { try { localStorage.setItem("vr_volumen", String(volumen)); } catch {} toast(`🔊 Volumen ${volumen} % · se queda para la próxima vez`, 1800); });
+    sheet.querySelectorAll("#vista-son button").forEach((b) => (b.onclick = () => {
+      if (b.dataset.v === sonidoModo) return;
+      sonidoModo = b.dataset.v;
+      try { localStorage.setItem("vr_sonido", sonidoModo); } catch {}
+      aplicarSonido(); pintarAudio(); buzz(8);
+      const c = SONIDOS.find(([v]) => v === sonidoModo);
+      toast(`🔊 ${c[1]} · ${c[2]}`, 2400);
+    }));
+    pintarAudio();
+
+    // ☀️ Pantalla
+    const rango = q("#vista-brillo"), salida = q("#vista-brillo-n");
+    const pintarBrillo = () => { rango.value = String(brillo); salida.textContent = `${brillo} %`; rango.style.setProperty("--p", `${((brillo - 30) / 70) * 100}%`); };
     rango.addEventListener("input", () => { aplicarBrillo(Number(rango.value)); pintarBrillo(); });
-    rango.addEventListener("change", () => {
-      try { localStorage.setItem("vr_brillo", String(brillo)); } catch {}
-      toast(`☀️ Brillo ${brillo} % · se queda para la próxima vez`, 2000);
-    });
+    rango.addEventListener("change", () => { try { localStorage.setItem("vr_brillo", String(brillo)); } catch {} toast(`☀️ Brillo ${brillo} % · se queda para la próxima vez`, 2000); });
     pintarBrillo();
     armarFondoChat(sheet);
 
+    // Acciones
     const pintarAcciones = () => {
-      const s = q('[data-a="sonido"]');
-      s.querySelector("span").textContent = player.muted ? "🔇" : "🔊";
-      s.querySelector("b").textContent = player.muted ? "Sin sonido" : "Sonido";
-      s.classList.toggle("off", player.muted);
       const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-      const c = q('[data-a="completa"]');
-      c.querySelector("b").textContent = fs ? "Salir de pantalla completa" : "Pantalla completa";
-      c.classList.toggle("on", fs);
+      const c = q('[data-a="completa"]'); c.querySelector("b").textContent = fs ? "Salir de pantalla completa" : "Pantalla completa"; c.classList.toggle("on", fs);
+      const ch = q('[data-a="chat"]'); ch.querySelector("b").textContent = chatVisible ? "Ocultar chat" : "Mostrar chat"; ch.classList.toggle("on", chatVisible);
     };
     pintarAcciones();
     let confirmarSalir = null;
     sheet.querySelectorAll(".vista-grid button").forEach((b) => (b.onclick = async () => {
       const a = b.dataset.a;
       buzz(8);
-      if (a === "sonido") {
-        player.muted = !player.muted;
-        if (!player.muted) player.play().catch(() => {});
-        pintarAcciones();
-        toast(player.muted ? "🔇 Sala en silencio. Tú sigues adentro." : "🔊 Con sonido.", 2000);
-      } else if (a === "pip") {
+      if (a === "pip") {
         try {
           if (document.pictureInPictureElement) await document.exitPictureInPicture();
           else if (player.requestPictureInPicture) await player.requestPictureInPicture();
@@ -1311,19 +1351,22 @@
           toast("🖼️ El video sigue en una ventanita aunque cambies de app.", 3500);
         } catch { toast("Tu navegador no deja la ventanita ahorita. Intenta con el video corriendo.", 3500); }
       } else if (a === "completa") {
-        const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-        pantallaCompleta(!fs);
+        pantallaCompleta(!(document.fullscreenElement || document.webkitFullscreenElement));
         cerrar();
       } else if (a === "tele") { cerrar(); abrirHojaTele(); }
+      else if (a === "chat") { $("btn-chat").click(); pintarAcciones(); toast(chatVisible ? "💬 Chat a la vista." : "💬 Chat oculto. Lo regresas con 💬 abajo.", 2000); }
       else if (a === "compartir") {
         const url = `${location.origin}/${slug}`;
         try {
-          if (navigator.share) { await navigator.share({ title: roomTitle, text: `${roomTitle} está en vivo`, url }); }
+          if (navigator.share) await navigator.share({ title: roomTitle, text: `${roomTitle} está en vivo`, url });
           else { await navigator.clipboard.writeText(url); toast("🔗 Link de la sala copiado. Pégalo donde quieras.", 2600); }
         } catch {}
       } else if (a === "senal") { cerrar(); abrirSenal(); }
-      else if (a === "teclas") { cerrar(); $("chat-teclas") && $("chat-teclas").click(); }
-      else if (a === "salir") {
+      else if (a === "reconectar") {
+        cerrar();
+        toast("🔄 Reconectando la señal…", 2500);
+        if (!reconectando) reconectarEspectador("manual");
+      } else if (a === "salir") {
         if (!confirmarSalir) {
           b.querySelector("b").textContent = "Toca otra vez";
           b.classList.add("confirmando");
@@ -1339,6 +1382,84 @@
         setTimeout(() => { location.href = "/"; }, 1400);
       }
     }));
+  }
+
+  // ---- Video apagado: la foto de quien transmite, con su voz ----
+  function calidadPrevia() { const v = localStorage.getItem("vr_calidad_video"); return CALIDADES.some(([c]) => c === v) ? v : "auto"; }
+  function prenderVideo(on) {
+    if (on) { elegirCalidad(calidadPrevia()); }
+    else {
+      if (qualityPref !== "off") { try { localStorage.setItem("vr_calidad_video", qualityPref); } catch {} }
+      elegirCalidad("off");
+    }
+  }
+  let ondaSinVideo = null;
+  function pintarSinVideo() {
+    const el = $("sin-video");
+    if (!el || isOwner) return;
+    const apagado = effectiveTier === "off";
+    el.hidden = !apagado;
+    $("audio-only-badge").style.display = "none";
+    if (!apagado) { if (ondaSinVideo) { ondaSinVideo.cerrar(); ondaSinVideo = null; } return; }
+    const foto = document.querySelector("#overlay .room-avatar");
+    const img = $("sv-img");
+    if (foto && foto.src) { img.src = foto.src; img.hidden = false; $("sv-letra").hidden = true; }
+    else { img.hidden = true; $("sv-letra").hidden = false; $("sv-letra").textContent = (roomTitle || "?").trim().charAt(0).toUpperCase(); }
+    $("sv-nombre").textContent = roomTitle;
+    const t = player.srcObject && player.srcObject.getAudioTracks()[0];
+    if (!ondaSinVideo && t && window.Onda) {
+      try { const a = Onda.analizadorDe(t); if (a) { new Onda.Onda($("sv-onda"), a.an); ondaSinVideo = a; } } catch {}
+    }
+  }
+
+  // ---- Sonido de quien ve: silencio, volumen y modo ----
+  // Natural va directo del video (cero retraso). «Voz clara» y «Noche» pasan
+  // la voz por Web Audio (filtros y compresor, sin mirar adelante) y el video
+  // queda mudo para que no suene doble.
+  let silenciado = false;
+  let volumen = (() => { const v = Number(localStorage.getItem("vr_volumen")); return localStorage.getItem("vr_volumen") !== null && Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100; })();
+  let sonidoModo = ["natural", "clara", "noche"].includes(localStorage.getItem("vr_sonido")) ? localStorage.getItem("vr_sonido") : "natural";
+  let sonido = null; // { ctx, track, gain }
+  function volumenNativo() {
+    try { const v = player.volume; player.volume = v === 0.5 ? 0.6 : 0.5; const ok = player.volume !== v; player.volume = v; return ok; } catch { return false; }
+  }
+  function soltarSonido() { if (sonido) { try { sonido.ctx.close(); } catch {} sonido = null; } }
+  function aplicarSonido() {
+    if (isOwner) { player.muted = false; return; }
+    const t = player.srcObject && player.srcObject.getAudioTracks ? player.srcObject.getAudioTracks()[0] : null;
+    if (sonidoModo === "natural" || !t) {
+      soltarSonido();
+      player.muted = silenciado;
+      try { player.volume = volumen / 100; } catch {}
+      return;
+    }
+    if (!sonido || sonido.track !== t || sonido.modo !== sonidoModo) {
+      soltarSonido();
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+        const fuente = ctx.createMediaStreamSource(new MediaStream([t]));
+        const nodos = [];
+        const bq = (type, f, g, Q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; if (g != null) n.gain.value = g; if (Q) n.Q.value = Q; nodos.push(n); return n; };
+        const comp = ctx.createDynamicsCompressor();
+        let compensa = 1;
+        if (sonidoModo === "clara") {
+          bq("highpass", 110); bq("peaking", 300, -2, 0.9); bq("peaking", 3200, 4.5, 1); bq("highshelf", 7500, 2);
+          comp.threshold.value = -26; comp.ratio.value = 3; comp.knee.value = 10; comp.attack.value = 0.003; comp.release.value = 0.2; compensa = 1.5;
+        } else {
+          bq("highpass", 80);
+          comp.threshold.value = -38; comp.ratio.value = 8; comp.knee.value = 12; comp.attack.value = 0.002; comp.release.value = 0.25; compensa = 2.4;
+        }
+        nodos.push(comp);
+        const gain = ctx.createGain();
+        nodos.push(gain);
+        let previo = fuente; for (const n of nodos) { previo.connect(n); previo = n; }
+        gain.connect(ctx.destination);
+        ctx.resume().catch(() => {});
+        sonido = { ctx, track: t, gain, modo: sonidoModo, compensa };
+      } catch { sonido = null; sonidoModo = "natural"; player.muted = silenciado; return; }
+    }
+    player.muted = true;
+    sonido.gain.gain.setTargetAtTime(silenciado ? 0 : (volumen / 100) * sonido.compensa, sonido.ctx.currentTime, 0.03);
   }
 
   // ---- 📣 Invitar a los que no han entrado ----
@@ -2800,6 +2921,7 @@
 
   function updateAudioOnlyBadge() {
     $("audio-only-badge").style.display = effectiveTier === "off" ? "block" : "none";
+    pintarSinVideo();
   }
 
   // Pide una calidad concreta, arma un RTCPeerConnection nuevo, y resuelve en
@@ -2813,7 +2935,7 @@
       let done = false;
       newPc.ontrack = (ev) => {
         player.srcObject = ev.streams[0];
-        player.muted = false; // el espectador oye; el "muted" del HTML era solo para arrancar
+        aplicarSonido(); // el espectador oye (con su volumen y su modo); el "muted" del HTML era solo para arrancar
         player.play().catch(() => {});
         maybeSetupWaveform(ev.streams[0]);
         if (!done) { done = true; resolve(); }
@@ -3391,6 +3513,7 @@
     guarded($("btn-audio"), async () => abrirHojaAudio());
     guarded($("btn-tv"), async () => abrirHojaTele());
     guarded($("btn-mas"), async () => (isOwner ? abrirHojaMas() : abrirHojaVista()));
+    $("sv-prender").addEventListener("click", () => { buzz(8); prenderVideo(true); });
     $("tv-exit").addEventListener("click", salirTv);
     player.addEventListener("pointerdown", () => { if (modoTv) mostrarSalirTv(); }, { passive: true });
     // ?modo=tv (una tele con navegador, o un link pensado para ella): al
@@ -3542,6 +3665,8 @@
       // La vista de quien ve, sin servidor de video (el video lo pone la prueba).
       comoEspectador: (pase) => { miPase = pase || miPase; overlay.style.display = "none"; document.body.classList.remove("puerta"); mostrarVistaEspectador(); },
       vista: () => abrirHojaVista(),
+      sinVideo: (on) => { effectiveTier = on ? "off" : "low"; pintarSinVideo(); },
+      sonido: () => ({ silenciado, volumen, sonidoModo, webAudio: !!sonido, muted: player.muted, volume: player.volume }),
       despedida: () => despedidaSuave(),
       // La palabra, para probar acomodos sin un invitado real: una ficha
       // falsa (sin conexión) que entra a la misma lista que las de verdad.

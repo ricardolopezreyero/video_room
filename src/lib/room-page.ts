@@ -103,6 +103,15 @@ export function renderRoomPage(opts: {
          sistema. x-webkit-airplay: deja que Safari ofrezca AirPlay. Sin
          disableRemotePlayback: Chrome puede ofrecer Transmitir. -->
     <video id="player" playsinline webkit-playsinline autoplay muted autopictureinpicture x-webkit-airplay="allow"></video>
+    <!-- Video apagado por quien ve: la foto de quien transmite, su onda y un
+         botón para volver a prenderlo. -->
+    <div id="sin-video" class="sin-video" hidden>
+      <div class="sv-foto"><img id="sv-img" alt="" hidden><span id="sv-letra" class="sv-letra" hidden></span></div>
+      <canvas id="sv-onda" class="sv-onda" width="240" height="40" aria-hidden="true"></canvas>
+      <b id="sv-nombre"></b>
+      <span class="sv-sub">Video apagado · sigues escuchando</span>
+      <button type="button" id="sv-prender" class="btn-ghost">🎥 Prender el video</button>
+    </div>
     <!-- Modo tele: salir con un toque; y si el teléfono está vertical, la pista. -->
     <button id="tv-exit" class="tv-exit" style="display:none" aria-label="Salir del modo tele">✕ Salir de la tele</button>
     <div id="tv-hint" class="tv-hint" style="display:none">📱 Gira tu teléfono: así la tele se llena.</div>

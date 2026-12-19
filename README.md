@@ -290,12 +290,17 @@ nombre de la sala, cuánto lleva en vivo y cuántos están (un toque abre la
 señal). Abajo cuatro botones: 💵 Dinero, 🎤 Mano, 💬 Chat y ⋯. En el chat, el
 botón de enviar es ❤️ mientras la caja está vacía (manda un corazón) y ➤ en
 cuanto escribes; los filtros del chat solo aparecen cuando hay algo que
-filtrar. En ⋯ → «Tu vista»: hasta qué hora vale su pase, la calidad (Auto,
-Alta, Media, Baja, Solo audio), el brillo, el fondo del chat (de
-transparente a sólido; con poco fondo las letras llevan sombra), sonido,
-ventanita (el video sigue al cambiar de app), pantalla completa, tele,
-compartir la sala, señal, teclas y salir (dos toques). Calidad, brillo,
-fondo del chat, chat abierto y chat grande se quedan para la próxima vez. El
+filtrar. En ⋯ → «Tu vista» (pantalla de ajustes con ✕ arriba y «Listo»
+abajo): hasta qué hora vale su pase y dos bloques separados. 🎥 Video:
+prenderlo o apagarlo (apagado se ve la foto de quien transmite con su onda,
+y casi no gasta datos) y la calidad (Auto, Alta, Media, Baja). 🔊 Sonido:
+silenciar, volumen en % y cómo suena: Natural (directo, cero retraso), Voz
+clara (filtros y compresor para bocina de teléfono o ruido) y Noche (iguala
+lo bajito y lo fuerte). Luego ☀️ Pantalla (brillo y fondo del chat, de
+transparente a sólido) y las acciones: pantalla completa, ventanita, tele,
+mostrar/ocultar chat, compartir, señal, reconectar y salir (dos toques).
+Se quedan para la próxima vez: video prendido o apagado, calidad, volumen,
+modo de sonido, brillo, fondo del chat, chat abierto y chat grande. El
 fondo del chat también está en el ⋯ de quien transmite.
 
 **Lo que el creador acomoda se queda.** En este aparato y por sala: el lugar

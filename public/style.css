@@ -2463,3 +2463,61 @@ body.espectador .chat-panel-header { justify-content: flex-start; }
 .vista-hoja .rango-extremos { display: flex; justify-content: space-between; font-size: 11px; color: rgba(255,255,255,.45); margin-top: -2px; }
 .mas-fondo { margin: 4px 0 8px; }
 .mas-fondo .vista-tit { margin-top: 4px; }
+
+/* ---------- «Tu vista» como pantalla de ajustes (RLR) ----------
+   Fondo un tono más claro que el video, bloques como tarjetas, ✕ arriba a
+   la derecha y «Listo» abajo. Video y Sonido, cada uno en su bloque con su
+   interruptor; en computadora van lado a lado. */
+.sheet.sheet-ajustes { background: rgba(0,0,0,.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.sheet-ajustes .vista-hoja { background: #161b22; border: 1px solid rgba(255,255,255,.08); border-bottom: 0; box-shadow: 0 -12px 40px rgba(0,0,0,.45); max-width: 760px; max-height: 90vh; max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
+.vista-cab { display: flex; align-items: center; justify-content: space-between; position: sticky; top: -18px; margin: -18px -18px 6px; padding: 16px 18px 10px; background: #161b22; z-index: 2; }
+.vista-cab h3 { margin: 0; font-size: 20px; }
+.vista-x { width: 36px; height: 36px; border-radius: 50%; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff; font-size: 15px; cursor: pointer; display: grid; place-items: center; transition: background .15s ease, transform .12s ease; }
+.vista-x:active { transform: scale(.9); }
+@media (hover: hover) { .vista-x:hover { background: rgba(255,255,255,.14); } }
+.vista-bloques { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 640px) { .vista-bloques { grid-template-columns: 1fr 1fr; } }
+.vista-bloque { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 12px 14px 14px; margin-bottom: 10px; transition: border-color .2s ease, background .2s ease; }
+.vista-bloques .vista-bloque { margin-bottom: 0; }
+.vista-bloques + .vista-bloque { margin-top: 10px; }
+.vista-bloque.apagado { background: rgba(255,255,255,.02); }
+.vb-cab { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 14px; font-weight: 800; color: #fff; }
+.vista-bloque .vista-tit { margin: 6px 0 4px; }
+.vista-bloque .vista-chips { gap: 6px; }
+.vista-bloque .vista-chips button { padding: 8px 13px; font-size: 13.5px; }
+.vista-chips button:disabled { opacity: .35; cursor: default; transform: none; }
+.vista-chips button.on:disabled { background: rgba(86,239,159,.25); border-color: transparent; color: #fff; box-shadow: none; }
+/* Interruptor tipo iOS: verde prendido, gris apagado. */
+.interruptor { position: relative; width: 48px; height: 28px; border-radius: 999px; border: 0; background: rgba(255,255,255,.18); cursor: pointer; flex-shrink: 0; transition: background .2s ease; -webkit-tap-highlight-color: transparent; }
+.interruptor::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+.interruptor.on { background: var(--green); }
+.interruptor.on::after { transform: translateX(20px); }
+.vb-vol { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.vb-vol input { flex: 1; }
+.vb-vol output { min-width: 44px; text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.vb-bocina { font-size: 20px; cursor: pointer; user-select: none; }
+.vista-hoja input[type=range]:disabled { opacity: .35; cursor: default; }
+.vb-nota { margin: -4px 0 8px; font-size: 11.5px; }
+.vista-hoja .vista-grid { margin: 4px 0 14px; }
+.vista-listo { width: 100%; min-height: 48px; border-radius: 14px; font-size: 15px; }
+
+/* Video apagado: foto, onda y botón para prenderlo. */
+.sin-video { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: radial-gradient(circle at 50% 40%, #1d2430, #0d1117 70%); text-align: center; padding: 24px; }
+.sin-video[hidden] { display: none; }
+.sv-foto { width: 120px; height: 120px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: rgba(86,239,159,.12); box-shadow: 0 0 0 6px rgba(86,239,159,.12), 0 12px 40px rgba(0,0,0,.5); }
+.sv-foto img { width: 100%; height: 100%; object-fit: cover; }
+.sv-foto [hidden] { display: none !important; }
+.vb-cab > span { display: inline-flex; gap: 8px; align-items: center; }
+.sv-letra { font-size: 48px; font-weight: 800; color: var(--green); }
+.sv-onda { width: 200px; height: 34px; }
+.sin-video b { font-size: 18px; color: #fff; }
+.sv-sub { font-size: 13px; color: rgba(255,255,255,.6); }
+.sin-video .btn-ghost { margin-top: 6px; width: auto; padding: 10px 18px; }
+body.modo-tv .sin-video .btn-ghost { display: none; }
+.vb-cab i { font-style: normal; }
+/* En teléfono el chat ocupa la parte de abajo: la portada sube. */
+@media (max-width: 700px) {
+  .sin-video { justify-content: flex-start; padding-top: calc(78px + 4vh + env(safe-area-inset-top)); gap: 8px; }
+  .sv-foto { width: 96px; height: 96px; }
+  .sv-letra { font-size: 40px; }
+}
