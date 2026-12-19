@@ -181,6 +181,11 @@ export async function avisarTraspasoHecho(env: Env, t: Traspaso, r: Extract<Resu
 /** Cron: herencias cuyo plazo venció sin que el dueño entrara → se ejecutan; traspasos viejos → vencidos. */
 export async function revisarTraspasos(env: Env): Promise<{ heredadas: number; vencidos: number }> {
   const ahora = Math.floor(Date.now() / 1000);
+  // El dueño volvió a entrar después de que se pidió: la petición se cae.
+  await env.DB.prepare(
+    `UPDATE traspasos SET estado = 'cancelado', resuelto = ? WHERE tipo = 'herencia' AND estado = 'pendiente'
+        AND de_user IN (SELECT id FROM users WHERE COALESCE(last_login, 0) >= traspasos.creado)`
+  ).bind(ahora).run();
   const listas = await env.DB.prepare(
     `SELECT t.* FROM traspasos t JOIN users u ON u.id = t.de_user
       WHERE t.tipo = 'herencia' AND t.estado = 'pendiente' AND t.vence <= ? AND t.para_user IS NOT NULL

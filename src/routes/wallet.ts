@@ -19,6 +19,7 @@ import { sendEmail, walletRechargeEmail, payoutSentEmail, payoutFailedEmail, ban
 import { emitEvent } from "../lib/webhooks";
 import { evaluateRelics } from "../lib/status";
 import { leerTema } from "../lib/tema";
+import { afterResponse } from "../lib/segundo-plano";
 import type { Env } from "../env";
 import { marcadorDe } from "../lib/monedero-vivo";
 
@@ -147,6 +148,11 @@ wallet.get("/api/wallet/me", async (c) => {
     c.env.DB.prepare("SELECT COALESCE(SUM(-amount_cents), 0) as total FROM ledger WHERE user_id = ? AND type = 'retiro'").bind(uid).first<{ total: number }>(),
   ]);
   if (!user) return c.json({ error: "no_session" }, 401);
+  // Abrir el monedero también cuenta como haber entrado (para la herencia):
+  // se apunta a lo más una vez al día.
+  if (!user.last_login || user.last_login < Date.now() / 1000 - 86400) {
+    afterResponse(c, c.env.DB.prepare("UPDATE users SET last_login = unixepoch() WHERE id = ?").bind(user.id).run());
+  }
   return c.json({
     id: user.id,
     balance_cents: user.balance_cents,

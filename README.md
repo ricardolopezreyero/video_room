@@ -715,6 +715,13 @@ y no la vuelve a pedir. Foto nueva = liga nueva. La copia va después de
 responder (no frena el ingreso) y el cron copia poco a poco las cuentas que
 todavía enlazan la de Google. Si algo falla, se queda la de Google.
 
+La foto llega de Google a la casa (login.capitaltorreon.com) y de la casa
+aquí. Como la sesión de veme.la dura semanas, **una vez al día** el monedero,
+antes de pintar, pasa en silencio por la casa (`/login?callado=1`): con
+sesión de la casa regresa con el pase y se revisa la foto; sin sesión regresa
+igual, sin pantalla de entrar. Abrir el monedero también cuenta como entrar
+(`last_login`, una vez al día) y cae cualquier herencia pedida.
+
 ### UTM: de qué link vino cada entrada
 
 Se capturan en el servidor al abrir el link (sin depender de JS; `utm.js` es

@@ -26,7 +26,10 @@ function origenDe(c: { req: { url: string } }): string {
 auth.get("/login", (c) => {
   const next = c.req.query("next") || "/";
   const volver = `${origenDe(c)}${next.startsWith("/") ? next : "/"}`;
-  return c.redirect(`${LOGIN_CASA}/?volver=${encodeURIComponent(volver)}`);
+  // callado=1: solo refrescar foto y nombre; sin sesión de la casa regresa
+  // sin pantalla de entrar (lo usa el monedero una vez al día).
+  const callado = c.req.query("callado") === "1" ? "&callado=1" : "";
+  return c.redirect(`${LOGIN_CASA}/?volver=${encodeURIComponent(volver)}${callado}`);
 });
 
 // Pase de la casa → sesión de veme.la. Crea la cuenta (y su sala) si es
