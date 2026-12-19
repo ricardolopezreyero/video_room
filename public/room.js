@@ -1221,8 +1221,8 @@
     ["low", "Baja", "Ahorra datos; ideal con datos del celular."],
   ];
   const AUDIOS = [
-    ["alta", "Alta", "Hasta 128 kb/s: la voz y la música con todo su detalle."],
-    ["media", "Media", "48 kb/s: se oye bien con internet flojo o con datos del celular."],
+    ["alta", "Alta", "128 kb/s"],
+    ["media", "Media", "48 kb/s"],
   ];
 
   function abrirHojaVista() {
@@ -1239,15 +1239,12 @@
         <section class="vista-bloque" id="vb-video">
           <div class="vb-cab"><span><i>🎥</i>Video</span><button type="button" class="interruptor" id="vb-video-on" role="switch" aria-label="Video"></button></div>
           <div class="vista-chips" id="vista-cal">${CALIDADES.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
-          <p class="vista-desc" id="vista-cal-desc"></p>
         </section>
         <section class="vista-bloque" id="vb-audio">
           <div class="vb-cab"><span><i>🔊</i>Sonido</span><button type="button" class="interruptor" id="vb-audio-on" role="switch" aria-label="Sonido"></button></div>
           <div class="vb-vol"><span class="vb-bocina" id="vb-bocina">🔉</span><input type="range" id="vb-vol" min="0" max="100" step="1" aria-label="Volumen"><output id="vb-vol-n"></output></div>
           <p class="vista-desc vb-nota" id="vb-vol-nota" hidden>En iPhone el volumen va con los botones del teléfono.</p>
-          <div class="vista-tit">Calidad del sonido</div>
-          <div class="vista-chips" id="vista-son">${AUDIOS.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
-          <p class="vista-desc" id="vista-son-desc"></p>
+          <div class="vista-chips" id="vista-son">${AUDIOS.map(([v, n, kb]) => `<button type="button" data-v="${v}">${n}<small>${kb}</small></button>`).join("")}</div>
         </section>
       </div>
       <section class="vista-bloque">
@@ -1283,8 +1280,6 @@
       q("#vb-video").classList.toggle("apagado", !on);
       const elegida = on ? qualityPref : calidadPrevia();
       sheet.querySelectorAll("#vista-cal button").forEach((b) => { b.classList.toggle("on", b.dataset.v === elegida); b.disabled = !on; });
-      const c = CALIDADES.find(([v]) => v === elegida);
-      q("#vista-cal-desc").textContent = on ? (c ? c[2] : "") : "Video apagado: solo escuchas y ves la foto de quien transmite. Casi no gasta datos.";
     };
     q("#vb-video-on").onclick = () => { buzz(8); prenderVideo(qualityPref === "off"); pintarVideo(); };
     sheet.querySelectorAll("#vista-cal button").forEach((b) => (b.onclick = () => {
@@ -1304,8 +1299,6 @@
       q("#vb-vol-n").textContent = `${volumen} %`;
       q("#vb-vol-nota").hidden = volumenNativo();
       sheet.querySelectorAll("#vista-son button").forEach((b) => { b.classList.toggle("on", b.dataset.v === audioCalidad); b.disabled = !on; });
-      const c = AUDIOS.find(([v]) => v === audioCalidad);
-      q("#vista-son-desc").textContent = on ? (c ? c[2] : "") : "En silencio: sigues adentro y el chat sigue vivo.";
     };
     q("#vb-audio-on").onclick = () => {
       buzz(8); silenciado = !silenciado; aplicarSonido(); pintarAudio();
@@ -1430,7 +1423,7 @@
     if (v === audioCalidad) return;
     audioCalidad = v;
     try { localStorage.setItem("vr_audio_calidad", v); } catch {}
-    const nombre = v === "media" ? "Media · 48 kb/s" : "Alta · hasta 128 kb/s";
+    const nombre = v === "media" ? "Media · 48 kb/s" : "Alta · 128 kb/s";
     if (isOwner || !pc || switchingQuality || reconectando) { toast(`🔊 Sonido: ${nombre}`, 2000); return; }
     switchingQuality = true;
     const result = await subscribeAt(effectiveTier);

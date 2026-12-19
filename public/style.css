@@ -2521,3 +2521,8 @@ body.modo-tv .sin-video .btn-ghost { display: none; }
   .sv-foto { width: 96px; height: 96px; }
   .sv-letra { font-size: 40px; }
 }
+/* Calidad del sonido: el internet que pide va dentro del botón. */
+#vista-son button { display: inline-flex; align-items: baseline; gap: 6px; }
+#vista-son button small { font-size: 11.5px; font-weight: 600; opacity: .7; }
+.vista-bloques .vista-bloque { padding-bottom: 12px; }
+.vista-bloques .vb-vol { margin-bottom: 10px; }
