@@ -11,6 +11,7 @@
 <script src="/veloz.js"></script>
 <script src="/app-instalar.js"></script>
 <script src="/medidor.js"></script>
+<script src="/monedero-vivo.js"></script>
 </head>
 <body class="app-shell">
 <nav class="nav">
@@ -135,13 +136,15 @@ async function main() {
       <div class="phrase-text" id="phrase-text">…</div>
     </div>
     <div class="balance-box">
-      <div class="label">Lo que has ganado</div>
-      <div class="amount green" id="creator-balance-amount">$${(me.creator_balance_cents/100).toFixed(0)}</div>
+      <div class="label ganado-cab">Lo que has ganado <span class="vivo-punto apagado" id="vivo-punto"><i></i><span>Conectando…</span></span></div>
+      <div class="amount green" id="creator-balance-amount">$${Math.round(me.creator_balance_cents/100).toLocaleString('es-MX')}</div>
+      <div class="vivo-ultimo" id="vivo-ultimo"></div>
       ${me.total_retirado_cents > 0 ? `<p class="muted" id="total-retirado" style="margin-top:2px;">💸 Ya has retirado $${Math.round(me.total_retirado_cents/100).toLocaleString('es-MX')} en total</p>` : ''}
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
         ${me.stripe_connect_payouts_enabled
           ? `<button class="btn-navy${me.creator_balance_cents >= me.min_retiro_cents ? ' ready-to-withdraw' : ''}" id="btn-retiro">Retirar a mi banco</button>`
           : '<button class="btn-navy" id="btn-connect">🏦 Conectar cuenta bancaria</button>'}
+        <button class="btn-ghost" id="btn-marcador" title="El marcador en grande, para tu segundo monitor mientras transmites">🖥️ Modo marcador</button>
         <a href="/app/estadisticas"><button class="btn-ghost">Ver mis estadísticas</button></a>
         <a href="/app/transacciones"><button class="btn-ghost">Ver transacciones</button></a>
       </div>
@@ -173,6 +176,7 @@ async function main() {
     </div>
   `;
   loadPhrase('phrase-text', false);
+  if (window.MonederoVivo) MonederoVivo.iniciar(me.creator_balance_cents);
   loadIntegrations();
   loadStatus();
 
@@ -755,7 +759,7 @@ async function refrescarSaldos() {
   const b = document.getElementById('balance-amount');
   if (b) b.textContent = '$' + (me.balance_cents / 100).toFixed(0);
   const cb = document.getElementById('creator-balance-amount');
-  if (cb) cb.textContent = '$' + (me.creator_balance_cents / 100).toFixed(0);
+  if (cb && !cb.classList.contains('sube')) cb.textContent = '$' + Math.round(me.creator_balance_cents / 100).toLocaleString('es-MX');
   document.getElementById('user-name').textContent = me.name || '';
   document.getElementById('user-avatar').src = me.avatar_url || '';
 }

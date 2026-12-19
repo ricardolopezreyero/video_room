@@ -20,6 +20,7 @@ import {
 import { endLiveSession } from "../lib/room-lifecycle";
 import type { Env } from "../env";
 import { afterResponse } from "../lib/segundo-plano";
+import { avisarMonedero } from "../lib/monedero-vivo";
 import { genteSinEntrar, mandarInvitacion, guardarFotoInvitacion, MAX_INVITACIONES, ESPERA_ENTRE_INVITACIONES_S } from "../lib/invitar-vivo";
 
 export const rooms = new Hono<{ Bindings: Env }>();
@@ -323,6 +324,8 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   // Aviso a la sala (el creador ve caer el dinero) y hitos que esta entrada
   // pudo desbloquear: para el espectador (primera entrada, madrugador, fiel)
   // y para el creador (primer peso). Todo a la vez.
+  // Y al monedero abierto del creador, donde esté: el peso sube en vivo.
+  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "entrada", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "" }));
   const [, newRelics] = await Promise.all([
     stub.fetch("https://do/entrada", { method: "POST", body: JSON.stringify({ name: user.name, creator_cents: split.creator }) }),
     evaluateRelics(c.env, user.id, { sessionId: session.id }),
@@ -400,6 +403,7 @@ rooms.post("/api/rooms/:slug/tip", async (c) => {
     "INSERT INTO tips (id, session_id, from_user, to_user, amount_cents, message, kind) VALUES (?, ?, ?, ?, ?, ?, 'tip')"
   ).bind(tipId, session.id, user.id, room.owner_id, amount_cents, texto).run();
 
+  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "propina", cents: creatorCut, monto_cents: amount_cents, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: texto }));
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
   if (session.status === "live") {
     // Si trae mensaje, queda fijado arriba del chat un minuto, gratis: el
@@ -464,6 +468,7 @@ rooms.post("/api/rooms/:slug/membership", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO memberships (id, room_id, user_id, price_cents, creator_cents, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
   ).bind(id, room.id, user.id, price, split.creator, expiresAt).run();
+  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "membresia", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "" }));
   await emitEvent(c.env, room.owner_id, "tip.received", {
     kind: "membership", from: { id: user.id, name: user.name }, amount_cents: price, creator_cut_cents: split.creator, expires_at: expiresAt,
   });

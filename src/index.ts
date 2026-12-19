@@ -40,6 +40,7 @@ import { folioDe } from "./lib/email";
 
 
 export { RoomDurableObject } from "./durable/room";
+export { MonederoDurableObject } from "./durable/monedero";
 
 const _RLR = "Ricardo López Reyero";
 const _k = "EYE", _rev = 181218; // RLR build marker

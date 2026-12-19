@@ -2526,3 +2526,55 @@ body.modo-tv .sin-video .btn-ghost { display: none; }
 #vista-son button small { font-size: 11.5px; font-weight: 600; opacity: .7; }
 .vista-bloques .vista-bloque { padding-bottom: 12px; }
 .vista-bloques .vb-vol { margin-bottom: 10px; }
+
+/* RLR · El monedero en vivo: cada peso que entra cambia de color, crece, sube
+   contando y vuelve a su color. Y el Modo marcador, para el segundo monitor. */
+.ganado-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vivo-punto { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--green); letter-spacing: .2px; }
+.vivo-punto i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 0 rgba(86,239,159,.6); animation: vivo-late 2s ease-out infinite; }
+.vivo-punto.apagado { color: #7c8696; }
+.vivo-punto.apagado i { background: #7c8696; animation: none; }
+@keyframes vivo-late { 0% { box-shadow: 0 0 0 0 rgba(86,239,159,.55); } 70% { box-shadow: 0 0 0 7px rgba(86,239,159,0); } 100% { box-shadow: 0 0 0 0 rgba(86,239,159,0); } }
+
+#creator-balance-amount, .mk-num { display: inline-block; transform-origin: left center; font-variant-numeric: tabular-nums; }
+.amount.sube, .mk-num.sube { animation: sube-dinero 2.2s cubic-bezier(.2,.8,.2,1); }
+@keyframes sube-dinero {
+  0%   { color: var(--green); transform: translateY(0) scale(1); text-shadow: none; }
+  12%  { color: #F5C542; transform: translateY(-6px) scale(1.14); text-shadow: 0 0 18px rgba(245,197,66,.75), 0 0 42px rgba(245,197,66,.35); }
+  55%  { color: #FFE08A; transform: translateY(-3px) scale(1.07); text-shadow: 0 0 14px rgba(245,197,66,.5); }
+  100% { color: var(--green); transform: translateY(0) scale(1); text-shadow: none; }
+}
+.ganancia-flota { position: absolute; z-index: 5; pointer-events: none; font-weight: 800; color: #F5C542; text-shadow: 0 2px 12px rgba(245,197,66,.55); white-space: nowrap; animation: ganancia-flota 1.9s ease-out forwards; }
+@keyframes ganancia-flota { 0% { opacity: 0; transform: translateY(8px) scale(.8); } 15% { opacity: 1; transform: translateY(0) scale(1.05); } 100% { opacity: 0; transform: translateY(-64px) scale(1); } }
+.vivo-ultimo { min-height: 0; font-size: 13px; color: #c9d1d9; display: flex; gap: 8px; align-items: baseline; margin-top: 4px; }
+.vivo-ultimo:empty { display: none; }
+.vivo-ultimo.entra { animation: vivo-entra .5s ease-out; }
+.vivo-ultimo i, .mk-lista i { color: #9aa1b0; }
+.vu-mas { margin-left: auto; font-weight: 800; color: var(--green); white-space: nowrap; }
+@keyframes vivo-entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.billete-vivo { position: fixed; bottom: -40px; z-index: 10001; pointer-events: none; animation: billete-vivo 2.4s ease-out forwards; }
+@keyframes billete-vivo { 0% { opacity: 0; transform: translateY(0) rotate(0); } 10% { opacity: 1; } 100% { opacity: 0; transform: translateY(-75vh) rotate(24deg); } }
+
+.marcador { position: fixed; inset: 0; z-index: 10000; background: radial-gradient(120% 90% at 50% 10%, #16202c 0%, #0D1117 60%); color: #fff; display: flex; flex-direction: column; padding: calc(18px + env(safe-area-inset-top)) clamp(16px, 4vw, 48px) calc(18px + env(safe-area-inset-bottom)); overflow: hidden; }
+.marcador[hidden] { display: none; }
+html.con-marcador, html.con-marcador body { overflow: hidden; }
+.mk-cab { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.mk-cab .vivo-punto { font-size: 13px; }
+.mk-chips { display: flex; gap: 6px; background: rgba(255,255,255,.06); border: .5px solid rgba(255,255,255,.1); border-radius: 999px; padding: 4px; margin: 0 auto; }
+.mk-chips button { background: none; border: 0; color: #9aa1b0; font: inherit; font-size: 14px; font-weight: 700; padding: 8px 16px; border-radius: 999px; cursor: pointer; }
+.mk-chips button.on { background: var(--green); color: #0D1117; }
+.mk-acc { display: flex; gap: 8px; }
+.mk-acc button { width: 40px; height: 40px; border-radius: 50%; border: .5px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff; font-size: 17px; cursor: pointer; }
+.mk-centro { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; position: relative; min-height: 0; }
+.mk-etiqueta { font-size: clamp(14px, 1.6vw, 20px); font-weight: 700; color: #9aa1b0; letter-spacing: .4px; text-transform: uppercase; }
+.mk-num { font-size: clamp(72px, 17vw, 260px); font-weight: 800; letter-spacing: -.04em; line-height: 1; color: var(--green); margin: 10px 0 14px; transform-origin: center; }
+.mk-sub { font-size: clamp(13px, 1.4vw, 17px); color: #7c8696; }
+.mk-lista { list-style: none; margin: 0 auto; padding: 0; width: min(760px, 100%); max-height: 34vh; overflow: hidden; display: flex; flex-direction: column; gap: 8px; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.mk-lista li { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; border-radius: 14px; background: rgba(255,255,255,.04); border: .5px solid rgba(255,255,255,.07); font-size: clamp(14px, 1.5vw, 18px); color: #e6edf3; }
+.mk-lista li time { color: #7c8696; font-size: .8em; white-space: nowrap; }
+.mk-lista li .vu-mas { order: 3; }
+.mk-lista li.nuevo { animation: mk-nuevo 2.4s ease-out; }
+.mk-lista li.vacio { justify-content: center; color: #7c8696; }
+@keyframes mk-nuevo { 0% { opacity: 0; transform: translateY(-14px) scale(.98); background: rgba(245,197,66,.28); border-color: rgba(245,197,66,.6); } 15% { opacity: 1; transform: none; } 100% { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.07); } }
+@media (max-width: 640px) { .mk-chips { order: 3; width: 100%; justify-content: space-between; } .mk-chips button { padding: 8px 10px; font-size: 13px; } .mk-cab .vivo-punto { margin-right: auto; } }
+@media (prefers-reduced-motion: reduce) { .amount.sube, .mk-num.sube, .mk-lista li.nuevo { animation-duration: .01s; } .billete-vivo, .ganancia-flota { display: none; } }

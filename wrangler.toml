@@ -25,9 +25,18 @@ database_id = "6d4677e0-6bbe-4611-abf5-be37c028c0f5"
 name = "ROOM_DO"
 class_name = "RoomDurableObject"
 
+[[durable_objects.bindings]]
+name = "MONEDERO_DO"
+class_name = "MonederoDurableObject"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDurableObject"]
+
+# El monedero en vivo: avisa cada peso que entra al monedero abierto.
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["MonederoDurableObject"]
 
 # Id de la versión desplegada: va como ?v= en los scripts de la sala para que
 # un deploy nunca mezcle HTML nuevo con room.js viejo de la caché.

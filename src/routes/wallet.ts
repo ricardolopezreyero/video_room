@@ -19,6 +19,7 @@ import { sendEmail, walletRechargeEmail, payoutSentEmail, payoutFailedEmail, ban
 import { emitEvent } from "../lib/webhooks";
 import { evaluateRelics } from "../lib/status";
 import type { Env } from "../env";
+import { marcadorDe } from "../lib/monedero-vivo";
 
 export const wallet = new Hono<{ Bindings: Env }>();
 
@@ -106,6 +107,22 @@ wallet.get("/api/wallet/corte", async (c) => {
     return c.html(mail.html);
   }
   return c.json({ corte });
+});
+
+// El monedero en vivo: el WebSocket se queda abierto y el servidor avisa cada
+// peso que entra (src/durable/monedero.ts). El marcador da los tres cortes.
+wallet.get("/api/wallet/vivo", async (c) => {
+  const uid = await sessionUid(c);
+  if (!uid) return c.json({ error: "no_session" }, 401);
+  if (c.req.header("Upgrade") !== "websocket") return c.json({ error: "solo_websocket" }, 426);
+  if (!c.env.MONEDERO_DO) return c.json({ error: "sin_monedero_vivo" }, 503);
+  const stub = c.env.MONEDERO_DO.get(c.env.MONEDERO_DO.idFromName(uid));
+  return stub.fetch("https://do/ws", c.req.raw);
+});
+wallet.get("/api/wallet/marcador", async (c) => {
+  const uid = await sessionUid(c);
+  if (!uid) return c.json({ error: "no_session" }, 401);
+  return c.json(await marcadorDe(c.env, uid));
 });
 
 wallet.get("/api/wallet/me", async (c) => {

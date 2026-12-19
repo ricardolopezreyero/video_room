@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   ROOM_DO: DurableObjectNamespace;
+  /** El monedero en vivo: uno por creador (durable/monedero.ts). */
+  MONEDERO_DO?: DurableObjectNamespace;
   APP_URL: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;

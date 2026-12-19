@@ -652,6 +652,28 @@ monedero del creador y el FAQ, dichos como «1 de cada 5 pesos»).
 Siguiente capa, no construida: mandar dinero a cualquier persona (no solo a
 quien transmite) y pagar entre cuentas sin sala de por medio.
 
+## El monedero en vivo y el Modo marcador
+
+El monedero abierto se queda escuchando: cada entrada, propina y membresía
+sube en pantalla en el instante en que queda guardada, sin recargar y sin
+preguntar cada tantos segundos. El número se pone dorado, brilla, crece, sube
+contando y vuelve a su verde; sale «+$80» flotando, una línea con quién pagó
+y su mensaje, y con montos grandes caen billetes. Si la pestaña está atrás, el
+título dice «+$80». El punto «● En vivo» dice si está conectado (si se cae,
+vuelve solo y se pone al día).
+
+**Modo marcador** (botón «🖥️ Modo marcador», o `/app/monedero#marcador` para
+dejarlo abierto en un segundo monitor): la cuenta en grande a pantalla
+completa, con tres cortes (Esta transmisión · Hoy · Desde siempre; se queda
+el que elegiste), quién te pagó y cuándo, y la pantalla sin apagarse.
+
+Cómo: un Durable Object por creador (`src/durable/monedero.ts`, hiberna entre
+avisos; el latido «ping» se contesta sin despertarlo). Las tres rutas que
+acreditan (`/pass`, `/tip`, `/membership`) le avisan después de guardar
+(`avisarMonedero`, `src/lib/monedero-vivo.ts`); el monedero abre
+`/api/wallet/vivo` (WebSocket) y lee los cortes en `/api/wallet/marcador`.
+Cliente: `public/monedero-vivo.js`.
+
 ## Correos: cuáles hay, quién los apaga y el corte semanal
 
 Catálogo en `src/lib/correos.ts` (`CATEGORIAS`). **Fijos**, sin interruptor:
