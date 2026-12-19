@@ -32,7 +32,7 @@ const DIA = 86400;
 
 export type Traspaso = {
   id: string; codigo: string; room_id: string; de_user: string; para_email: string; para_user: string | null;
-  tipo: "traspaso" | "herencia"; estado: string; creado: number; vence: number; resuelto: number | null;
+  tipo: "traspaso" | "herencia" | "venta"; estado: string; creado: number; vence: number; resuelto: number | null;
 };
 
 export const correoValido = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 160;
@@ -53,7 +53,7 @@ export async function tieneHistoria(db: D1Database, roomId: string): Promise<boo
   return (r?.n ?? 0) > 0;
 }
 
-export async function crearTraspaso(env: Env, o: { roomId: string; deUser: string; paraEmail: string; tipo: "traspaso" | "herencia"; dias: number }): Promise<Traspaso> {
+export async function crearTraspaso(env: Env, o: { roomId: string; deUser: string; paraEmail: string; tipo: "traspaso" | "herencia" | "venta"; dias: number }): Promise<Traspaso> {
   const t: Traspaso = {
     id: newId("trp"), codigo: codigo(), room_id: o.roomId, de_user: o.deUser, para_email: o.paraEmail, para_user: null,
     tipo: o.tipo, estado: "pendiente", creado: Math.floor(Date.now() / 1000), vence: Math.floor(Date.now() / 1000) + o.dias * DIA, resuelto: null,
@@ -99,6 +99,9 @@ export async function ejecutarTraspaso(env: Env, t: Traspaso, paraUser: string):
   pasos.push(
     db.prepare("UPDATE rooms SET owner_id = ? WHERE id = ? AND owner_id = ?").bind(paraUser, sala.id, t.de_user),
     db.prepare("DELETE FROM herederos WHERE room_id = ?").bind(sala.id),
+    // Con dueño nuevo, la venta se apaga y las ofertas abiertas se caen: decide quien la tiene ahora.
+    db.prepare("UPDATE rooms SET venta_abierta = 0, venta_precio_cents = NULL, venta_desde = NULL WHERE id = ?").bind(sala.id),
+    db.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE room_id = ? AND estado IN ('pendiente', 'aceptada')").bind(sala.id),
     db.prepare("UPDATE traspasos SET estado = 'cancelado', resuelto = unixepoch() WHERE room_id = ? AND estado = 'pendiente' AND id != ?").bind(sala.id, t.id),
     db.prepare("UPDATE traspasos SET estado = 'hecho', para_user = ?, resuelto = unixepoch() WHERE id = ?").bind(paraUser, t.id),
   );
@@ -107,7 +110,7 @@ export async function ejecutarTraspaso(env: Env, t: Traspaso, paraUser: string):
 }
 
 // ── Correos ──────────────────────────────────────────────────────────────
-function correo(o: { appUrl: string; asunto: string; badge: string; titulo: string; cuerpo: string; lineas: string[]; boton: string; liga: string; letra?: string; tono?: "green" | "red" | "gold" }): Mail {
+export function correo(o: { appUrl: string; asunto: string; badge: string; titulo: string; cuerpo: string; lineas: string[]; boton: string; liga: string; letra?: string; tono?: "green" | "red" | "gold" }): Mail {
   const html = renderShell({
     appUrl: o.appUrl, preheader: o.lineas[0], badgeText: o.badge, tone: o.tono, avatarUrl: null, avatarAlt: "",
     headline: o.titulo, bodyHtml: o.cuerpo, ctaLabel: o.boton, linkUrl: o.liga, fineprint: o.letra,

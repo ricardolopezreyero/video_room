@@ -15,6 +15,8 @@ import { cuenta } from "./routes/cuenta";
 import { leerTema } from "./lib/tema";
 import { revisarTraspasos } from "./lib/heredable";
 import { copiarFotosPendientes } from "./lib/fotos";
+import { revisarTramo, tramoActual } from "./lib/tarifa";
+import { vencerOfertas } from "./lib/compraventa";
 import { apiV1 } from "./routes/api-v1";
 import { renderRoomPage } from "./lib/room-page";
 import { verifyUnsubscribeToken } from "./lib/unsubscribe";
@@ -477,7 +479,7 @@ app.get("/:slug", async (c) => {
     `</style.css${v}>; rel=preload; as=style, </veloz.js${v}>; rel=preload; as=script, </motor-video.js${v}>; rel=preload; as=script, </motor-audio.js${v}>; rel=preload; as=script, </chat.js${v}>; rel=preload; as=script, </room.js${v}>; rel=preload; as=script, </fonts/plus-jakarta-sans.woff2>; rel=preload; as=font; type=font/woff2; crossorigin`
   );
   return c.html(
-    renderRoomPage({ room: roomRow, ownerAvatar: owner_avatar, tema: leerTema(owner_tema), live: !!live, viewerCount, appUrl: c.env.APP_URL, status, inicio, assetVersion, modoLlamada: c.req.query("modo") === "llamada", cortesia })
+    renderRoomPage({ room: roomRow, ownerAvatar: owner_avatar, tema: leerTema(owner_tema), tramo: await tramoActual(c.env.DB), live: !!live, viewerCount, appUrl: c.env.APP_URL, status, inicio, assetVersion, modoLlamada: c.req.query("modo") === "llamada", cortesia })
   );
 });
 
@@ -561,6 +563,9 @@ export default {
       // Salas heredadas cuyo plazo venció, traspasos viejos que vencen, y
       // fotos de Google que todavía no tienen su copia en la casa.
       ctx.waitUntil(revisarTraspasos(env).then((r) => { if (r.heredadas || r.vencidos) console.log("traspasos", r); }).catch((err) => console.error("traspasos", err)));
+      // La tarifa por tramos (solo baja) y las ofertas por links que vencen.
+      ctx.waitUntil(revisarTramo(env).then((r) => { if (r.subio) console.log("tramo de tarifa nuevo", r); }).catch((err) => console.error("tramo", err)));
+      ctx.waitUntil(vencerOfertas(env).catch((err) => console.error("ofertas", err)));
       ctx.waitUntil(copiarFotosPendientes(env).then((n) => { if (n) console.log("fotos copiadas", n); }).catch((err) => console.error("fotos", err)));
       ctx.waitUntil(asegurarMusica(env).then((n) => { if (n) console.log("música nueva", n); }).catch((err) => console.error("música", err)));
       // Los puntos de control del plan se cumplen solos: cada media hora se

@@ -11,6 +11,8 @@ export interface User {
   /** Liga de Google de la que salió la copia de avatar_url (lib/fotos.ts). */
   avatar_google?: string | null;
   last_login?: number | null;
+  /** Última visita con sesión (a lo más una vez por hora): personas activas. */
+  last_seen?: number | null;
   /** JSON {letra, fondo} — los colores que la persona escogió; NULL = blanco y negro. */
   tema?: string | null;
   balance_cents: number;
@@ -39,6 +41,9 @@ export interface Room {
   membership_cents: number | null;
   /** Meta de propinas por transmisión (centavos) — null si no hay. */
   tip_goal_cents: number | null;
+  /** Compraventa del link (lib/compraventa.ts). */
+  venta_abierta?: number;
+  venta_precio_cents?: number | null;
 }
 
 export interface Session {

@@ -10,6 +10,13 @@ import {
   DIAS_TRASPASO, DIAS_SIN_ENTRAR, DIAS_AVISO_HERENCIA, type Traspaso,
 } from "../lib/heredable";
 import { afterResponse } from "../lib/segundo-plano";
+import { gastable } from "../lib/db";
+import { estadoTarifa } from "../lib/tarifa";
+import { ventaSplit, LINK_PRECIO_MIN_CENTS } from "../lib/pricing";
+import {
+  salaPorSlug, puedeRecibir, crearOferta, liquidar, montoValido, avisarOferta, avisarVenta, avisarAceptada,
+  DIAS_OFERTA, DIAS_PARA_PAGAR, type Oferta,
+} from "../lib/compraventa";
 
 export const cuenta = new Hono<{ Bindings: Env }>();
 const DIA = 86400;
@@ -188,4 +195,145 @@ cuenta.post("/api/cuenta/herencia/:slug", async (c) => {
   await c.env.DB.prepare("UPDATE traspasos SET para_user = ? WHERE id = ?").bind(user.id, t.id).run();
   afterResponse(c, sendEmail(c.env.RESEND_API_KEY, { to: fila.email, ...correoHerenciaPedida(c.env.APP_URL, user.name, fila.slug, t.vence) }));
   return c.json({ ok: true, vence: t.vence });
+});
+
+// ── La tarifa, pública ───────────────────────────────────────────────────
+cuenta.get("/api/tarifa", async (c) => {
+  const t = await estadoTarifa(c.env.DB);
+  return c.json(t, 200, { "Cache-Control": "public, max-age=300" });
+});
+
+// ── Compraventa de links ─────────────────────────────────────────────────
+const ERROR_OFERTA: Record<string, number> = { sin_saldo: 402, ya_tienes_sala: 409, en_vivo: 409, ya_no_es_de_quien_vende: 409 };
+
+/** El cuadrito de Ajustes: mi link (si lo vendo) y las ofertas, recibidas y hechas. */
+cuenta.get("/api/compraventa", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const sala = await c.env.DB.prepare("SELECT id, slug, venta_abierta, venta_precio_cents FROM rooms WHERE owner_id = ?").bind(user.id)
+    .first<{ id: string; slug: string; venta_abierta: number; venta_precio_cents: number | null }>();
+  const [recibidas, hechas] = await Promise.all([
+    sala ? c.env.DB.prepare(
+      `SELECT o.id, o.monto_cents, o.estado, o.creado, o.vence, u.name AS de FROM ofertas o JOIN users u ON u.id = o.comprador
+        WHERE o.room_id = ? AND o.vendedor = ? AND o.estado IN ('pendiente', 'aceptada') ORDER BY o.monto_cents DESC LIMIT 20`
+    ).bind(sala.id, user.id).all() : { results: [] },
+    c.env.DB.prepare(
+      `SELECT o.id, o.monto_cents, o.estado, o.creado, o.vence, r.slug FROM ofertas o JOIN rooms r ON r.id = o.room_id
+        WHERE o.comprador = ? AND (o.estado IN ('pendiente', 'aceptada') OR o.resuelto > unixepoch() - 30 * 86400) ORDER BY o.creado DESC LIMIT 10`
+    ).bind(user.id).all(),
+  ]);
+  return c.json({
+    sala: sala ? { slug: sala.slug, abierta: !!sala.venta_abierta, precio_cents: sala.venta_precio_cents } : null,
+    recibidas: recibidas.results,
+    hechas: hechas.results,
+    gastable_cents: gastable(user),
+    puedes_recibir: await puedeRecibir(c.env.DB, user.id),
+    regla: { casa: "1 de cada 10 pesos de la venta, a quien vende", min_cents: LINK_PRECIO_MIN_CENTS, dias_oferta: DIAS_OFERTA, dias_pagar: DIAS_PARA_PAGAR },
+  });
+});
+
+/** Prender o apagar la venta de mi link, con su precio. */
+cuenta.put("/api/compraventa/venta", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const b = await c.req.json<{ abierta?: boolean; precio_cents?: number } | null>().catch(() => null);
+  const sala = await c.env.DB.prepare("SELECT id FROM rooms WHERE owner_id = ?").bind(user.id).first<{ id: string }>();
+  if (!sala || !b) return c.json({ error: "sin_sala" }, 404);
+  if (!b.abierta) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE rooms SET venta_abierta = 0, venta_desde = NULL WHERE id = ?").bind(sala.id),
+      c.env.DB.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE room_id = ? AND estado = 'pendiente'").bind(sala.id),
+    ]);
+    return c.json({ ok: true, abierta: false });
+  }
+  if (!montoValido(b.precio_cents)) return c.json({ error: "precio_invalido", min_cents: LINK_PRECIO_MIN_CENTS }, 400);
+  await c.env.DB.prepare("UPDATE rooms SET venta_abierta = 1, venta_precio_cents = ?, venta_desde = COALESCE(venta_desde, unixepoch()) WHERE id = ?")
+    .bind(b.precio_cents, sala.id).run();
+  return c.json({ ok: true, abierta: true, precio_cents: b.precio_cents, recibes_cents: ventaSplit(b.precio_cents!).seller });
+});
+
+/** Lo público de un link: si acepta ofertas y en cuánto. */
+cuenta.get("/api/compraventa/link/:slug", async (c) => {
+  const sala = await salaPorSlug(c.env.DB, c.req.param("slug").toLowerCase());
+  if (!sala) return c.json({ error: "no_existe" }, 404);
+  const user = await currentUser(c);
+  return c.json({
+    slug: sala.slug,
+    abierta: !!sala.venta_abierta,
+    precio_cents: sala.venta_abierta ? sala.venta_precio_cents : null,
+    es_tuyo: !!user && user.id === sala.owner_id,
+  });
+});
+
+cuenta.post("/api/compraventa/link/:slug/oferta", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const sala = await salaPorSlug(c.env.DB, c.req.param("slug").toLowerCase());
+  if (!sala) return c.json({ error: "no_existe" }, 404);
+  if (sala.owner_id === user.id) return c.json({ error: "es_tuyo" }, 400);
+  if (!sala.venta_abierta || !sala.venta_precio_cents) return c.json({ error: "no_se_vende" }, 409);
+  const b = await c.req.json<{ monto_cents?: number } | null>().catch(() => null);
+  const monto = b?.monto_cents;
+  if (!montoValido(monto)) return c.json({ error: "monto_invalido", min_cents: LINK_PRECIO_MIN_CENTS }, 400);
+  if (!(await puedeRecibir(c.env.DB, user.id))) return c.json({ error: "ya_tienes_sala" }, 409);
+  // Toda oferta es seria: el dinero tiene que estar en el monedero.
+  if (gastable(user) < monto) return c.json({ error: "sin_saldo", faltan_cents: monto - gastable(user) }, 402);
+  const o = await crearOferta(c.env, sala, user.id, monto);
+  // Igual o arriba del precio publicado: se cierra sola.
+  if (monto >= sala.venta_precio_cents) {
+    const r = await liquidar(c.env, o);
+    if (!r.ok) {
+      await c.env.DB.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE id = ?").bind(o.id).run();
+      return c.json({ error: r.error }, (ERROR_OFERTA[r.error] ?? 409) as 409);
+    }
+    afterResponse(c, avisarVenta(c.env, o, r.slug));
+    return c.json({ ok: true, comprado: true, slug: r.slug });
+  }
+  afterResponse(c, avisarOferta(c.env, o, sala.slug));
+  return c.json({ ok: true, comprado: false, oferta: o.id, vence: o.vence });
+});
+
+
+cuenta.post("/api/ofertas/:id/:accion", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "no_session" }, 401);
+  const o = await c.env.DB.prepare("SELECT * FROM ofertas WHERE id = ?").bind(c.req.param("id")).first<Oferta>();
+  if (!o) return c.json({ error: "no_existe" }, 404);
+  const accion = c.req.param("accion");
+  const ahora = Math.floor(Date.now() / 1000);
+  const slug = (await c.env.DB.prepare("SELECT slug FROM rooms WHERE id = ?").bind(o.room_id).first<{ slug: string }>())?.slug || "";
+  if (o.vence <= ahora && (o.estado === "pendiente" || o.estado === "aceptada")) return c.json({ error: "vencida" }, 410);
+
+  if (accion === "rechazar" || accion === "aceptar") {
+    if (user.id !== o.vendedor) return c.json({ error: "no_es_tuya" }, 403);
+    if (o.estado !== "pendiente") return c.json({ error: "ya_no_esta_pendiente" }, 409);
+    if (accion === "rechazar") {
+      await c.env.DB.prepare("UPDATE ofertas SET estado = 'rechazada', resuelto = unixepoch() WHERE id = ?").bind(o.id).run();
+      return c.json({ ok: true });
+    }
+    const r = await liquidar(c.env, o);
+    if (r.ok) { afterResponse(c, avisarVenta(c.env, o, r.slug)); return c.json({ ok: true, vendido: true }); }
+    if (r.error === "sin_saldo") {
+      // Aceptada: quien compra tiene unos días para pagarla.
+      await c.env.DB.prepare("UPDATE ofertas SET estado = 'aceptada', vence = ? WHERE id = ?").bind(ahora + DIAS_PARA_PAGAR * 86400, o.id).run();
+      afterResponse(c, avisarAceptada(c.env, o, slug));
+      return c.json({ ok: true, vendido: false, esperando_pago: true });
+    }
+    return c.json({ error: r.error }, (ERROR_OFERTA[r.error] ?? 409) as 409);
+  }
+
+  if (accion === "retirar" || accion === "pagar") {
+    if (user.id !== o.comprador) return c.json({ error: "no_es_tuya" }, 403);
+    if (accion === "retirar") {
+      if (o.estado !== "pendiente" && o.estado !== "aceptada") return c.json({ error: "ya_no_esta_pendiente" }, 409);
+      await c.env.DB.prepare("UPDATE ofertas SET estado = 'retirada', resuelto = unixepoch() WHERE id = ?").bind(o.id).run();
+      return c.json({ ok: true });
+    }
+    if (o.estado !== "aceptada") return c.json({ error: "no_esta_aceptada" }, 409);
+    const r = await liquidar(c.env, o);
+    if (!r.ok) return c.json({ error: r.error }, (ERROR_OFERTA[r.error] ?? 409) as 409);
+    afterResponse(c, avisarVenta(c.env, o, r.slug));
+    return c.json({ ok: true, comprado: true, slug: r.slug });
+  }
+  return c.json({ error: "accion" }, 404);
 });

@@ -2689,3 +2689,46 @@ html.con-marcador, html.con-marcador body { overflow: hidden; }
 .recibir { max-width: 560px; }
 .recibir h2 { margin: 6px 0 4px; letter-spacing: -.02em; }
 .recibir-link { font-size: 20px; font-weight: 800; letter-spacing: -.02em; margin: 6px 0 10px; }
+
+/* ── Compra y venta de links: el cuadrito de Ajustes ─────────────────── */
+.cv-caja { padding: 14px 16px; }
+.cv-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.cv-cab .label { margin: 0; }
+.cv-pestanas { display: inline-flex; border: 1px solid color-mix(in srgb, var(--tinta) 18%, transparent); border-radius: 999px; padding: 2px; }
+.cv-pestanas button { background: none; border: 0; color: var(--suave); font: inherit; font-size: 12px; padding: 4px 12px; border-radius: 999px; cursor: pointer; }
+.cv-pestanas button.on { background: var(--tinta); color: var(--lienzo); }
+.cv-num { font-style: normal; display: inline-block; min-width: 16px; padding: 0 4px; margin-left: 2px; border-radius: 999px; background: var(--rojo); color: #fff; font-size: 11px; }
+.cv-cuerpo { display: grid; gap: 10px; font-size: 13px; }
+.cv-interruptor { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; cursor: pointer; }
+.cv-interruptor input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.cv-pista { width: 34px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--tinta) 22%, transparent); position: relative; transition: background .2s; }
+.cv-pista::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--lienzo); transition: transform .2s; }
+.cv-interruptor input:checked + .cv-pista { background: var(--tinta); }
+.cv-interruptor input:checked + .cv-pista::after { transform: translateX(14px); }
+.cv-interruptor input:focus-visible + .cv-pista { outline: 2px solid var(--tinta); outline-offset: 2px; }
+.cv-interruptor small { display: block; color: var(--suave); font-size: 12px; }
+.cv-precio, .cv-buscar { display: flex; align-items: center; gap: 6px; }
+.cv-precio input, .cv-buscar input { flex: 1; min-width: 0; background: transparent; color: var(--tinta); border: 1px solid color-mix(in srgb, var(--tinta) 22%, transparent); border-radius: 8px; padding: 7px 9px; font: inherit; font-variant-numeric: tabular-nums; }
+.cv-buscar span, .cv-precio span { color: var(--suave); white-space: nowrap; }
+.cv-nota { margin: 0; color: var(--suave); font-size: 12px; line-height: 1.45; }
+.cv-lista { display: grid; gap: 6px; }
+.cv-fila { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--tinta) 10%, transparent); }
+.cv-fila small { color: var(--suave); }
+.cv-fila span:last-child { display: inline-flex; gap: 4px; }
+.cv-oferta p { margin: 0 0 6px; }
+.btn-ghost.small, .btn-primary.small { padding: 5px 10px; font-size: 12px; width: auto; }
+.sala-venta { margin: 10px 0 0; text-align: center; font-size: 12px; }
+.sala-venta a { color: var(--suave); text-decoration: none; border-bottom: 1px dotted color-mix(in srgb, var(--tinta) 35%, transparent); }
+.sala-venta a:hover { color: var(--tinta); }
+/* Términos, aviso de privacidad y la tarifa */
+.legal { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; line-height: 1.6; }
+.legal h1 { font-size: 28px; margin: 18px 0 4px; }
+.legal h2 { font-size: 18px; margin: 28px 0 8px; }
+.legal .fecha { color: var(--suave); font-size: 13px; margin: 0 0 18px; }
+.legal table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 10px 0; }
+.legal th, .legal td { text-align: left; padding: 8px 6px; border-bottom: 1px solid color-mix(in srgb, var(--tinta) 12%, transparent); vertical-align: top; }
+.legal td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legal .compromiso { padding: 14px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--tinta) 20%, transparent); }
+.legal .vivo { font-variant-numeric: tabular-nums; }
+.legal tr.hoy td { font-weight: 600; }
+.cv-precio[hidden], .cv-caja[hidden] { display: none; }

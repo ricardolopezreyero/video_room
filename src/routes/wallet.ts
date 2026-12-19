@@ -328,6 +328,9 @@ const BALANCE_FIELD_BY_TYPE: Record<string, "balance_cents" | "creator_balance_c
   destacado_recibido: "creator_balance_cents",
   retiro: "creator_balance_cents",
   retiro_fallido_reembolso: "creator_balance_cents",
+  compra_link: "balance_cents",
+  compra_link_reembolso: "balance_cents",
+  venta_link: "creator_balance_cents",
 };
 
 wallet.get("/api/wallet/transactions", async (c) => {

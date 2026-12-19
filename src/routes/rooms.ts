@@ -20,6 +20,7 @@ import {
 import { endLiveSession } from "../lib/room-lifecycle";
 import type { Env } from "../env";
 import { afterResponse } from "../lib/segundo-plano";
+import { tramoActual } from "../lib/tarifa";
 import { avisarMonedero } from "../lib/monedero-vivo";
 import { genteSinEntrar, mandarInvitacion, guardarFotoInvitacion, MAX_INVITACIONES, ESPERA_ENTRE_INVITACIONES_S } from "../lib/invitar-vivo";
 
@@ -54,6 +55,7 @@ rooms.get("/api/rooms/mine", async (c) => {
   if (!user) return c.json({ error: "no_session" }, 401);
   if (!room) return c.json({ error: "not_found" }, 404);
   const ageDays = Math.floor((Date.now() / 1000 - room.slug_assigned_at) / 86400);
+  const tramo = await tramoActual(c.env.DB);
   return c.json({
     slug: room.slug,
     is_numeric: isNumericSlug(room.slug),
@@ -63,8 +65,8 @@ rooms.get("/api/rooms/mine", async (c) => {
     membership_cents: room.membership_cents,
     price_options_cents: PRICE_OPTIONS_CENTS,
     membership_options_cents: MEMBERSHIP_OPTIONS_CENTS,
-    split: entrySplit(room.price_cents || 2000),
-    membership_split: room.membership_cents ? membershipSplit(room.membership_cents) : null,
+    split: entrySplit(room.price_cents || 2000, tramo),
+    membership_split: room.membership_cents ? membershipSplit(room.membership_cents, tramo) : null,
   });
 });
 
@@ -300,7 +302,7 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   }
 
   const price = room.price_cents || 2000;
-  const split = entrySplit(price);
+  const split = entrySplit(price, await tramoActual(c.env.DB));
   if (gastable(user) < price) return c.json({ error: "saldo_insuficiente", price_cents: price, gastable_cents: gastable(user) }, 402);
 
   // Idem key atada a sesión+usuario+segundo: dos clics dobles en el mismo segundo
@@ -460,7 +462,7 @@ rooms.post("/api/rooms/:slug/membership", async (c) => {
   if (gastable(user) < price) return c.json({ error: "saldo_insuficiente", price_cents: price, gastable_cents: gastable(user) }, 402);
 
   const id = newId("mem");
-  const split = membershipSplit(price);
+  const split = membershipSplit(price, await tramoActual(c.env.DB));
   const debited = await debitarGastable(c.env.DB, user.id, price, "membresia", id, `membresia:${id}`);
   if (!debited) return c.json({ error: "no_procesado" }, 500);
   await creditLedger(c.env.DB, room.owner_id, split.creator, "ganancia_membresia", id, `ganancia_membresia:${id}`, "creator_balance_cents");
@@ -529,7 +531,7 @@ rooms.post("/api/rooms/:slug/settings", async (c) => {
   if (membership !== null && !isMembershipOption(membership)) return c.json({ error: "membresia_invalida", allowed: MEMBERSHIP_OPTIONS_CENTS }, 400);
   // La meta de propinas se retiró (pedir no es nuestro estilo); la columna queda en cero.
   await c.env.DB.prepare("UPDATE rooms SET price_cents = ?, membership_cents = ?, tip_goal_cents = NULL WHERE id = ?").bind(price, membership, room.id).run();
-  return c.json({ ok: true, price_cents: price, membership_cents: membership, split: entrySplit(price), membership_split: membership ? membershipSplit(membership) : null });
+  return c.json({ ok: true, price_cents: price, membership_cents: membership, split: entrySplit(price, await tramoActual(c.env.DB)), membership_split: membership ? membershipSplit(membership, await tramoActual(c.env.DB)) : null });
 });
 
 const MAX_COMMENT_LENGTH = 240;

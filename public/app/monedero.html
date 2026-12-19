@@ -30,6 +30,7 @@
 <script src="/monedero-vivo.js"></script>
 <script src="/colores.js" defer></script>
 <script src="/heredable.js" defer></script>
+<script src="/compraventa.js" defer></script>
 </head>
 <body class="app-shell">
 <nav class="nav">
@@ -180,6 +181,7 @@ async function main() {
       <div class="label">Tu sala</div>
       <div id="room-info">Cargando…</div>
     </div>
+    <div class="balance-box cv-caja" id="compraventa" hidden></div>
     <div class="balance-box" id="heredable" hidden></div>
     <div class="balance-box col-tarjeta" id="colores"></div>
     <div class="balance-box app-tarjeta" id="app-instalar" hidden></div>
@@ -203,6 +205,11 @@ async function main() {
   const tarjetasCuenta = () => {
     if (window.Colores) Colores.tarjeta(document.getElementById('colores'), me.tema || null);
     if (window.Heredable) Heredable.tarjeta(document.getElementById('heredable'), (m) => showToast(m, 4200));
+    if (window.Compraventa) {
+      const qs = new URLSearchParams(location.search).get('comprar');
+      Compraventa.tarjeta(document.getElementById('compraventa'), (m) => showToast(m, 4200), qs ? qs.replace(/[^a-z0-9-]/gi, '').toLowerCase() : '');
+      if (qs || location.hash === '#compraventa') setTimeout(() => document.getElementById('compraventa').scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
+    }
   };
   if (window.Colores && window.Heredable) tarjetasCuenta(); else window.addEventListener('DOMContentLoaded', tarjetasCuenta, { once: true });
   if (window.MonederoVivo) MonederoVivo.iniciar(me.creator_balance_cents);

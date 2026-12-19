@@ -3,6 +3,7 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { verifySession, signSession, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from "./session";
 import type { User } from "./db";
 import type { Env } from "../env";
+import { afterResponse } from "./segundo-plano";
 
 export async function currentUser(c: Context<{ Bindings: Env }>): Promise<User | null> {
   const token = getCookie(c, SESSION_COOKIE);
@@ -19,6 +20,13 @@ export async function currentUser(c: Context<{ Bindings: Env }>): Promise<User |
     exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS,
   });
   ponerSesion(c, freshToken);
+
+  // Persona activa (la tarifa por tramos cuenta cuántas hay a la semana):
+  // se apunta a lo más una vez por hora, después de responder.
+  const ahora = Math.floor(Date.now() / 1000);
+  if (!user.last_seen || user.last_seen < ahora - 3600) {
+    afterResponse(c, c.env.DB.prepare("UPDATE users SET last_seen = ? WHERE id = ?").bind(ahora, user.id).run());
+  }
 
   return user;
 }

@@ -3,14 +3,43 @@
 // reparte cada peso entre creador y plataforma. Una sola fuente, para que la
 // sala, el monedero, las estadísticas y la API digan exactamente lo mismo.
 //
-// Tres capas, una regla por capa (revisión 10-oct-2026):
+// La tarifa de veme.la (19-dic-2026), pensada para no cambiarse: es un
+// servicio, como la luz o el agua — lo que se usa, se paga, y nada más.
 //  1. La puerta (entrada por hora y membresía): la casa se queda 1 de cada 5
-//     pesos. Es lo único que monetizamos.
+//     pesos. Solo puede BAJAR, por tramos de personas activas a la semana
+//     (TRAMOS): 1 de cada 6 desde 10 mil, 1 de cada 7 desde 100 mil, 1 de cada
+//     8 desde un millón (el piso). Ya publicado: nunca sube.
 //  2. El gesto (dinero que la gente manda adentro): llega completo. 0 %.
-//     Que el dinero circule adentro no nos cuesta casi nada y vale muchísimo
-//     en confianza: «cada peso que mandas, llega».
-//  3. La salida (retiro al banco): sin comisión nuestra; mínimo $10 porque es
-//     el piso de Stripe. Lo ganado también se puede gastar adentro sin retirar.
+//  3. La salida (retiro al banco): sin comisión nuestra; mínimo $10 (Stripe).
+//  4. El link (compraventa entre personas): la casa se queda 1 de cada 10
+//     pesos de la venta, del lado de quien vende. Quien compra paga el precio.
+// Lo que no hacemos nunca: mensualidad por tener sala, anuncios, vender datos,
+// cobrar por retirar.
+
+/** Los tramos de la puerta: desde cuántas personas activas a la semana
+ *  (usaron veme.la al menos una vez en 7 días) aplica «1 de cada N pesos». */
+export const TRAMOS = [
+  { desde: 0, cada: 5 },
+  { desde: 10_000, cada: 6 },
+  { desde: 100_000, cada: 7 },
+  { desde: 1_000_000, cada: 8 },
+] as const;
+
+export function tramoPara(activos: number): number {
+  let t = 0;
+  TRAMOS.forEach((x, i) => { if (activos >= x.desde) t = i; });
+  return t;
+}
+
+/** La casa en la compraventa de un link: 1 de cada 10 pesos, a quien vende. */
+export const LINK_SALE_SHARE = 0.1;
+export const LINK_PRECIO_MIN_CENTS = 10_000; // $100
+export const LINK_PRECIO_MAX_CENTS = 100_000_000; // $1,000,000
+
+export function ventaSplit(priceCents: number): { platform: number; seller: number } {
+  const platform = Math.round(priceCents * LINK_SALE_SHARE);
+  return { platform, seller: priceCents - platform };
+}
 
 /** Precio por hora que puede elegir el creador (centavos MXN). */
 export const PRICE_OPTIONS_CENTS = [2000, 5000, 10000, 20000, 50000] as const;
@@ -28,16 +57,20 @@ export const TIP_PIN_SECONDS = 60;
 export const FAREWELL_TIP_WINDOW_SECONDS = 600;
 export const MEMBERSHIP_DAYS = 30;
 
-/** La casa en la puerta: 1 de cada 5 pesos (20 %), sin mínimos escondidos. */
-export const PLATFORM_DOOR_SHARE = 0.2;
+/** La casa en la puerta, según el tramo: 1 de cada 5 pesos hoy. */
+export function cadaCuantos(tramo = 0): number {
+  return TRAMOS[Math.max(0, Math.min(TRAMOS.length - 1, tramo))].cada;
+}
+/** Compatibilidad: la parte de la casa en el tramo de hoy (0). */
+export const PLATFORM_DOOR_SHARE = 1 / TRAMOS[0].cada;
 
-export function entrySplit(priceCents: number): { platform: number; creator: number } {
-  const platform = Math.round(priceCents * PLATFORM_DOOR_SHARE);
+export function entrySplit(priceCents: number, tramo = 0): { platform: number; creator: number } {
+  const platform = Math.round(priceCents / cadaCuantos(tramo));
   return { platform, creator: priceCents - platform };
 }
 
-export function membershipSplit(priceCents: number): { platform: number; creator: number } {
-  const platform = Math.round(priceCents * PLATFORM_DOOR_SHARE);
+export function membershipSplit(priceCents: number, tramo = 0): { platform: number; creator: number } {
+  const platform = Math.round(priceCents / cadaCuantos(tramo));
   return { platform, creator: priceCents - platform };
 }
 

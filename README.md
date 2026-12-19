@@ -746,7 +746,69 @@ canvas no quede «sucio» y se incrusta como data URL en el SVG). Baja PNG/JPG
 deja) o el código SVG. Validado con jsQR: el QR con el centro tapado se
 decodifica íntegro.
 
-## Monetización: tres capas, una regla por capa
+## La tarifa, para una década (19-dic-2026)
+
+veme.la es un servicio, como la luz o el agua: tener tu link no cuesta y la
+casa cobra solo cuando tú cobras. La pensamos a diez años y la trajimos a hoy
+para no tener que cambiarla: `src/lib/pricing.ts` es la única fuente y la
+página pública es **[veme.la/app/tarifa](https://veme.la/app/tarifa)** (con
+las personas activas de la semana en vivo, de `GET /api/tarifa`).
+
+| Lo que pasa | La casa |
+|---|---|
+| Entrada por hora y membresía | **1 de cada 5 pesos**, y solo puede bajar |
+| Dinero que la gente manda adentro | 0 · llega completo |
+| Retiro al banco | 0 · sin comisión nuestra (mínimo $10, piso de Stripe) |
+| Vender tu link | 1 de cada 10 pesos de la venta, a quien vende |
+| Sala, transmitir, chat, salas de solo audio | 0 |
+
+**Solo baja, por tramos de personas activas a la semana** (usaron veme.la con
+su cuenta al menos una vez en 7 días; `users.last_seen`, apuntado a lo más una
+vez por hora en `currentUser`): 1 de cada 6 desde 10 mil, 1 de cada 7 desde
+100 mil, 1 de cada 8 desde un millón (el piso). El cron de cada media hora
+mide (`lib/tarifa.ts` `revisarTramo`) y, al cruzar un tramo, lo fija en
+`counters.tramo_tarifa`, que **solo avanza**: aunque un día haya menos gente,
+la tarifa no regresa. La entrada, la membresía y la sala calculan su reparto
+con `tramoActual`. Por qué así: con una sola puerta cobrada la casa gana
+cuando el creador gana; una tabla pública que nunca sube deja hacer cuentas a
+diez años, y crecer baja el precio para todas las personas a la vez, sin
+niveles por tamaño. Lo que no haremos nunca: mensualidad por tener sala,
+anuncios, vender datos, cobrar por retirar o cobrar algo que hoy es gratis.
+
+**Términos y aviso de privacidad**: [`/app/terminos`](https://veme.la/app/terminos)
+y [`/app/privacidad`](https://veme.la/app/privacidad). Dicen que es un sistema
+vivo (avisamos 15 días antes de cambios que afecten) y fijan el compromiso de
+la tarifa. Antes de crecer, pasarlos por abogado (tarea 102 del GTM).
+
+### Compra y venta de links
+
+El link es un negocio: se hereda, se regala y se vende. Todo vive en un
+cuadrito del monedero («Compra y venta de links», `public/compraventa.js`),
+con dos pestañas:
+
+- **Vender** — apagado por omisión. Prendes «Acepto ofertas» y pones tu precio
+  (desde $100). Ves cuánto recibirías. Las ofertas llegan ahí (aceptar / no),
+  con un número rojo en la pestaña y un correo. Tu precio es también «cómpralo
+  ya». La sala muestra abajo, discreto, «Este link acepta ofertas · $precio»,
+  que lleva al monedero con el link ya puesto (`?comprar=slug`).
+- **Comprar** — escribes un link; si acepta ofertas ves su precio y ofreces.
+  Igual o arriba del precio se cierra al instante; menos, quien vende tiene 7
+  días. Para ofertar el dinero tiene que estar en tu monedero (toda oferta es
+  seria). Si te aceptan y ya no te alcanza, tienes 3 días para «Pagar».
+
+Al cerrarse (`lib/compraventa.ts` `liquidar`): se cobra a quien compra
+(`compra_link`, de lo recargado y luego de lo ganado), la sala cambia de dueño
+con el mismo traspaso de la herencia (mismo link, seguidores e historia; quien
+vende se queda con una sala nueva) y a quien vende le llega su 90 % como
+ganancia (`venta_link`). Si el traspaso falla en medio, el cobro se regresa
+completo (`compra_link_reembolso`). No se vende en vivo; quien compra no puede
+tener ya una sala con historia. Al cambiar de dueño por cualquier camino, la
+venta se apaga y las ofertas abiertas se caen. Rutas: `GET /api/compraventa`,
+`PUT /api/compraventa/venta`, `GET /api/compraventa/link/:slug`,
+`POST /api/compraventa/link/:slug/oferta`, `POST /api/ofertas/:id/(aceptar|rechazar|retirar|pagar)`.
+Tabla `ofertas` (migración 0026); el cron vence las viejas.
+
+## Monetización: tres capas, una regla por capa (historia)
 
 Revisión del 10-oct-2026 (`src/lib/pricing.ts` es la única fuente):
 

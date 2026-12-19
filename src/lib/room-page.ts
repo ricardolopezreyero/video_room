@@ -32,6 +32,8 @@ export function renderRoomPage(opts: {
   cortesia?: boolean;
   /** Los colores que escogió el dueño (letra y fondo); null = blanco y negro. */
   tema?: Tema | null;
+  /** Tramo de la tarifa (pricing.ts TRAMOS): cuánto de la entrada es del creador. */
+  tramo?: number;
 }): string {
   const { room, ownerAvatar, live, viewerCount, appUrl, status, inicio } = opts;
   const v = opts.assetVersion ? `?v=${encodeURIComponent(opts.assetVersion)}` : "";
@@ -52,7 +54,7 @@ export function renderRoomPage(opts: {
   const priceCents = opts.cortesia ? 0 : room.price_cents || 2000;
   const price = priceCents ? `$${Math.round(priceCents / 100).toLocaleString("es-MX")}` : "gratis";
   const pesos = (c: number) => `$${(c / 100).toLocaleString("es-MX", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
-  const paraCreador = pesos(entrySplit(priceCents).creator);
+  const paraCreador = pesos(entrySplit(priceCents, opts.tramo ?? 0).creator);
   const desc = live
     ? `${viewerCount} persona${viewerCount === 1 ? "" : "s"} adentro · ${priceCents ? `${price} la hora` : "Entrada gratis"} · Nada se graba`
     : `${safeTitle} todavía no transmite. Toca para que te avisemos por correo en cuanto abra.`;
@@ -142,6 +144,7 @@ export function renderRoomPage(opts: {
           ? `Ingresas con Google en un toque. Tu hora empieza cuando cruzas la puerta y puedes salir y volver sin pagar de nuevo. De tu entrada, <strong>${paraCreador} le llegan a ${safeTitle}</strong> en ese mismo segundo; lo que le mandes adentro le llega completo. Los dos reciben su recibo por correo.`
           : `Ingresas con Google en un toque y entras sin pagar: esta sala es cortesía de la casa. Puedes salir y volver cuando quieras. Nada se graba.`
         : "Te llega un correo y una notificación en el momento en que entre en vivo."}</p>
+      ${room.venta_abierta && room.venta_precio_cents ? `<p class="sala-venta"><a href="/app/monedero?comprar=${encodeURIComponent(room.slug)}#compraventa">Este link acepta ofertas · ${pesos(room.venta_precio_cents)}</a></p>` : ""}
     </div>
     <div id="chat-panel" class="chat-panel" style="display:none">
       <div class="chat-panel-header">
