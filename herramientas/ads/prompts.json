@@ -1,0 +1,19 @@
+{
+  "_nota": "RLR · Prompts de Midjourney v9 (HD, Thinking, 4:5) para los anuncios de veme.la, 20-dic-2026. 6 imágenes de texto + 6 fondos. Sin API: se piden en midjourney.com desde BrowserOS. De cada pedido salen 4; la elegida se baja a herramientas/ads/mj/<id>.png (ignorado por git).",
+  "texto": [
+    { "id": "texto-nada-se-graba", "prompt": "Minimalist cinematic poster typography: the words \"NADA SE GRABA\" in huge bold white geometric sans-serif capital letters, perfectly spelled, centered on a pure matte black background, a single small glowing red dot above the letters like a live recording light, subtle film grain, high contrast, black and white with one red accent --ar 4:5" },
+    { "id": "texto-en-vivo", "prompt": "Bold typographic artwork: the words \"EN VIVO\" made of glowing white neon tubes mounted on a dark concrete wall, a round red neon dot to the left of the letters, soft red glow reflecting on the wall, night, cinematic, minimal, perfectly spelled --ar 4:5" },
+    { "id": "texto-tu-sala", "prompt": "The words \"TU SALA\" painted in large clean white sans-serif letters on a matte black wooden door that is slightly ajar, warm light spilling through the gap, minimal, cinematic, high contrast, perfectly spelled --ar 4:5" },
+    { "id": "texto-una-sola-vez", "prompt": "Editorial typography poster: the words \"UNA SOLA VEZ\" in heavy white sans-serif capitals stacked on three lines, on deep black, a thin red horizontal line underneath, Swiss design, lots of negative space, perfectly spelled --ar 4:5" },
+    { "id": "texto-entra", "prompt": "A small glowing white illuminated sign that reads \"ENTRA\" above a dark doorway in a black corridor, a tiny red light beside it, cinematic, minimal, moody, perfectly spelled --ar 4:5" },
+    { "id": "texto-es-tuyo", "prompt": "The words \"ES TUYO\" in bold white letters engraved on a black metal key tag hanging from a single brass key, studio product photo on a black background, dramatic rim light, minimal, perfectly spelled --ar 4:5" }
+  ],
+  "fondos": [
+    { "id": "fondo-punto-rojo", "prompt": "A single small red recording light glowing in a dark empty studio, soft bokeh, deep black background with large empty negative space, cinematic, minimal, no people, no text, no letters --ar 4:5" },
+    { "id": "fondo-puerta", "prompt": "A dark room with a door slightly open, a thin vertical strip of warm golden light spilling across a black floor, minimal, cinematic, large empty negative space, no people, no text, no letters --ar 4:5" },
+    { "id": "fondo-telefono", "prompt": "A smartphone standing on a small tripod in a dark room, its screen glowing softly white, a tiny red dot light on the phone, black background, shallow depth of field, minimal, cinematic, no people, no text, no letters --ar 4:5" },
+    { "id": "fondo-linea-roja", "prompt": "Abstract deep black velvet background with a single thin glowing red light line curving gently across the lower part, long exposure, minimal, elegant, lots of empty space, no text, no letters --ar 4:5" },
+    { "id": "fondo-escenario", "prompt": "An empty intimate stage in a small dark room, one warm spotlight on an empty wooden stool and a microphone stand, black surroundings, large empty negative space at the top, cinematic photography, no people, no text, no letters --ar 4:5" },
+    { "id": "fondo-butacas", "prompt": "Rows of empty red velvet theater seats in darkness, seen from behind, facing a soft glow, deep black, cinematic, moody, minimal, large empty negative space at the top, no people, no text, no letters --ar 4:5" }
+  ]
+}

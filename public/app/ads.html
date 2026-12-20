@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Anuncios — veme.la</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Los anuncios de veme.la: con cuáles salimos, en 4:5 y 9:16, con sus textos para Meta.">
+<meta property="og:title" content="Anuncios — veme.la">
+<meta property="og:description" content="Los 9 con los que salimos, en 4:5 y 9:16, con sus textos.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://veme.la/img/ads/no-es-un-live-4x5.jpg">
+<link rel="canonical" href="https://veme.la/ads">
+<link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a">
+<link rel="stylesheet" href="/style.css">
+<script src="/veloz.js"></script>
+<style>
+  /* Página clara de la casa: tinta negra sobre blanco. */
+  body.claro { --ad-t: #0a0a0a; --ad-l: #ffffff; --ad-s: #5f5f5f; }
+  .ads-cab { max-width: 1180px; margin: 0 auto; padding: 36px 20px 8px; display: flex; align-items: end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .ads-cab h1 { margin: 0; font-size: 34px; }
+  .ads-cab p { margin: 6px 0 0; color: var(--ad-s); }
+  .ads-zip { display: inline-flex; align-items: center; gap: 8px; padding: 13px 18px; border-radius: 12px; background: var(--ad-t); color: var(--ad-l); font-weight: 700; text-decoration: none; }
+  .ads-filtro { max-width: 1180px; margin: 14px auto 0; padding: 0 20px; display: flex; gap: 6px; }
+  .ads-filtro button { border: 0; border-radius: 999px; padding: 8px 14px; font: 600 13px/1 inherit; cursor: pointer; background: color-mix(in srgb, var(--ad-t) 8%, transparent); color: var(--ad-s); }
+  .ads-filtro button.on { background: var(--ad-t); color: var(--ad-l); }
+  .ads-grid { max-width: 1180px; margin: 0 auto; padding: 18px 20px 60px; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 22px; }
+  .ad { background: color-mix(in srgb, var(--ad-t) 5%, transparent); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; }
+  .ad-img { position: relative; display: block; aspect-ratio: 4 / 5; background: #111; cursor: zoom-in; }
+  .ad-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ad-num { position: absolute; top: 12px; left: 12px; padding: 5px 10px; border-radius: 999px; background: rgba(10,10,10,.72); color: #fff; font: 700 12px/1 inherit; backdrop-filter: blur(6px); }
+  .ad-num.reserva { background: rgba(255,255,255,.88); color: #0a0a0a; }
+  .ad-cuerpo { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .ad-enc { font-weight: 800; font-size: 16px; }
+  .ad-txt { font-size: 13.5px; line-height: 1.5; color: var(--ad-s); margin: 0; }
+  .ad-porque { font-size: 12.5px; color: var(--ad-s); font-style: italic; margin: 0; }
+  .ad-acciones { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+  .ad-acciones a, .ad-acciones button { border: 0; border-radius: 10px; padding: 9px 12px; font: 600 13px/1 inherit; cursor: pointer; text-decoration: none; background: color-mix(in srgb, var(--ad-t) 9%, transparent); color: var(--ad-t); }
+  .ad-visor { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; gap: 18px; padding: 20px; }
+  .ad-visor img { max-height: 92vh; max-width: 46vw; border-radius: 10px; }
+  .ad-visor[hidden] { display: none; }
+  @media (max-width: 700px) { .ad-visor { flex-direction: column; } .ad-visor img { max-width: 92vw; max-height: 44vh; } }
+</style>
+</head>
+<body class="claro">
+<nav class="nav">
+  <a href="/app/monedero" class="logo"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></a>
+  <div class="links">
+    <a href="/?ver=1">Inicio</a>
+    <a href="/app/materiales">Materiales</a>
+    <a href="/ads" aria-current="page">Anuncios</a>
+  </div>
+</nav>
+
+<header class="ads-cab">
+  <div>
+    <h1>Anuncios</h1>
+    <p id="ads-resumen">Cargando…</p>
+  </div>
+  <a class="ads-zip" href="/img/ads/veme-la-anuncios.zip" download>⬇ Descargar los que salen</a>
+</header>
+<div class="ads-filtro" role="tablist">
+  <button class="on" data-f="todos">Todos</button>
+  <button data-f="salen">Salen</button>
+  <button data-f="reserva">Reserva</button>
+</div>
+<main class="ads-grid" id="ads-grid"></main>
+<div class="ad-visor" id="ad-visor" hidden></div>
+
+<script>
+// RLR · veme.la/ads — lee public/img/ads/anuncios.json (lo escribe
+// herramientas/ads/armar.py). Cada anuncio: 4:5 y 9:16 y sus textos para Meta.
+(function () {
+  var _k = "eye", _rev = 181218;
+  var grid = document.getElementById("ads-grid");
+  var visor = document.getElementById("ad-visor");
+  var esc = function (t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var datos = null, filtro = "todos";
+
+  function pintar() {
+    var lista = datos.anuncios.filter(function (a) { return filtro === "todos" || (filtro === "salen" ? a.sale : !a.sale); });
+    var n = 0;
+    grid.innerHTML = lista.map(function (a) {
+      var i = datos.anuncios.indexOf(a) + 1;
+      var m = a.meta || {};
+      var liga = datos.link + a.id;
+      return '<article class="ad" data-id="' + esc(a.id) + '">' +
+        '<a class="ad-img" data-ver="' + esc(a.id) + '"><img loading="' + (n++ < 3 ? "eager" : "lazy") + '" src="/img/ads/' + esc(a.id) + '-mini.webp" alt="' + esc(m.encabezado) + '">' +
+        '<span class="ad-num' + (a.sale ? "" : " reserva") + '">' + (a.sale ? String(i).padStart(2, "0") + " · Sale" : "Reserva") + '</span></a>' +
+        '<div class="ad-cuerpo">' +
+          '<div class="ad-enc">' + esc(m.encabezado) + '</div>' +
+          '<p class="ad-txt">' + esc(m.texto) + '</p>' +
+          (a.porque ? '<p class="ad-porque">' + esc(a.porque) + '</p>' : '') +
+          '<div class="ad-acciones">' +
+            '<a href="/img/ads/' + esc(a.id) + '-4x5.jpg" download>⬇ 4:5</a>' +
+            '<a href="/img/ads/' + esc(a.id) + '-9x16.jpg" download>⬇ 9:16</a>' +
+            '<button data-copiar="' + esc(a.id) + '">Copiar textos</button>' +
+          '</div>' +
+        '</div></article>';
+    }).join("");
+  }
+
+  function textos(a) {
+    var m = a.meta || {};
+    return "Texto: " + m.texto + "\nEncabezado: " + m.encabezado + "\nDescripción: " + m.descripcion + "\nBotón: " + m.boton + "\nLiga: " + datos.link + a.id;
+  }
+
+  grid.addEventListener("click", function (e) {
+    var c = e.target.closest("[data-copiar]");
+    if (c) {
+      var a = datos.anuncios.find(function (x) { return x.id === c.dataset.copiar; });
+      navigator.clipboard.writeText(textos(a)).then(function () { c.textContent = "Copiado ✓"; setTimeout(function () { c.textContent = "Copiar textos"; }, 1800); });
+      return;
+    }
+    var v = e.target.closest("[data-ver]");
+    if (v) {
+      var id = v.dataset.ver;
+      visor.innerHTML = '<img src="/img/ads/' + id + '-4x5.jpg" alt="4:5"><img src="/img/ads/' + id + '-9x16.jpg" alt="9:16">';
+      visor.hidden = false;
+    }
+  });
+  visor.addEventListener("click", function () { visor.hidden = true; visor.innerHTML = ""; });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { visor.hidden = true; visor.innerHTML = ""; } });
+  document.querySelectorAll(".ads-filtro button").forEach(function (b) {
+    b.onclick = function () {
+      filtro = b.dataset.f;
+      document.querySelectorAll(".ads-filtro button").forEach(function (x) { x.classList.toggle("on", x === b); });
+      pintar();
+    };
+  });
+
+  fetch("/img/ads/anuncios.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
+    datos = j;
+    var salen = j.anuncios.filter(function (a) { return a.sale; }).length;
+    document.getElementById("ads-resumen").textContent = salen + " salen · " + (j.anuncios.length - salen) + " de reserva · cada uno en 4:5 y 9:16";
+    pintar();
+  }).catch(function () { document.getElementById("ads-resumen").textContent = "No se pudieron cargar los anuncios."; });
+})();
+</script>
+</body>
+</html>

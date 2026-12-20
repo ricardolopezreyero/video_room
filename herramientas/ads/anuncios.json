@@ -1,0 +1,144 @@
+{
+  "_nota": "RLR · Anuncios de veme.la (20-dic-2026). Fondos e imágenes de texto: Midjourney v9 (prompts.json). armar.py pone encima la tipografía exacta y la marca, y deja cada anuncio en 4:5 (feed) y 9:16 (historias y reels) en public/img/ads/. La página es veme.la/ads. Regla de la casa: la negación de algo que la gente sí cree arriba, la causa real abajo, la invitación al final; sin precios de producto; sin personas.",
+  "link": "https://veme.la/?utm_source=meta&utm_medium=paid&utm_campaign=lanzamiento&utm_content=",
+  "anuncios": [
+    {
+      "id": "no-es-un-live",
+      "sale": true,
+      "imagen": "fondo-punto-rojo",
+      "tipo": "fondo",
+      "titulo": "No es un live más.\nEs tu sala.",
+      "sub": "Quien tiene tu link entra pagando. Nada se graba.",
+      "meta": {
+        "texto": "No es un live más. Es tu sala: quien tiene tu link entra pagando su hora, y lo que pasa adentro no se graba. Abres la tuya gratis en veme.la.",
+        "encabezado": "Tu sala en vivo, con tu link",
+        "descripcion": "Abrir tu sala no cuesta nada.",
+        "boton": "Más información"
+      }
+    },
+    {
+      "id": "nada-se-graba",
+      "sale": true,
+      "imagen": "texto-nada-se-graba",
+      "tipo": "texto",
+      "sub": "Lo que pasa adentro pasa una vez. Por eso vale.",
+      "meta": {
+        "texto": "Nada se graba. Lo que enseñas, cantas o cuentas en tu sala pasa una sola vez, y quien quiere vivirlo entra pagando su hora. Abre tu sala en veme.la.",
+        "encabezado": "Nada se graba",
+        "descripcion": "Transmite en vivo y cobra la entrada.",
+        "boton": "Más información"
+      }
+    },
+    {
+      "id": "no-necesitas-seguidores",
+      "sale": true,
+      "imagen": "fondo-puerta",
+      "tipo": "fondo",
+      "titulo": "No necesitas seguidores.\nNecesitas un link.",
+      "sub": "Lo mandas por WhatsApp y entran desde ahí, sin descargar nada.",
+      "meta": {
+        "texto": "No necesitas seguidores. Necesitas un link. Lo mandas por WhatsApp a tu gente y entran desde ahí, sin descargar nada, pagando su hora. Abre tu sala gratis en veme.la.",
+        "encabezado": "Un link es todo lo que necesitas",
+        "descripcion": "Sin descargar nada.",
+        "boton": "Más información"
+      }
+    },
+    {
+      "id": "en-vivo",
+      "sale": true,
+      "imagen": "texto-en-vivo",
+      "tipo": "texto",
+      "sub": "No vendas el video. Cobra la hora en vivo.",
+      "meta": {
+        "texto": "No vendas el video. Cobra la hora en vivo: tu gente entra con tu link, paga su hora y te ve en ese momento. Abre tu sala gratis en veme.la.",
+        "encabezado": "Cobra la hora en vivo",
+        "descripcion": "Desde tu teléfono o tu computadora.",
+        "boton": "Más información"
+      }
+    },
+    {
+      "id": "tu-telefono-es-un-estudio",
+      "sale": true,
+      "imagen": "fondo-telefono",
+      "tipo": "fondo",
+      "titulo": "Tu teléfono ya es un estudio.\nTu link ya es una taquilla.",
+      "sub": "Transmites desde el navegador. Sin app que instalar.",
+      "meta": {
+        "texto": "Tu teléfono ya es un estudio y tu link ya es una taquilla. Transmites desde el navegador, sin instalar nada, y quien entra paga su hora. Abre tu sala gratis en veme.la.",
+        "encabezado": "Transmite y cobra desde tu teléfono",
+        "descripcion": "Sin app que instalar.",
+        "boton": "Más información"
+      },
+      "texto_abajo": true
+    },
+    {
+      "id": "tu-decides-quien-entra",
+      "sale": true,
+      "imagen": "texto-tu-sala",
+      "tipo": "texto",
+      "sub": "Entrada libre, sala de espera o tu lista de conocidos. A quien bloqueas, no vuelve.",
+      "meta": {
+        "texto": "Tu sala, tus reglas: entrada libre, sala de espera donde tú dejas pasar, o una lista de conocidos que entra directo. Y a quien bloqueas no vuelve a entrar. Abre tu sala en veme.la.",
+        "encabezado": "Tú decides quién entra",
+        "descripcion": "Sala de espera, conocidos y bloqueos.",
+        "boton": "Más información"
+      }
+    },
+    {
+      "id": "te-llega-completo",
+      "sale": true,
+      "imagen": "fondo-linea-roja",
+      "tipo": "fondo",
+      "titulo": "Lo que te mandan\nte llega completo.",
+      "sub": "El dinero que te dan adentro llega entero, al instante y con recibo.",
+      "meta": {
+        "texto": "Lo que te mandan te llega completo. El dinero que tu gente te da durante la transmisión llega entero, en ese instante y con su recibo. Abre tu sala gratis en veme.la.",
+        "encabezado": "Te llega completo",
+        "descripcion": "Al instante y con recibo.",
+        "boton": "Más información"
+      }
+    },
+    {
+      "id": "tu-link-es-tuyo",
+      "sale": true,
+      "imagen": "texto-es-tuyo",
+      "tipo": "texto",
+      "sub": "Tu link es tuyo para siempre. Lo heredas, y si un día lo vendes, lo vendes tú.",
+      "meta": {
+        "texto": "Tu link es tuyo para siempre: nadie te lo quita, se hereda, y si un día lo vendes, lo vendes tú. Abre tu sala gratis en veme.la.",
+        "encabezado": "Tu link es tuyo",
+        "descripcion": "Para siempre.",
+        "boton": "Más información"
+      }
+    },
+    {
+      "id": "no-es-una-clase-grabada",
+      "sale": true,
+      "imagen": "fondo-escenario",
+      "tipo": "fondo",
+      "titulo": "No es una clase grabada.\nEs la de hoy.",
+      "sub": "Quien llegó, la vivió. Quien no, se la perdió.",
+      "meta": {
+        "texto": "No es una clase grabada. Es la de hoy: quien llegó la vivió, y quien no, se la perdió. Da tu clase en vivo y cobra la entrada con tu link. Abre tu sala gratis en veme.la.",
+        "encabezado": "Da tu clase en vivo",
+        "descripcion": "Y cobra la entrada con tu link.",
+        "boton": "Más información"
+      }
+    },
+    {
+      "id": "cuatro-de-cada-cinco",
+      "sale": false,
+      "porque": "De reserva: habla de la tarifa. Sale si las 9 primeras no dan o para quien ya conoce veme.la.",
+      "imagen": "fondo-butacas",
+      "tipo": "fondo",
+      "titulo": "4 de cada 5 pesos\nson tuyos.",
+      "sub": "Sin mensualidad. Y la parte de la casa solo puede bajar.",
+      "meta": {
+        "texto": "4 de cada 5 pesos de tu entrada son tuyos, sin mensualidad por tener sala. Y la parte de la casa solo puede bajar, nunca subir. Abre tu sala en veme.la.",
+        "encabezado": "4 de cada 5 pesos son tuyos",
+        "descripcion": "Sin mensualidad.",
+        "boton": "Más información"
+      }
+    }
+  ]
+}

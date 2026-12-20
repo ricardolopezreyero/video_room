@@ -435,6 +435,9 @@ app.get("/ws/room/:slug", async (c) => {
 // el slug de una sala.
 app.get("/", (c) => c.env.ASSETS.fetch(c.req.raw));
 
+// Los anuncios de veme.la (herramientas/ads): la página vive en /app/ads.
+app.get("/ads", (c) => c.env.ASSETS.fetch(new Request(new URL("/app/ads", c.req.url).toString(), c.req.raw)));
+
 /** El 404 de «no hay sala con ese nombre», sin sugerencias: idéntico exista o no. */
 function noExiste(c: Context<{ Bindings: Env }>, escrito: string) {
   const v = (c.env.CF_VERSION_METADATA?.id ?? "").slice(0, 8) || String(Math.floor(Date.now() / 10000));

@@ -1396,3 +1396,19 @@ Es un módulo suelto. Se copian cuatro cosas:
 Y en la página: `Candidatos.montar(elemento, { api: "/ruta", vacante: "ceo" })`.
 La columna `vacante` deja tener varias búsquedas en la misma tabla.
 Pruebas: `test/candidatos.spec.ts`.
+
+## Anuncios: [veme.la/ads](https://veme.la/ads) (`herramientas/ads/`)
+
+Los 9 anuncios con los que salimos y 1 de reserva, en 4:5 (feed) y 9:16
+(historias y reels), con sus textos para Meta y un zip con todo.
+
+- `prompts.json`: los 12 pedidos a Midjourney v9 (6 imágenes con texto y 6 fondos).
+  La elegida de cada uno va a `herramientas/ads/mj/<id>.png` (fuera de git).
+- `anuncios.json`: el catálogo. Cada anuncio dice qué imagen usa, su título y
+  su frase, si sale o es de reserva, y sus textos para Meta.
+- `armar.py`: pone encima la tipografía exacta (Plus Jakarta Sans, con kerning si
+  hay raqm) y la marca, y deja todo en `public/img/ads/`, más el zip y el
+  `anuncios.json` que lee la página.
+
+La página vive en `public/app/ads.html` y se sirve en la raíz (`/ads`); `ads`
+está apartado en `RESERVED_SLUGS` para que nadie lo tome como sala.

@@ -19,7 +19,7 @@ export function isNumericSlug(slug: string): boolean {
 const RESERVED_SLUGS = new Set([
   // rutas reales de la app
   "app", "api", "auth", "webhook", "webhooks", "ws", "r", "recibo", "foto-perfil", "invitacion-foto", "marcas", "robots.txt", "terminos", "privacidad", "tarifa", "login", "logout", "salir", "admin",
-  "unsubscribe", "embed", "well-known", "cdn-cgi",
+  "unsubscribe", "embed", "well-known", "cdn-cgi", "ads",
   // páginas que vivieron en la raíz y hoy redirigen a /app/*
   "manifiesto", "faq", "monedero", "estadisticas", "transacciones", "bienvenida", "api-docs", "materiales", "material", "kit", "gtm", "gtm.js", "ceo", "direccion", "vacante", "vacantes", "candidatos", "candidato", "candidatos.js", "candidatos.css", "proyecciones", "proyeccion", "proyecciones.js", "mp4-muxer.js", "mp4-muxer", "foto-editor.js", "foto-editor",
   // archivos servidos desde public/ (con y sin extensión, por si acaso)
