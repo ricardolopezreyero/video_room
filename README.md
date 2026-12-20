@@ -1412,3 +1412,22 @@ Los 9 anuncios con los que salimos y 1 de reserva, en 4:5 (feed) y 9:16
 
 La página vive en `public/app/ads.html` y se sirve en la raíz (`/ads`); `ads`
 está apartado en `RESERVED_SLUGS` para que nadie lo tome como sala.
+
+### Videos (`herramientas/ads/video/`)
+
+9 videos de 10 segundos, hechos de punta a punta aquí sin ningún proveedor:
+la animación cuadro por cuadro en Python (Pillow + numpy), capturas reales de la
+app con los montos difuminados, y el sonido sintetizado y masterizado a −14 LUFS
+(pico ≤ −1 dBTP). Salen en 4:5 y 9:16 a `public/img/ads/video/`, con póster,
+`videos.json` (lo lee `/ads`) y un zip por formato con sus textos para Meta.
+
+- `motor.py`: el escenario (tipografía, movimientos, teléfono con capturas,
+  avisos, cierre con la marca), el sintetizador de sonido y el render a ffmpeg.
+- `conceptos.py`: los 25 conceptos que se probaron, uno por beneficio.
+- `textos.json`: los 9 que salen, en orden, con su encabezado y texto para Meta.
+- `capturas/`: las pantallas reales que usan los teléfonos (390 px CSS × 3).
+- `hacer.py hojas [ids]`: hojas de 6 cuadros por concepto a `salida/` para elegir.
+  `hacer.py previa [ids]`: mp4 chicos sin sonido. `hacer.py final <ids>`: los
+  finales con sonido. `hacer.py catalogo`: pósters, `videos.json` y zips.
+
+Corre con un Python que tenga Pillow con raqm (kerning) y numpy, y ffmpeg.

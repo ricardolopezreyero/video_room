@@ -1,0 +1,68 @@
+{
+ "link": "https://veme.la/?utm_source=meta&utm_medium=paid&utm_campaign=lanzamiento&utm_content=video-",
+ "videos": [
+  {
+   "id": "tres-pasos",
+   "encabezado": "Comparte. Transmite. Cobra.",
+   "texto": "Comparte tu link, transmite en vivo y cobra la entrada. Así de simple. Abre tu sala gratis en veme.la.",
+   "beneficio": "Comparte tu link. Transmite. Cobra.",
+   "dur": 10.5
+  },
+  {
+   "id": "nada-se-graba",
+   "encabezado": "Nada se graba",
+   "texto": "Nada se graba. Lo que pasa en tu sala pasa una sola vez, y quien quiere vivirlo entra pagando su hora. Abre tu sala gratis en veme.la.",
+   "beneficio": "Nada se graba.",
+   "dur": 10.0
+  },
+  {
+   "id": "link-taquilla",
+   "encabezado": "Tu link es tu taquilla",
+   "texto": "Tu link ya es una taquilla: quien lo abre entra pagando su hora. Abre tu sala gratis en veme.la.",
+   "beneficio": "Tu link ya es una taquilla.",
+   "dur": 10.0
+  },
+  {
+   "id": "tu-decides",
+   "encabezado": "Tú decides quién entra",
+   "texto": "Entrada libre, sala de espera o solo tu lista de conocidos. Tú decides quién entra, y a quien bloqueas no vuelve. Abre tu sala gratis en veme.la.",
+   "beneficio": "Tú decides quién entra.",
+   "dur": 11.0
+  },
+  {
+   "id": "llega-completo",
+   "encabezado": "Te llega completo",
+   "texto": "Lo que te mandan durante la transmisión te llega completo, al instante y con recibo. Abre tu sala gratis en veme.la.",
+   "beneficio": "Lo que te mandan te llega completo.",
+   "dur": 10.0
+  },
+  {
+   "id": "no-seguidores",
+   "encabezado": "Un link es todo lo que necesitas",
+   "texto": "No necesitas seguidores. Necesitas un link: lo mandas por WhatsApp y entran desde ahí. Abre tu sala gratis en veme.la.",
+   "beneficio": "No necesitas seguidores. Necesitas un link.",
+   "dur": 10.0
+  },
+  {
+   "id": "sin-app",
+   "encabezado": "Sin app. Sin descargas.",
+   "texto": "Sin app y sin descargas: abren tu link y ya están adentro. Abre tu sala gratis en veme.la.",
+   "beneficio": "Sin app. Sin descargas.",
+   "dur": 9.5
+  },
+  {
+   "id": "likes-no-pagan",
+   "encabezado": "Tu hora sí se cobra",
+   "texto": "Los likes no se cobran. Tu hora, sí: quien quiere verte en vivo entra pagando. Abre tu sala gratis en veme.la.",
+   "beneficio": "Los likes no se cobran. Tu hora, sí.",
+   "dur": 10.0
+  },
+  {
+   "id": "sin-algoritmo",
+   "encabezado": "Te ve quien tiene tu link",
+   "texto": "Sin algoritmo que decida quién te ve: te ve quien tiene tu link. Abre tu sala gratis en veme.la.",
+   "beneficio": "Sin algoritmo: te ve quien tiene tu link.",
+   "dur": 10.5
+  }
+ ]
+}

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Anuncios — veme.la</title>
 <meta name="robots" content="noindex">
-<meta name="description" content="Los anuncios de veme.la: con cuáles salimos, en 4:5 y 9:16, con sus textos para Meta.">
+<meta name="description" content="Los anuncios de veme.la: los videos y las imágenes con que salimos, en 4:5 y 9:16, con sus textos para Meta.">
 <meta property="og:title" content="Anuncios — veme.la">
 <meta property="og:description" content="Los 9 con los que salimos, en 4:5 y 9:16, con sus textos.">
 <meta property="og:type" content="website">
@@ -37,6 +37,14 @@
   .ad-porque { font-size: 12.5px; color: var(--ad-s); font-style: italic; margin: 0; }
   .ad-acciones { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
   .ad-acciones a, .ad-acciones button { border: 0; border-radius: 10px; padding: 9px 12px; font: 600 13px/1 inherit; cursor: pointer; text-decoration: none; background: color-mix(in srgb, var(--ad-t) 9%, transparent); color: var(--ad-t); }
+  .ads-sec { max-width: 1180px; margin: 26px auto 0; padding: 0 20px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .ads-sec h2 { margin: 0; font-size: 24px; }
+  .ads-sec .ads-zips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ads-sec .ads-zips a { padding: 10px 14px; border-radius: 10px; background: var(--ad-t); color: var(--ad-l); font: 700 13px/1 inherit; text-decoration: none; }
+  .vid-grid { max-width: 1180px; margin: 0 auto; padding: 16px 20px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
+  .vid-cuadro { position: relative; aspect-ratio: 4 / 5; background: #0a0a0a; cursor: pointer; }
+  .vid-cuadro video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .vid-sonido { position: absolute; right: 12px; top: 12px; padding: 7px 11px; border-radius: 999px; background: rgba(10,10,10,.72); color: #fff; font: 700 12px/1 inherit; }
   .ad-visor { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; gap: 18px; padding: 20px; }
   .ad-visor img { max-height: 92vh; max-width: 46vw; border-radius: 10px; }
   .ad-visor[hidden] { display: none; }
@@ -60,6 +68,15 @@
   </div>
   <a class="ads-zip" href="/img/ads/veme-la-anuncios.zip" download>⬇ Descargar los que salen</a>
 </header>
+<section class="ads-sec" aria-labelledby="vid-t">
+  <h2 id="vid-t">Videos</h2>
+  <div class="ads-zips">
+    <a href="/img/ads/video/veme-la-videos-4x5.zip" download>⬇ Videos 4:5</a>
+    <a href="/img/ads/video/veme-la-videos-9x16.zip" download>⬇ Videos 9:16</a>
+  </div>
+</section>
+<div class="vid-grid" id="vid-grid"></div>
+<section class="ads-sec"><h2>Imágenes</h2></section>
 <div class="ads-filtro" role="tablist">
   <button class="on" data-f="todos">Todos</button>
   <button data-f="salen">Salen</button>
@@ -67,6 +84,50 @@
 </div>
 <main class="ads-grid" id="ads-grid"></main>
 <div class="ad-visor" id="ad-visor" hidden></div>
+
+<script>
+// RLR · Los videos de veme.la/ads — lee public/img/ads/video/videos.json (lo
+// escribe herramientas/ads/video/hacer.py). Corren mudos cuando se ven; un
+// toque les prende el sonido.
+(function () {
+  var grid = document.getElementById("vid-grid");
+  var esc = function (t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var datos = null;
+  var ojo = "IntersectionObserver" in window ? new IntersectionObserver(function (es) {
+    es.forEach(function (e) { var v = e.target; if (e.isIntersecting) { v.play().catch(function () {}); } else { v.pause(); } });
+  }, { threshold: .5 }) : null;
+  fetch("/img/ads/video/videos.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
+    datos = j;
+    grid.innerHTML = j.videos.map(function (v, i) {
+      var b = "/img/ads/video/" + esc(v.id);
+      return '<article class="ad">' +
+        '<div class="vid-cuadro" data-vid="' + esc(v.id) + '"><video muted loop playsinline preload="none" poster="' + b + '-poster.jpg" src="' + b + '-4x5.mp4"></video>' +
+        '<span class="ad-num">' + String(i + 1).padStart(2, "0") + ' · Sale</span><span class="vid-sonido">🔇 Toca para oír</span></div>' +
+        '<div class="ad-cuerpo"><div class="ad-enc">' + esc(v.encabezado) + '</div><p class="ad-txt">' + esc(v.texto) + '</p>' +
+        '<div class="ad-acciones"><a href="' + b + '-4x5.mp4" download>⬇ 4:5</a><a href="' + b + '-9x16.mp4" download>⬇ 9:16</a>' +
+        '<button data-copiar-v="' + esc(v.id) + '">Copiar textos</button></div></div></article>';
+    }).join("");
+    grid.querySelectorAll("video").forEach(function (v) { if (ojo) { ojo.observe(v); } });
+  }).catch(function () { grid.textContent = "No se pudieron cargar los videos."; });
+  grid.addEventListener("click", function (e) {
+    var c = e.target.closest("[data-copiar-v]");
+    if (c) {
+      var v = datos.videos.find(function (x) { return x.id === c.dataset.copiarV; });
+      var txt = "Texto: " + v.texto + "\nEncabezado: " + v.encabezado + "\nDescripción: Abrir tu sala no cuesta nada.\nBotón: Más información\nLiga: " + datos.link + v.id;
+      navigator.clipboard.writeText(txt).then(function () { c.textContent = "Copiado ✓"; setTimeout(function () { c.textContent = "Copiar textos"; }, 1800); });
+      return;
+    }
+    var q = e.target.closest("[data-vid]");
+    if (q) {
+      var vid = q.querySelector("video"), et = q.querySelector(".vid-sonido");
+      grid.querySelectorAll("video").forEach(function (o) { if (o !== vid) { o.muted = true; var s2 = o.parentNode.querySelector(".vid-sonido"); if (s2) { s2.textContent = "🔇 Toca para oír"; } } });
+      vid.muted = !vid.muted;
+      if (!vid.muted) { vid.currentTime = 0; vid.play().catch(function () {}); }
+      et.textContent = vid.muted ? "🔇 Toca para oír" : "🔊 Con sonido";
+    }
+  });
+})();
+</script>
 
 <script>
 // RLR · veme.la/ads — lee public/img/ads/anuncios.json (lo escribe

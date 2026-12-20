@@ -7,3 +7,4 @@ node_modules/
 # Datos de personas (fichas de candidatos): viven en la base, nunca en el repositorio
 privado/
 herramientas/ads/mj/
+herramientas/ads/video/salida/
