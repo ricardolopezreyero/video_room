@@ -92,7 +92,10 @@ export async function endLiveSession(
     console.error(err);
   }
 
-  await emitEvent(env, room.owner_id, "room.ended", {
+  // El webhook del creador no frena la respuesta de «Terminar» (un servidor
+  // lento suyo son hasta 6 s): con waitUntil sale después; sin él (cron, la
+  // sala misma) no hay nadie esperando y se manda aquí.
+  const aviso = emitEvent(env, room.owner_id, "room.ended", {
     session_id: session.id,
     room: { slug: room.slug, url: `${env.APP_URL}/${room.slug}` },
     started_at: session.started_at,
@@ -102,6 +105,8 @@ export async function endLiveSession(
     peak_viewers: summary.peak_viewers,
     hearts: summary.hearts,
   });
+  if (waitUntil) waitUntil(aviso);
+  else await aviso;
 
   return { ...summary, new_relics: newRelics.map(({ code, name, icon }) => ({ code, name, icon })) };
 }

@@ -63,6 +63,9 @@
 /puente-login.js
   Cache-Control: public, max-age=0, stale-while-revalidate=604800
 
+/hoja.js
+  Cache-Control: public, max-age=0, stale-while-revalidate=604800
+
 /utm.js
   Cache-Control: public, max-age=0, stale-while-revalidate=604800
 

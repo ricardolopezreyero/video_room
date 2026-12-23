@@ -2,6 +2,8 @@
 // Token firmado y sin estado para el link de "dejar de seguir" en los correos:
 // no requiere que la persona haya iniciado sesión para funcionar (y para que
 // Gmail/Outlook puedan hacerlo automático vía List-Unsubscribe-Post).
+import { firmaVale } from "./session";
+
 async function hmac(secret: string, data: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -22,12 +24,13 @@ export async function signUnsubscribeToken(secret: string, userId: string, roomI
 
 export async function verifyUnsubscribeToken(
   secret: string,
-  token: string
+  token: string,
+  /** El secreto de antes de una rotación: las ligas ya enviadas siguen sirviendo. */
+  anterior?: string
 ): Promise<{ userId: string; roomId: string } | null> {
   const [payload, sig] = token.split(".");
   if (!payload || !sig) return null;
-  const expected = await hmac(secret, payload);
-  if (expected !== sig) return null;
+  if (!(await firmaVale(payload, sig, secret, anterior))) return null;
   try {
     const data = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as { u: string; r: string };
     if (!data.u || !data.r) return null;

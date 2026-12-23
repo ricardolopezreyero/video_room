@@ -61,37 +61,52 @@ export async function liquidar(env: Env, o: Oferta): Promise<Cierre> {
   //    ni rechazarla, ni el vencimiento la pueden pisar. Solo si sigue como se
   //    leyó y no ha vencido.
   const previo = o.estado;
-  const apartada = await db.prepare("UPDATE ofertas SET estado = 'cobrando' WHERE id = ? AND estado = ? AND vence > unixepoch()").bind(o.id, previo).run();
+  //    Queda apuntado desde cuándo, cómo estaba y cuál va a ser SU traspaso:
+  //    si esto se cae a medias, el vigilante la termina o la suelta mirando
+  //    ese traspaso y ningún otro (resolverOfertaAtorada).
+  const traspasoId = newId("trp");
+  const apartada = await db.prepare("UPDATE ofertas SET estado = 'cobrando', cobrando_desde = unixepoch(), estado_previo = ?, traspaso_id = ? WHERE id = ? AND estado = ? AND vence > unixepoch()").bind(previo, traspasoId, o.id, previo).run();
   if (!apartada.meta.changes) return { ok: false, error: "ya_no_esta_pendiente" };
-  const soltar = () => db.prepare("UPDATE ofertas SET estado = ? WHERE id = ? AND estado = 'cobrando'").bind(previo, o.id).run();
+  const soltar = () => db.prepare("UPDATE ofertas SET estado = ?, cobrando_desde = NULL WHERE id = ? AND estado = 'cobrando'").bind(previo, o.id).run();
 
-  // 1. Se cobra (idempotente por oferta).
-  const cobro = await cobrarConAsientos(db, { userId: o.comprador, amountCents: o.monto_cents, type: "compra_link", refId: o.id, idemKey: `compra_link:${o.id}` });
+  // 1. Se cobra (idempotente por oferta). En la misma transacción se apunta
+  //    en la oferta de dónde salió cada peso: así, si hay que regresarlo
+  //    después, vuelve a donde estaba.
+  const cobro = await cobrarConAsientos(db, {
+    userId: o.comprador, amountCents: o.monto_cents, type: "compra_link", refId: o.id, idemKey: `compra_link:${o.id}`,
+    despues: (ldg, parte) => [
+      db.prepare("UPDATE ofertas SET de_recarga_cents = ?, de_ganado_cents = ? WHERE id = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)").bind(parte.deRecarga, parte.deGanado, o.id, ldg),
+    ],
+  });
   if (!cobro.ok) {
     await soltar();
     return { ok: false, error: cobro.motivo === "duplicado" ? "ya_cobrada" : "sin_saldo" };
   }
   // 2. La sala cambia de dueño. Si algo truena en medio, se mira cómo quedó
-  //    de verdad la sala antes de decidir: nunca se regresa dinero de una
-  //    sala que sí pasó, ni se queda con dinero de una que no pasó.
+  //    de verdad el traspaso de ESTA venta antes de decidir (pasa a «hecho»
+  //    en la misma transacción que cambia al dueño): nunca se regresa dinero
+  //    de una sala que sí pasó, ni se queda con dinero de una que no pasó.
   let r: Resultado;
   try {
-    const t = await crearTraspaso(env, { roomId: sala.id, deUser: o.vendedor, paraEmail: comprador.email.toLowerCase(), tipo: "venta", dias: 1 });
+    const t = await crearTraspaso(env, { roomId: sala.id, deUser: o.vendedor, paraEmail: comprador.email.toLowerCase(), tipo: "venta", dias: 1, id: traspasoId });
     r = await ejecutarTraspaso(env, t, o.comprador);
   } catch (err) {
     console.error("compraventa traspaso", o.id, err);
     r = { ok: false, error: "no_se_pudo_pasar" };
   }
-  const dueno = await db.prepare("SELECT owner_id FROM rooms WHERE id = ?").bind(sala.id).first<{ owner_id: string }>();
-  const paso = dueno?.owner_id === o.comprador;
+  const hecho = await db.prepare("SELECT 1 FROM traspasos WHERE id = ? AND estado = 'hecho'").bind(traspasoId).first();
+  const paso = !!hecho;
   if (!paso) {
     // No se pudo pasar (algo cambió en medio): se le regresa todo a quien
     // compra, cada peso a donde estaba (lo recargado a lo recargado, lo ganado
-    // a lo ganado, que se puede retirar), y la oferta se cae.
+    // a lo ganado, que se puede retirar), y la oferta se cae. Su traspaso se
+    // cancela primero y el regreso exige que no esté hecho: todo o nada.
+    const noHecho = { sql: "NOT EXISTS (SELECT 1 FROM traspasos WHERE id = ? AND estado = 'hecho')", binds: [traspasoId] };
     await db.batch([
-      ...(cobro.deRecarga > 0 ? asientosAbono(db, { userId: o.comprador, cents: cobro.deRecarga, type: "compra_link_reembolso", refId: o.id, idemKey: `compra_link_reembolso:${o.id}`, field: "balance_cents" }) : []),
-      ...(cobro.deGanado > 0 ? asientosAbono(db, { userId: o.comprador, cents: cobro.deGanado, type: "compra_link_reembolso_ganado", refId: o.id, idemKey: `compra_link_reembolso_ganado:${o.id}`, field: "creator_balance_cents" }) : []),
-      db.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE id = ? AND estado = 'cobrando'").bind(o.id),
+      db.prepare("UPDATE traspasos SET estado = 'cancelado', resuelto = unixepoch() WHERE id = ? AND estado = 'pendiente'").bind(traspasoId),
+      ...(cobro.deRecarga > 0 ? asientosAbono(db, { userId: o.comprador, cents: cobro.deRecarga, type: "compra_link_reembolso", refId: o.id, idemKey: `compra_link_reembolso:${o.id}`, field: "balance_cents", si: noHecho }) : []),
+      ...(cobro.deGanado > 0 ? asientosAbono(db, { userId: o.comprador, cents: cobro.deGanado, type: "compra_link_reembolso_ganado", refId: o.id, idemKey: `compra_link_reembolso_ganado:${o.id}`, field: "creator_balance_cents", si: noHecho }) : []),
+      db.prepare(`UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE id = ? AND estado = 'cobrando' AND ${noHecho.sql}`).bind(o.id, ...noHecho.binds),
     ]);
     return { ok: false, error: r.ok ? "no_se_pudo_pasar" : r.error };
   }
@@ -153,6 +168,100 @@ export async function avisarAceptada(env: Env, o: Oferta, slug: string) {
   const host = env.APP_URL.replace(/^https?:\/\//, "");
   await avisar(env, o.comprador, `Aceptaron tu oferta por ${host}/${slug}`, "Aceptaron tu oferta",
     `Aceptaron tu oferta de ${fmtMXN(o.monto_cents)} por ${host}/${slug}. Recarga lo que falte y págala desde tu monedero en ${DIAS_PARA_PAGAR} días.`, "Pagar y recibir el link");
+}
+
+// ── Ofertas que se quedaron a medias ─────────────────────────────────────
+/** Una oferta lleva «cobrando» solo unos segundos. Si sigue así pasado este
+ *  tiempo, quien la cobraba ya no existe (se cayó a medias). */
+export const OFERTA_ATORADA_SEG = 600;
+
+export type Desatorada =
+  | { hecho: "terminada" | "regresada" | "soltada"; slug?: string }
+  | { hecho: "nada"; por: string };
+
+/**
+ * Termina o regresa una oferta que se quedó en «cobrando». Decide mirando lo
+ * que de verdad pasó, no lo que debía pasar, y lo mira en el traspaso de
+ * ESTA venta (`ofertas.traspaso_id`), no en quién es dueño hoy: quien compró
+ * pudo pasar la sala a alguien más después, y la sala pudo llegarle por otra
+ * vía.
+ *  · sin cobro en el libro: no se movió dinero; la oferta vuelve a como estaba;
+ *  · con cobro y su traspaso hecho: se le paga a quien vendió y queda pagada;
+ *  · con cobro y su traspaso sin hacer: ese traspaso (y ningún otro) se
+ *    cancela, el dinero regresa a quien compró, cada peso a donde estaba, y
+ *    la oferta se cancela. Todo en una transacción que exige que el traspaso
+ *    siga sin hacerse.
+ * Todo con las mismas llaves de liquidar(): repetirlo no paga ni regresa dos
+ * veces. Lo que no se puede decidir con certeza no se toca («nada»).
+ */
+export async function resolverOfertaAtorada(env: Env, ofertaId: string): Promise<Desatorada> {
+  const db = env.DB;
+  // Se aparta la revisión: dos vueltas a la vez no trabajan la misma oferta,
+  // y una oferta que se está cobrando ahora mismo no se toca.
+  const mia = await db.prepare(
+    "UPDATE ofertas SET cobrando_desde = unixepoch() WHERE id = ? AND estado = 'cobrando' AND COALESCE(cobrando_desde, creado) <= unixepoch() - ?"
+  ).bind(ofertaId, OFERTA_ATORADA_SEG).run();
+  if (!mia.meta.changes) return { hecho: "nada", por: "no_esta_atorada" };
+  const o = await db.prepare("SELECT * FROM ofertas WHERE id = ?").bind(ofertaId).first<Oferta & { estado_previo: string | null; de_recarga_cents: number | null; de_ganado_cents: number | null; traspaso_id: string | null }>();
+  if (!o) return { hecho: "nada", por: "no_existe" };
+  const [cobro, pagoVendedor, sala, reembolso, traspaso] = await Promise.all([
+    db.prepare("SELECT id FROM ledger WHERE idem_key = ?").bind(`compra_link:${o.id}`).first<{ id: string }>(),
+    db.prepare("SELECT 1 FROM ledger WHERE idem_key = ?").bind(`venta_link:${o.id}`).first(),
+    db.prepare("SELECT slug FROM rooms WHERE id = ?").bind(o.room_id).first<{ slug: string }>(),
+    db.prepare("SELECT 1 FROM ledger WHERE idem_key IN (?, ?)").bind(`compra_link_reembolso:${o.id}`, `compra_link_reembolso_ganado:${o.id}`).first(),
+    o.traspaso_id
+      ? db.prepare("SELECT estado, room_id, de_user, para_user FROM traspasos WHERE id = ? AND tipo = 'venta'").bind(o.traspaso_id).first<{ estado: string; room_id: string; de_user: string; para_user: string | null }>()
+      : null,
+  ]);
+  const sigueCobrando = "EXISTS (SELECT 1 FROM ofertas WHERE id = ? AND estado = 'cobrando')";
+
+  if (!cobro) {
+    // No se cobró nada: vuelve a como estaba (o vence, si ya se le pasó el plazo).
+    const previo = o.estado_previo === "aceptada" ? "aceptada" : "pendiente";
+    await db.prepare(
+      `UPDATE ofertas SET estado = CASE WHEN vence > unixepoch() THEN ? ELSE 'vencida' END,
+              resuelto = CASE WHEN vence > unixepoch() THEN NULL ELSE unixepoch() END, cobrando_desde = NULL
+        WHERE id = ? AND estado = 'cobrando' AND NOT EXISTS (SELECT 1 FROM ledger WHERE idem_key = ?)`
+    ).bind(previo, o.id, `compra_link:${o.id}`).run();
+    return { hecho: "soltada" };
+  }
+  if (reembolso && pagoVendedor) return { hecho: "nada", por: "regresada_y_pagada" };
+  // Sin su traspaso apuntado (ofertas de antes) no se puede saber si la sala
+  // pasó por esta venta: lo decide una persona.
+  if (!o.traspaso_id) return { hecho: "nada", por: "sin_traspaso_apuntado" };
+  if (traspaso && (traspaso.room_id !== o.room_id || traspaso.de_user !== o.vendedor)) return { hecho: "nada", por: "traspaso_de_otra_venta" };
+
+  if (traspaso?.estado === "hecho") {
+    // La sala pasó por ESTA venta (sea de quien sea hoy): se paga a quien vendió.
+    if (reembolso) return { hecho: "nada", por: "regresada_y_la_sala_paso" };
+    if (traspaso.para_user !== o.comprador) return { hecho: "nada", por: "la_sala_paso_a_otra_persona" };
+    const { seller } = ventaSplit(o.monto_cents);
+    const hecho = { sql: `${sigueCobrando} AND EXISTS (SELECT 1 FROM traspasos WHERE id = ? AND estado = 'hecho')`, binds: [o.id, o.traspaso_id] };
+    await db.batch([
+      ...asientosAbono(db, { userId: o.vendedor, cents: seller, type: "venta_link", refId: o.id, idemKey: `venta_link:${o.id}`, field: "creator_balance_cents", si: hecho }),
+      db.prepare("UPDATE ofertas SET estado = 'pagada', resuelto = unixepoch() WHERE id = ? AND estado = 'cobrando' AND EXISTS (SELECT 1 FROM ledger WHERE idem_key = ?)").bind(o.id, `venta_link:${o.id}`),
+    ]);
+    const quedo = await db.prepare("SELECT estado FROM ofertas WHERE id = ?").bind(o.id).first<{ estado: string }>();
+    return quedo?.estado === "pagada" ? { hecho: "terminada", slug: sala?.slug } : { hecho: "nada", por: "cambio_en_medio" };
+  }
+
+  // Su traspaso no se hizo (pendiente, cancelado, vencido o ni se creó): el
+  // dinero regresa. Si a quien vendía ya se le pagó, o no se sabe de dónde
+  // salió cada peso (ofertas de antes), lo decide una persona.
+  if (pagoVendedor) return { hecho: "nada", por: "pagada_sin_pasar_la_sala" };
+  const deRecarga = o.de_recarga_cents, deGanado = o.de_ganado_cents;
+  if (deRecarga === null || deGanado === null || deRecarga < 0 || deGanado < 0 || deRecarga + deGanado !== o.monto_cents) return { hecho: "nada", por: "sin_desglose_del_cobro" };
+  // Dentro de la transacción: primero se cancela ESE traspaso si seguía
+  // pendiente (ya nadie lo puede ejecutar) y cada paso exige que no esté hecho.
+  const noPaso = { sql: `${sigueCobrando} AND NOT EXISTS (SELECT 1 FROM traspasos WHERE id = ? AND estado = 'hecho')`, binds: [o.id, o.traspaso_id] };
+  await db.batch([
+    db.prepare(`UPDATE traspasos SET estado = 'cancelado', resuelto = unixepoch() WHERE id = ? AND estado = 'pendiente' AND ${sigueCobrando}`).bind(o.traspaso_id, o.id),
+    ...(deRecarga > 0 ? asientosAbono(db, { userId: o.comprador, cents: deRecarga, type: "compra_link_reembolso", refId: o.id, idemKey: `compra_link_reembolso:${o.id}`, field: "balance_cents", si: noPaso }) : []),
+    ...(deGanado > 0 ? asientosAbono(db, { userId: o.comprador, cents: deGanado, type: "compra_link_reembolso_ganado", refId: o.id, idemKey: `compra_link_reembolso_ganado:${o.id}`, field: "creator_balance_cents", si: noPaso }) : []),
+    db.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE id = ? AND estado = 'cobrando' AND NOT EXISTS (SELECT 1 FROM traspasos WHERE id = ? AND estado = 'hecho')").bind(o.id, o.traspaso_id),
+  ]);
+  const quedo = await db.prepare("SELECT estado FROM ofertas WHERE id = ?").bind(o.id).first<{ estado: string }>();
+  return quedo?.estado === "cancelada" ? { hecho: "regresada", slug: sala?.slug } : { hecho: "nada", por: "cambio_en_medio" };
 }
 
 /** Cron: ofertas y aceptaciones viejas, vencidas. */

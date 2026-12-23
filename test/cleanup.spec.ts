@@ -15,8 +15,10 @@ describe("cleanupStaleLiveSessions", () => {
     const room = await createRoom(owner);
     const now = Math.floor(Date.now() / 1000);
 
+    // Cada sala solo puede tener una sesión viva (índice único): dos salas.
+    const otra = await createRoom(owner);
     const staleId = await createSessionAt(room.id, now - 9 * 3600); // 9h — zombie
-    const freshId = await createSessionAt(room.id, now - 60); // 1 min — real, en curso
+    const freshId = await createSessionAt(otra.id, now - 60); // 1 min — real, en curso
 
     await cleanupStaleLiveSessions(env as never);
 

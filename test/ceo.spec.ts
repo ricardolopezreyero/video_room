@@ -42,7 +42,7 @@ describe("dirección: el perfil y la prueba", () => {
     const r = await app.request("/api/gtm", { headers: { Cookie: await cookieFor(ajeno) } }, env);
     expect(r.status).toBe(403);
     const ricardo = await createUser();
-    await env.DB.prepare("UPDATE users SET email = 'ricardo@superleads.mx' WHERE id = ?").bind(ricardo).run();
+    await env.DB.prepare("UPDATE users SET email = 'admin@superleads.mx' WHERE id = ?").bind(ricardo).run();
     const j = (await (await app.request("/api/gtm", { headers: { Cookie: await cookieFor(ricardo) } }, env)).json()) as { postulaciones: { nombre: string; numero: string }[] };
     expect(j.postulaciones.some((p) => p.nombre === "Otra Persona" && p.numero.includes("1,150"))).toBe(true);
     const pag = await (await app.request("/gtm", { headers: { Cookie: await cookieFor(ricardo) } }, env)).text();

@@ -594,6 +594,10 @@ export class RoomDurableObject implements DurableObject {
       // nada de lo que lleva (dinero, chat, vistas).
       if (body.sessionId && body.sessionId === this.sessionId) return Response.json({ ok: true, ya: true });
       this.sessionId = body.sessionId;
+      // Transmisión nueva: la señal de la anterior ya no vale. Hasta que el
+      // creador publique de verdad (/set-sfu-session) no hay video que cobrar.
+      this.sfuSessionId = null;
+      this.sfuTracks = [];
       this.totalCents = 0;
       this.peakViewers = this.viewerCount();
       this.hearts = 0;
@@ -636,7 +640,10 @@ export class RoomDurableObject implements DurableObject {
     }
 
     if (url.pathname === "/set-sfu-session" && request.method === "POST") {
-      const body = await request.json<{ sfuSessionId: string; tracks: { mid: string; trackName: string }[] }>();
+      const body = await request.json<{ sfuSessionId: string; tracks: { mid: string; trackName: string }[]; sessionId?: string }>();
+      // La publicación viene atada a su transmisión: si Calls tardó y mientras
+      // tanto esa transmisión terminó (o ya va otra), su señal no se anota.
+      if (body.sessionId && body.sessionId !== this.sessionId) return Response.json({ error: "otra_sesion", sessionId: this.sessionId }, { status: 409 });
       const republicada = !!this.sfuSessionId && this.sfuSessionId !== body.sfuSessionId && !!this.sessionId;
       this.sfuSessionId = body.sfuSessionId;
       this.sfuTracks = body.tracks;
@@ -680,7 +687,10 @@ export class RoomDurableObject implements DurableObject {
     }
 
     if (url.pathname === "/sfu-session") {
-      return Response.json({ sfuSessionId: this.sfuSessionId, tracks: this.sfuTracks, viewerCount: this.viewerCount() });
+      // senal: hay transmisión, el creador publicó y no está ausente. Es lo
+      // que /pass revisa antes de cobrar (sin señal no se cobra).
+      const senal = !!this.sessionId && !!this.sfuSessionId && !this.ownerOfflineSince;
+      return Response.json({ sfuSessionId: this.sfuSessionId, tracks: this.sfuTracks, viewerCount: this.viewerCount(), senal, sessionId: this.sessionId });
     }
 
     if (url.pathname === "/comment" && request.method === "POST") {

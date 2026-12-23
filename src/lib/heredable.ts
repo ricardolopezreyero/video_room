@@ -53,9 +53,10 @@ export async function tieneHistoria(db: D1Database, roomId: string): Promise<boo
   return (r?.n ?? 0) > 0;
 }
 
-export async function crearTraspaso(env: Env, o: { roomId: string; deUser: string; paraEmail: string; tipo: "traspaso" | "herencia" | "venta"; dias: number }): Promise<Traspaso> {
+export async function crearTraspaso(env: Env, o: { roomId: string; deUser: string; paraEmail: string; tipo: "traspaso" | "herencia" | "venta"; dias: number; id?: string }): Promise<Traspaso> {
   const t: Traspaso = {
-    id: newId("trp"), codigo: codigo(), room_id: o.roomId, de_user: o.deUser, para_email: o.paraEmail, para_user: null,
+    // La venta trae su id ya apuntado en la oferta (lib/compraventa.ts).
+    id: o.id ?? newId("trp"), codigo: codigo(), room_id: o.roomId, de_user: o.deUser, para_email: o.paraEmail, para_user: null,
     tipo: o.tipo, estado: "pendiente", creado: Math.floor(Date.now() / 1000), vence: Math.floor(Date.now() / 1000) + o.dias * DIA, resuelto: null,
   };
   await env.DB.batch([

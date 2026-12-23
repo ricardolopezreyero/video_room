@@ -4,7 +4,7 @@ import { currentUser, sessionUid } from "../lib/current-user";
 import { gastable, newId, isBlocked, isMuted, type Room, type Session, type User } from "../lib/db";
 import { slugify, isNumericSlug, isReservedSlug, nextAvailableSlug, duenoDelSlug } from "../lib/slugs";
 import { readUtmCookie } from "../lib/utm";
-import { notifyRoomLive, notifyRoomStartingSoon } from "../lib/notify";
+import { notifyRoomStartingSoon } from "../lib/notify";
 import { sendEmail, newFollowerEmail } from "../lib/email";
 import { enviarRecibos } from "../lib/recibos";
 import { entradaGratis } from "../lib/cortesia";
@@ -186,35 +186,46 @@ rooms.post("/api/rooms/:slug/start", async (c) => {
   const live = await c.env.DB.prepare("SELECT * FROM sessions WHERE room_id = ? AND status = 'live'")
     .bind(room.id)
     .first<Session>();
-  if (live) return c.json({ session_id: live.id });
 
-  const sessionId = newId("sess");
-  await c.env.DB.prepare("INSERT INTO sessions (id, room_id, status) VALUES (?, ?, 'live')").bind(sessionId, room.id).run();
+  // Tres caminos llegan a una sesión: ya había una viva, se crea aquí, o se
+  // perdió la carrera contra otro «Transmitir» (índice único: solo una viva
+  // por sala). Ninguno contesta «listo» sin que la sala (el Durable Object)
+  // confirme el arranque de ESA sesión; repetirlo no borra nada.
+  let sessionId = live?.id ?? "";
+  let propia = false;
+  if (!sessionId) {
+    sessionId = newId("sess");
+    try {
+      await c.env.DB.prepare("INSERT INTO sessions (id, room_id, status) VALUES (?, ?, 'live')").bind(sessionId, room.id).run();
+      propia = true;
+    } catch (err) {
+      const ganadora = await c.env.DB.prepare("SELECT id FROM sessions WHERE room_id = ? AND status = 'live'").bind(room.id).first<{ id: string }>();
+      if (!ganadora) throw err;
+      sessionId = ganadora.id;
+    }
+  }
 
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
-  // Si la sala (el Durable Object) no confirma el arranque, la sesión no se
-  // queda «en vivo» a medias: se borra y el siguiente intento arranca limpio.
   const arranco = await stub.fetch("https://do/start", { method: "POST", body: JSON.stringify({ sessionId }) }).then((r) => r.ok, () => false);
-  if (!arranco) {
-    // (Si alguien alcanzó a entrar, ya no se puede borrar: se cierra.)
-    await c.env.DB.prepare("DELETE FROM sessions WHERE id = ? AND status = 'live'").bind(sessionId).run()
-      .catch(() => c.env.DB.prepare("UPDATE sessions SET status = 'ended', ended_at = unixepoch() WHERE id = ? AND status = 'live'").bind(sessionId).run());
-    return c.json({ error: "no_arranco" }, 502);
+  if (arranco) {
+    // Queda anotado que la sala confirmó. Si la fila ya no está viva (otro
+    // intento la borró porque a él la sala no le contestó), no hay sesión.
+    const r = await c.env.DB.prepare("UPDATE sessions SET arrancada_at = COALESCE(arrancada_at, unixepoch()) WHERE id = ? AND status = 'live'").bind(sessionId).run();
+    if (!r.meta.changes) return c.json({ error: "no_arranco" }, 502);
+  } else {
+    // La sala no confirmó. Quien creó la fila la borra para que no quede «en
+    // vivo» a medias, pero solo si nadie más la confirmó entre tanto (si
+    // alguien alcanzó a entrar ya no se puede borrar: se cierra).
+    if (propia) {
+      await c.env.DB.prepare("DELETE FROM sessions WHERE id = ? AND status = 'live' AND arrancada_at IS NULL").bind(sessionId).run()
+        .catch(() => c.env.DB.prepare("UPDATE sessions SET status = 'ended', ended_at = unixepoch() WHERE id = ? AND status = 'live' AND arrancada_at IS NULL").bind(sessionId).run());
+    }
+    const confirmada = await c.env.DB.prepare("SELECT 1 FROM sessions WHERE id = ? AND status = 'live' AND arrancada_at IS NOT NULL").bind(sessionId).first();
+    if (!confirmada) return c.json({ error: "no_arranco" }, 502);
   }
 
-  // Se espera a que termine (no waitUntil) para que el envío sea confiable —
-  // un fallo aquí no debe tumbar el inicio de la transmisión, así que va en
-  // su propio try/catch.
-  try {
-    await notifyRoomLive(c.env, room, sessionId, user.name, user.avatar_url, user.email);
-  } catch (err) {
-    console.error(err);
-  }
-  await emitEvent(c.env, user.id, "room.live", {
-    session_id: sessionId,
-    room: { slug: room.slug, url: `${c.env.APP_URL}/${room.slug}` },
-  });
-
+  // El aviso «ya está en vivo» (correo, notificación y room.live) no sale
+  // aquí: sale cuando el creador de verdad publica video (ver /publish).
   return c.json({ session_id: sessionId });
 });
 
@@ -230,7 +241,7 @@ rooms.post("/api/rooms/:slug/stop", async (c) => {
     .first<Session>();
   if (!live) return c.json({ error: "no_live_session" }, 400);
 
-  const summary = await endLiveSession(c.env, room, live, (p) => c.executionCtx.waitUntil(p));
+  const summary = await endLiveSession(c.env, room, live, (p) => afterResponse(c, p));
   return c.json(summary);
 });
 
@@ -253,7 +264,7 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   const [user, room, body] = await Promise.all([
     currentUser(c),
     c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(slug).first<Room>(),
-    c.req.json<{ device_id?: string; renovar?: boolean; price_cents?: number } | null>().catch(() => null),
+    c.req.json<{ device_id?: string; renovar?: boolean; price_cents?: number; solo_gratis?: boolean } | null>().catch(() => null),
   ]);
   if (!user) return c.json({ error: "no_session" }, 401);
   if (!room) return c.json({ error: "not_found" }, 404);
@@ -306,6 +317,13 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   // dinero, así que no hay recibo.
   const cortesia = !membership && entradaGratis(owner?.email, user.email);
 
+  // `solo_gratis`: lo mandan los reintentos automáticos de la pantalla (volver
+  // tras un corte, renovar una hora de miembro o cortesía). Con eso el servidor
+  // NUNCA cobra ni forma a nadie en la sala de espera: si hasta aquí no se
+  // resolvió gratis (pase vigente, dueño) ni lo resuelve la membresía o la
+  // cortesía, contesta que hay que pagar y la persona decide con su dedo.
+  if (body?.solo_gratis === true && !membership && !cortesia) return c.json({ error: "requiere_pago", price_cents: room.price_cents || 2000 }, 409);
+
   // La puerta: con sala de espera, los conocidos pasan directo y los demás
   // esperan a que el creador los deje pasar. Nadie paga mientras espera.
   let paso: "libre" | "conocido" | "admitido" = "libre";
@@ -345,7 +363,20 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   // Si el navegador dice qué precio vio, se cobra ese o nada: si el creador
   // lo cambió en medio, se le enseña el nuevo antes de cobrar.
   if (typeof body?.price_cents === "number" && body.price_cents !== price) return c.json({ error: "precio_cambio", price_cents: price }, 409);
-  const split = entrySplit(price, await tramoActual(c.env.DB));
+  // Sin señal no se cobra: la sesión puede estar «en vivo» y el creador no
+  // estar publicando (aún no da permiso a su cámara, o se le fue el internet y
+  // la sala lo está esperando). Se le pregunta a la sala; si no hay video, o
+  // si la sala ni contesta (tampoco podría dárselo), nadie paga: vale más un
+  // «vuelve en un momento» que un cobro sin nada que ver. Miembros, cortesías
+  // y quien ya tiene su hora no pasan por aquí.
+  const [tramo, senal] = await Promise.all([
+    tramoActual(c.env.DB),
+    stub.fetch("https://do/sfu-session").then((r) => (r.ok ? r.json<{ senal?: boolean; sessionId?: string | null }>() : null)).catch((err) => { console.error("do/sfu-session", err); return null; }),
+  ]);
+  // La señal tiene que ser la de ESTA transmisión: si la sala ya va en otra
+  // (o en ninguna), lo que se iba a cobrar ya no existe.
+  if (!senal?.senal || senal.sessionId !== session.id) return c.json({ error: "sin_senal", price_cents: price }, 409);
+  const split = entrySplit(price, tramo);
   if (gastable(user) < price) return c.json({ error: "saldo_insuficiente", price_cents: price, gastable_cents: gastable(user) }, 402);
 
   // Idem key atada a sesión+usuario+ventana: dos clics dobles chocan en esta
@@ -356,9 +387,12 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   // Cobro, abono al creador y pase: una sola transacción.
   const cobro = await cobrarConAsientos(c.env.DB, {
     userId: user.id, amountCents: price, type: "entrada", refId: passId, idemKey: llave,
+    // En el mismo instante del cobro: que no haya ya otro pase para esa hora y
+    // que la transmisión siga viva (pudo terminar entre que se leyó y ahora;
+    // nadie paga una hora de algo que ya cerró). Vale igual al renovar.
     condicion: {
-      sql: "NOT EXISTS (SELECT 1 FROM passes WHERE session_id = ? AND user_id = ? AND expires_at > ?)",
-      binds: [session.id, user.id, renovando ? session.pass_expires! : now],
+      sql: "NOT EXISTS (SELECT 1 FROM passes WHERE session_id = ? AND user_id = ? AND expires_at > ?) AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND room_id = ? AND status = 'live')",
+      binds: [session.id, user.id, renovando ? session.pass_expires! : now, session.id, room.id],
     },
     despues: (ldg) => [
       ...asientosAbono(c.env.DB, { userId: room.owner_id, cents: split.creator, type: "ganancia_entrada", refId: passId, idemKey: `ganancia_entrada:${passId}`, field: "creator_balance_cents", siLedger: ldg }),
@@ -372,6 +406,9 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
     const racedPass = await c.env.DB.prepare(
       "SELECT id, expires_at FROM passes WHERE session_id = ? AND user_id = ? AND expires_at > ? ORDER BY expires_at DESC LIMIT 1"
     ).bind(session.id, user.id, now).first<{ id: string; expires_at: number }>();
+    // La transmisión terminó justo antes del cobro: no se cobró nada.
+    const sigue = await c.env.DB.prepare("SELECT 1 FROM sessions WHERE id = ? AND status = 'live'").bind(session.id).first();
+    if (!sigue) return c.json({ error: "sala_cerrada" }, 400);
     if (racedPass) return c.json({ ok: true, expires_at: racedPass.expires_at, charged: false });
     return c.json({ error: "no_procesado" }, 500);
   }
@@ -830,10 +867,10 @@ rooms.post("/api/rooms/:slug/notify-me", async (c) => {
         console.error("newFollowerEmail", err);
       }
     }
-    await emitEvent(c.env, room.owner_id, "follower.added", {
+    afterResponse(c, emitEvent(c.env, room.owner_id, "follower.added", {
       follower: { id: user.id, name: user.name },
       followers: followerCount,
-    });
+    }));
   }
   return c.json({ ok: true });
 });

@@ -242,6 +242,9 @@ function publicEndpoint(e: WebhookEndpoint) {
     last_delivered_at: e.last_delivered_at,
     last_status: e.last_status,
     last_error: e.last_error,
+    // Entregas fallidas seguidas: a las 20 se apaga solo (active: false) y
+    // «Probar» con éxito lo vuelve a encender.
+    failures: e.fallos ?? 0,
   };
 }
 
@@ -286,7 +289,7 @@ apiV1.post("/api/v1/webhooks/:id/test", async (c) => {
   if (!user) return c.json({ error: "unauthorized" }, 401);
   const e = await c.env.DB.prepare("SELECT * FROM webhook_endpoints WHERE id = ? AND user_id = ?").bind(c.req.param("id"), user.id).first<WebhookEndpoint>();
   if (!e) return c.json({ error: "not_found" }, 404);
-  const result = await deliverToEndpoint(c.env, e, "ping", { message: "Hola desde veme.la. Si lees esto, tu webhook funciona." });
+  const result = await deliverToEndpoint(c.env, e, "ping", { message: "Hola desde veme.la. Si lees esto, tu webhook funciona." }, { reactivar: true });
   return c.json(result);
 });
 

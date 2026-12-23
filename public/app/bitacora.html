@@ -10,6 +10,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
+<script src="/hoja.js"></script>
 </head>
 <body class="app-shell">
 <!-- RLR · La bitácora del creador: quién entró, cuánto se quedó, cada peso y cada bloqueo. En vivo. -->
@@ -358,7 +359,11 @@
     document.getElementById('bt-tbody').addEventListener('click', async function (e) {
       var b = e.target.closest('[data-quitar]');
       if (!b) return;
-      if (!confirm('¿Quitar el bloqueo a ' + b.dataset.nombre + '? Podrá volver a entrar a tus salas. El registro se queda en tu bitácora.')) return;
+      var texto = 'Podrá volver a entrar a tus salas. El registro se queda en tu bitácora.';
+      var si = window.Hoja
+        ? await Hoja.confirmar({ titulo: '¿Quitar el bloqueo a ' + b.dataset.nombre + '?', texto: texto, si: 'Quitar el bloqueo', no: 'Cancelar' })
+        : window.confirm('¿Quitar el bloqueo a ' + b.dataset.nombre + '? ' + texto);
+      if (!si || b.disabled) return;
       b.disabled = true;
       var r = await fetch('/api/bitacora/bloqueados/' + encodeURIComponent(b.dataset.quitar) + '/quitar', { method: 'POST' }).then(function (x) { return x.json(); }).catch(function () { return {}; });
       if (!r.ok) { b.disabled = false; return showToast('No se pudo. Intenta de nuevo.'); }

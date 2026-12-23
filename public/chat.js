@@ -15,6 +15,10 @@
   "use strict";
   var _k = "eye", _rev = 181218;
   const TOPE_DOM = 350, PAGINA = 80, PASO_CURSOR = 1;
+  // Leyendo arriba, lo nuevo todavía se pinta abajo hasta esta holgura; pasada,
+  // se queda en memoria (el botón «↓ N nuevos» lo trae). El DOM nunca pasa de
+  // TOPE_DOM + HOLGURA filas, dure lo que dure la transmisión.
+  const HOLGURA = 150;
   const ESCRITORIO = window.matchMedia && matchMedia("(hover:hover) and (pointer:fine)").matches;
   const sinAcentos = (t) => String(t || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const $ = (id) => document.getElementById(id);
@@ -133,6 +137,10 @@
       if (!E.cola.length) return;
       const lote = E.cola; E.cola = [];
       if (!enVivo()) { pintarVivo(); return; } // estás en otra parte de la historia: solo cuenta
+      // Leyendo arriba con el DOM ya lleno: lo nuevo no se pinta (sigue en
+      // memoria y cuenta en «N nuevos»). La ventana deja de terminar en lo más
+      // nuevo; al bajar, meterDespues lo trae, y el botón de «en vivo» también.
+      if (!E.pegado && E.i1 - E.i0 + 1 + lote.length > TOPE_DOM + HOLGURA) { E.enVivo = false; pintarVivo(); return; }
       const ult = ultimaFila(); const b = ult ? Number(ult.dataset.b) : null;
       if (!E.pegado && E.sinLeer === lote.length) { feed.querySelector(".chat-sep.nuevo")?.remove(); const d = document.createElement("div"); d.className = "chat-sep nuevo"; const sp = document.createElement("span"); sp.textContent = "Nuevos"; d.appendChild(sp); feed.appendChild(d); }
       feed.appendChild(pintarBloque(lote, b));
@@ -149,6 +157,28 @@
       while (n > 0 && el) { const sig = el.nextElementSibling; if (esFila(el)) { el.remove(); n--; E.i0++; } else if (el.classList.contains("chat-sep")) el.remove(); el = sig; }
       feed.querySelector(".chat-inicio")?.remove();
       while (el && el.classList.contains("chat-sep") && !esFila(el) && !el.classList.contains("chat-inicio")) { const sig = el.nextElementSibling; el.remove(); el = sig; }
+    }
+
+    // Al subir por la historia, lo que sobra se tira por abajo (sigue en
+    // memoria): queda lejos de lo que se está leyendo y no mueve nada.
+    function podarAbajo() {
+      let n = E.i1 - E.i0 + 1 - (TOPE_DOM + HOLGURA); if (n <= 0) return;
+      const esFila = (x) => x.classList.contains("chat-msg") || x.classList.contains("aviso");
+      let el = feed.lastElementChild;
+      while (n > 0 && el) { const ant = el.previousElementSibling; if (esFila(el)) { el.remove(); n--; E.i1--; } else if (el.classList.contains("chat-sep") && !el.classList.contains("chat-inicio")) el.remove(); el = ant; }
+      // Una marca de minuto o de «Nuevos» no se queda colgando al final.
+      while (el && el.classList.contains("chat-sep") && !esFila(el) && !el.classList.contains("chat-inicio")) { const ant = el.previousElementSibling; el.remove(); el = ant; }
+      E.enVivo = false; E.pegado = false; E.cola = [];
+    }
+    // Al bajar por la historia (después de un salto), lo que sobra se tira por
+    // arriba, dejando quieto lo que se ve.
+    function podarArribaQuieto() {
+      if (E.i1 - E.i0 + 1 <= TOPE_DOM + HOLGURA) return;
+      const r = feed.getBoundingClientRect(), a = document.elementFromPoint(r.left + Math.min(60, r.width / 2), r.top + r.height / 2);
+      const ancla = a && feed.contains(a) ? a.closest("#chat-feed > *") : null, y0 = ancla ? ancla.getBoundingClientRect().top : 0, h0 = feed.scrollHeight;
+      podar();
+      const corr = ancla && feed.contains(ancla) ? ancla.getBoundingClientRect().top - y0 : feed.scrollHeight - h0;
+      if (corr) feed.scrollTop += corr;
     }
 
     /* ── subir y bajar sin pausas ───────────────────────────────────────── */
@@ -173,6 +203,7 @@
       const corr = ancla && feed.contains(ancla) ? ancla.getBoundingClientRect().top - y0 : feed.scrollHeight - h0;
       if (corr) feed.scrollTop += corr;
       E.i0 -= filas.length; pintarInicioSiToca();
+      podarAbajo();
     }
     async function meterAntes() {
       if (E.metiendo) return; E.metiendo = true;
@@ -192,7 +223,9 @@
       const hasta = Math.min(E.vista.length - 1, E.i1 + PAGINA);
       const ult = ultimaFila(); feed.appendChild(pintarBloque(E.vista.slice(E.i1 + 1, hasta + 1), ult ? Number(ult.dataset.b) : null)); E.i1 = hasta;
       E.enVivo = E.i1 >= E.vista.length - 1;
-      if (E.enVivo) podar();
+      // Lo que estaba en cola ya quedó pintado desde la memoria: no se repite.
+      if (E.enVivo) E.cola = [];
+      if (E.enVivo && E.pegado) podar(); else podarArribaQuieto();
       pintarVivo();
     }
     let tQuieto = 0;

@@ -9,14 +9,14 @@
 // publicación nueva tarda exactamente una navegación en llegar; a cambio,
 // ninguna navegación espera a la red.
 var _k = "eye", _rev = 181218;
-var VERSION = "2026-12-22a";
+var VERSION = "2026-12-22c";
 var CACHE = "video-room-" + VERSION;
 var GUARDADO = [
   "/", "/app/monedero", "/app/estadisticas", "/app/transacciones", "/app/bitacora", "/app/faq", "/app/materiales",
   "/app/manifiesto", "/app/api", "/app/bienvenida",
   "/style.css", "/veloz.js", "/room.js", "/motor-video.js", "/motor-audio.js", "/motor-sincronia.js", "/onda.js", "/voz-viva.js", "/chat.js", "/qr-lib.js", "/qr.js", "/materiales.js", "/materiales-motor.js", "/materiales-video.js", "/mp4-muxer.js", "/foto-editor.js", "/materiales-catalogo.js", "/puente-login.js", "/utm.js", "/og-default.svg",
   "/fonts/plus-jakarta-sans.woff2", "/fonts/plus-jakarta-sans-italic.woff2",
-  "/app-instalar.js", "/medidor.js", "/monedero-vivo.js", "/colores.js", "/heredable.js",
+  "/app-instalar.js", "/hoja.js", "/medidor.js", "/monedero-vivo.js", "/colores.js", "/heredable.js",
   "/compraventa.js", "/transmision.js", "/manifest.webmanifest", "/favicon.svg", "/icono-32.png", "/apple-touch-icon.png"
 ];
 var ES_GUARDADO = new Set(GUARDADO);
@@ -27,7 +27,7 @@ var ES_GUARDADO = new Set(GUARDADO);
 // red sea para el video y el audio. Si empieza una transmisión (ver o
 // transmitir), la página pide «pausar» y la descarga se detiene al instante;
 // sigue sola en la siguiente pantalla tranquila.
-var AL_INSTALAR = ["/app/monedero", "/style.css", "/veloz.js", "/puente-login.js", "/fonts/plus-jakarta-sans.woff2"];
+var AL_INSTALAR = ["/app/monedero", "/style.css", "/veloz.js", "/puente-login.js", "/hoja.js", "/fonts/plus-jakarta-sans.woff2"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (cache) {
@@ -108,6 +108,28 @@ function delDiscoPrimero(e, ruta, llave) {
   return caches.open(CACHE).then(function (cache) {
     return cache.match(llave).then(function (guardada) {
       if (guardada && guardada.redirected) { cache.delete(llave); guardada = null; }
+      // Una página que todavía no está en el disco: el navegador ya la pidió
+      // por su cuenta al arrancar este worker (navigation preload). Se usa esa
+      // respuesta y se guarda, en vez de pedirla otra vez.
+      if (!guardada && e.request.mode === "navigate" && llave === ruta) {
+        return Promise.resolve(e.preloadResponse).catch(function () { return null; }).then(function (pre) {
+          if (!pre) return desdeLaRed(null);
+          if (pre.ok && !pre.redirected) { var g = cache.put(llave, pre.clone()).catch(function () {}); try { e.waitUntil(g); } catch (x) {} }
+          return pre;
+        });
+      }
+      return desdeLaRed(guardada);
+    });
+  }).catch(function () {
+    // El disco falló (abrir o leer la caché): la red, como si no hubiera worker.
+    return fetch(e.request);
+  });
+
+  function desdeLaRed(guardada) {
+    return caches.open(CACHE).then(function (cache) {
+      // Con copia en el disco, la precarga del navegador no se usa para
+      // renovarla: puede venir de su caché HTTP y la renovación tiene que
+      // preguntarle al servidor de verdad (abajo, "no-cache").
       // "no-cache": la renovación de fondo pregunta al servidor de verdad
       // (ETag), no a la caché HTTP del navegador — si no, una publicación
       // nueva tardaría hasta 10 minutos (max-age) además de una navegación.
@@ -137,8 +159,5 @@ function delDiscoPrimero(e, ruta, llave) {
         return r || new Response("Sin conexión. Intenta de nuevo en un momento.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       });
     });
-  }).catch(function () {
-    // El disco falló (abrir o leer la caché): la red, como si no hubiera worker.
-    return fetch(e.request);
-  });
+  }
 }

@@ -6,10 +6,9 @@
 //  1. Esas páginas, y los datos que pintan, se traen por adelantado y se
 //     guardan (Speculation Rules en Chrome; service worker + copias de /api
 //     en todos los navegadores). Al clic ya están aquí.
-//  2. La navegación arranca al presionar, no al soltar: los milisegundos que
-//     el dedo regala en cada toque. Y la página responde en el mismo cuadro
-//     (se hunde el botón, se atenúa lo que se va) para que el ojo registre
-//     el clic antes de que llegue nada.
+//  2. Al presionar, la página responde en el mismo cuadro (se hunde el
+//     botón) y se adelanta lo que falte del destino; la salida es al soltar,
+//     como cualquier link: sacar el dedo o el ratón la cancela.
 //  3. Lo aprendido se queda: cada ruta que esta persona toma suma a su propia
 //     tabla de probabilidades (en su navegador) y las siguientes visitas
 //     precargan primero lo que ella de verdad usa.
@@ -57,7 +56,7 @@
     "/app/faq": { "/app/monedero": 2, "/": 2, "/app/manifiesto": 1 },
     "/app/manifiesto": { "/app/faq": 2, "/": 2, "/app/monedero": 1 },
     "/app/api": { "/app/monedero": 2, "/": 1 },
-    "/app/bienvenida": { "/app/monedero": 5 },
+    "/app/bienvenida": { sala: 5, "/app/monedero": 4 },
     sala: { "/app/monedero": 3, "/": 1 }
   };
 
@@ -69,7 +68,7 @@
     "/app/monedero": ["/api/wallet/me", "/api/rooms/mine", "/api/status/me", "/api/notifications", "/api/phrase"],
     "/app/estadisticas": ["/api/wallet/me", "/api/stats/deep?from=" + dia(29) + "&to=" + dia(0), "/api/notifications"],
     "/app/transacciones": ["/api/wallet/me", "/api/wallet/transactions", "/api/rooms/mine", "/api/notifications"],
-    "/app/bienvenida": ["/api/wallet/me"]
+    "/app/bienvenida": ["/api/wallet/me", "/api/rooms/mine"]
   };
   var CON_SESION = /^\/api\/(wallet|rooms\/mine|status\/me|notifications|stats)/;
 
@@ -267,7 +266,11 @@
     if (d.pagina !== "sala") precargarDatos(d.pagina); else prefetchHtml(d.href);
   }
 
-  // ---- el clic: la salida arranca al presionar y se ve en el mismo cuadro ----
+  // ---- el clic: al presionar, la página responde en el mismo cuadro (se
+  //      hunde el botón) y se trae lo que falte del destino. La salida es la
+  //      del link de siempre, al soltar (clic): se puede cancelar sacando el
+  //      dedo o el ratón, y lo que cancele el clic (otro manejador, Ctrl/⌘
+  //      para otra pestaña) se respeta. ----
   function linkDe(el) { return el && el.closest ? el.closest("a[href]") : null; }
   var presionado = null, toque = null, navegando = false, reset = null;
   function presionar(a) {
@@ -278,12 +281,12 @@
   function soltar() {
     if (presionado) { presionado.classList.remove("vr-pressed"); presionado = null; }
   }
-  function ir(a) {
-    if (!destinoDe(a)) return;
+  // El navegador ya va a seguir el link: aquí solo se anota a dónde y se
+  // atenúa lo que se va.
+  function saliendo() {
     navegando = true;
     try { sessionStorage.setItem("vr-desde", pagina); } catch (e) {}
     document.documentElement.classList.add("vr-saliendo");
-    location.href = a.href;
     // Si la navegación no ocurre (sin red, o el navegador la canceló), la
     // página vuelve a ser usable sola.
     clearTimeout(reset);
@@ -295,23 +298,30 @@
     if (!a || !destinoDe(a)) return;
     presionar(a);
     anticipar(a);
-    if (e.pointerType === "mouse") { ir(a); return; }
-    if (navigator.vibrate) { try { navigator.vibrate(5); } catch (x) {} }
+    if (e.pointerType !== "mouse" && navigator.vibrate) { try { navigator.vibrate(5); } catch (x) {} }
     toque = { a: a, x: e.clientX, y: e.clientY };
   }, { passive: true });
   document.addEventListener("pointermove", function (e) {
     if (toque && (Math.abs(e.clientX - toque.x) > 8 || Math.abs(e.clientY - toque.y) > 8)) { toque = null; soltar(); }
   }, { passive: true });
-  document.addEventListener("pointerup", function (e) {
-    if (!toque) return;
-    var a = linkDe(e.target);
-    if (a === toque.a) ir(a); else soltar();
+  document.addEventListener("pointerup", function () {
+    // Se soltó: si fue sobre el link, el clic que sigue hace la salida.
     toque = null;
+    setTimeout(function () { if (!navegando) soltar(); }, 120);
   }, { passive: true });
   document.addEventListener("pointercancel", function () { toque = null; soltar(); });
+  // Un segundo clic mientras ya se va no vuelve a navegar.
   document.addEventListener("click", function (e) {
     if (navegando && linkDe(e.target)) e.preventDefault();
   }, true);
+  // Al final de todos los manejadores de la página: si nadie canceló el clic y
+  // es un clic normal (sin teclas, botón principal), el navegador sale.
+  window.addEventListener("click", function (e) {
+    if (navegando || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = linkDe(e.target);
+    if (!a || !destinoDe(a)) return;
+    saliendo();
+  });
   document.addEventListener("pointerover", function (e) { var a = linkDe(e.target); if (a) anticipar(a); }, { passive: true });
   document.addEventListener("focusin", function (e) { var a = linkDe(e.target); if (a) anticipar(a); });
   window.addEventListener("pageshow", function (e) {

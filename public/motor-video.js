@@ -213,6 +213,7 @@ window.MotorVideo = (() => {
       const peld = (this.peld = escalera(maxW, maxH, esPantalla ? Math.min(30, maxFps) : maxFps, this.codec));
       this.esPantalla = !!esPantalla;
       this.techoCpu = 0; this.cpuMalas = 0;
+      this.pendiente = null; this.fallosAplicar = 0; this.objetivoFallos = null; this.capturaPendiente = 0; this.capturaIntentos = 0; // de la fuente anterior
       // Fuente nueva (otra cámara, pantalla): el peldaño equivalente (misma resolución y fps, o el
       // primero que no los pase) en la nueva escalera, para no arrancar desde abajo. Los techos
       // calculados para la escalera anterior se vuelven a sacar para esta.
@@ -290,6 +291,13 @@ window.MotorVideo = (() => {
 
     async paso() {
       if (this.pausado || !this.pc || this.pc.connectionState === "closed") return;
+      // Un cambio de peldaño que el navegador no aceptó: se reintenta antes de
+      // decidir nada más (lo que no quedó puesto no se da por puesto).
+      if (this.pendiente) {
+        const pe = this.pendiente; this.pendiente = null;
+        await this.aplicar(pe.i, pe.motivo);
+        if (this.pendiente) return;
+      } else if (this.capturaPendiente) await this.reintentarCaptura();
       const l = await this.leer();
       this.kbpsReal = l.kbps || 0;
       if (l.disponible != null) this.ema = this.ema == null ? l.disponible : this.ema * 0.6 + l.disponible * 0.4;
@@ -347,19 +355,35 @@ window.MotorVideo = (() => {
       } catch {}
     }
 
+    // Cambia de peldaño. El cambio se registra y se anuncia cuando el
+    // codificador de verdad lo aceptó (setParameters terminó bien): si falla,
+    // queda pendiente y la siguiente lectura lo reintenta. Tras tres fallos
+    // seguidos se da por puesto (anunciado con `aplicado: false`) para que el
+    // motor no se quede detenido en un navegador que no deja ajustar. La
+    // captura de la cámara va aparte: si falla, se reintenta sola.
     async aplicar(i, motivo) {
       i = Math.max(0, Math.min(this.peld.length - 1, i));
       const p = this.peld[i];
       const antes = this.actual;
-      this.indice = i; this.actual = p; this.ultimoCambio = Date.now();
+      const peld = this.peld;
+      // Los reintentos se cuentan por objetivo: un peldaño distinto (o una
+      // captura distinta) empieza con su cuenta en cero.
+      if (this.objetivoFallos !== i) { this.objetivoFallos = i; this.fallosAplicar = 0; }
+      if (antes && (antes.w !== p.w || antes.fps !== p.fps)) this.capturaIntentos = 0;
       // 1) La cámara captura justo lo del peldaño: capturar 4K para mandar
       //    360p gasta batería sin ganar nada.
-      if (this.track && this.track.readyState === "live" && !this.esPantalla && (!antes || antes.w !== p.w || antes.fps !== p.fps)) {
-        try { await this.track.applyConstraints({ width: { ideal: p.w }, height: { ideal: p.h }, frameRate: { ideal: p.fps, max: p.fps } }); } catch {}
+      let capturaOk = true;
+      if (this.track && this.track.readyState === "live" && !this.esPantalla && (!antes || antes.w !== p.w || antes.fps !== p.fps || this.capturaPendiente)) {
+        try { await this.track.applyConstraints({ width: { ideal: p.w }, height: { ideal: p.h }, frameRate: { ideal: p.fps, max: p.fps } }); }
+        catch { capturaOk = false; }
+        // Mientras la cámara contestaba cambió la fuente (otra escalera): este
+        // cambio ya es viejo y no toca el codificador de la fuente nueva.
+        if (this.peld !== peld) return false;
       }
       // 2) El codificador: tope de bits y de fps por capa. La regla del
       //    producto va aquí también: ante apuros, el codificador conserva la
       //    resolución y baja cuadros (maintain-resolution).
+      let codificadorOk = false;
       try {
         const params = this.sender.getParameters();
         if (!params.encodings || !params.encodings.length) params.encodings = [{}];
@@ -370,8 +394,34 @@ window.MotorVideo = (() => {
           else if (e.rid === "q") { e.maxBitrate = Math.round((p.kbps * 1000) / 10); e.maxFramerate = Math.min(15, p.fps); e.active = p.h >= 360; }
         }
         await this.sender.setParameters(params);
+        codificadorOk = true;
       } catch {}
-      this.onCambio(p, { codec: this.codec, kbps: this.kbpsReal, disponible: this.ema, motivo });
+      // Mientras esto esperaba, cambió la fuente (otra escalera): ese cambio ya trae su propio aplicar.
+      if (this.peld !== peld) return false;
+      if (!codificadorOk) {
+        this.fallosAplicar = (this.fallosAplicar || 0) + 1;
+        if (this.fallosAplicar <= 3) { this.pendiente = { i, motivo }; return false; }
+      }
+      this.pendiente = null;
+      if (codificadorOk) this.fallosAplicar = 0;
+      this.indice = i; this.actual = p; this.ultimoCambio = Date.now();
+      // La captura se reintenta en las lecturas que siguen (unas cuantas veces), sin cambiar de peldaño.
+      this.capturaPendiente = capturaOk ? 0 : Math.min(3, (this.capturaPendiente || 0) + 1);
+      if (!capturaOk) this.capturaIntentos = (this.capturaIntentos || 0) + 1; else this.capturaIntentos = 0;
+      this.onCambio(p, { codec: this.codec, kbps: this.kbpsReal, disponible: this.ema, motivo, aplicado: codificadorOk, captura: capturaOk });
+      return codificadorOk;
+    }
+    // La cámara no aceptó la resolución del peldaño: se le vuelve a pedir, hasta tres veces.
+    async reintentarCaptura() {
+      const p = this.actual;
+      if (!p || !this.capturaPendiente || (this.capturaIntentos || 0) > 3) { this.capturaPendiente = 0; return; }
+      if (!this.track || this.track.readyState !== "live" || this.esPantalla) { this.capturaPendiente = 0; return; }
+      const peld = this.peld;
+      let ok = true;
+      try { await this.track.applyConstraints({ width: { ideal: p.w }, height: { ideal: p.h }, frameRate: { ideal: p.fps, max: p.fps } }); }
+      catch { ok = false; }
+      if (this.peld !== peld || this.actual !== p) return; // cambió la fuente o el peldaño mientras tanto: esta cuenta ya no es suya
+      if (ok) { this.capturaPendiente = 0; this.capturaIntentos = 0; } else this.capturaIntentos = (this.capturaIntentos || 0) + 1;
     }
   }
 

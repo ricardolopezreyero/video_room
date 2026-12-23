@@ -6,7 +6,8 @@ import type { Context } from "hono";
 import type { Env } from "../env";
 import type { User } from "./db";
 import { currentUser } from "./current-user";
-import { ADMIN_EMAIL, escapeHtml } from "./email";
+import { escapeHtml } from "./email";
+import { esAdmin, esEquipoBase, equipoBase } from "./casa";
 import { TAREAS, BLOQUES } from "./gtm-tareas";
 import { PUNTOS } from "./gtm-puntos";
 import { MODELO, seccionProyecciones } from "./proyecciones";
@@ -14,9 +15,9 @@ import { edicionesGtm, BLOQUE_DE, BLOQUES_GTM, type Edicion } from "./gtm-edicio
 
 type Ctx = Context<{ Bindings: Env }>;
 
-/** Quién administra (agrega o quita personas) y el equipo de base. Los demás se agregan desde la página. */
-const ADMINS = new Set([ADMIN_EMAIL.toLowerCase(), "reyero.ricardo@gmail.com", "contacto@ingenieriadigital.mx"]);
-const EQUIPO_BASE = new Set([...ADMINS, "yudiel@superleads.mx", "victor@superleads.mx", "enrique@superleads.mx"]);
+// Quién administra (agrega o quita personas) y el equipo de base salen de los
+// secretos ADMIN_EMAILS y EQUIPO_EMAILS (lib/casa.ts). Los demás se agregan
+// desde la página.
 
 /** Ver el plan es una cosa; palomear es administrativo: solo correos de la casa. */
 const DOMINIOS_PALOMITA = ["superleads.mx", "ingenieriadigital.mx"];
@@ -31,7 +32,7 @@ export async function accesoGtm(c: Ctx): Promise<AccesoGtm> {
   const user = await currentUser(c).catch(() => null);
   if (!user) return { user: null, ok: false, admin: false };
   const email = user.email.trim().toLowerCase();
-  if (EQUIPO_BASE.has(email)) return { user, ok: true, admin: ADMINS.has(email) };
+  if (esEquipoBase(email)) return { user, ok: true, admin: esAdmin(email) };
   const fila = await c.env.DB.prepare("SELECT 1 FROM gtm_equipo WHERE email = ?").bind(email).first();
   return { user, ok: !!fila, admin: false };
 }
@@ -48,7 +49,7 @@ export async function estadoGtm(env: Env): Promise<{ hechas: Record<string, { po
   // fijo = equipo de base (no se quita desde la página)
   // Las filas viejas no traen acción: se lee de la palomita (o del sistema, si fue un punto de control).
   const bitacora = b.results.map((x) => ({ tarea: x.tarea, hecha: !!x.hecha, por: x.por, nombre: x.nombre, at: x.at, accion: x.accion || (x.por === "sistema" ? "punto" : x.hecha ? "hecha" : "deshecha"), nota: x.nota || "" }));
-  return { bitacora, ediciones, hechas, equipo: [...EQUIPO_BASE].map((email) => ({ email, fijo: true })).concat(e.results.filter((x) => !EQUIPO_BASE.has(x.email)).map((x) => ({ email: x.email, fijo: false }))) };
+  return { bitacora, ediciones, hechas, equipo: equipoBase().map((email) => ({ email, fijo: true })).concat(e.results.filter((x) => !esEquipoBase(x.email)).map((x) => ({ email: x.email, fijo: false }))) };
 }
 
 const GANANCIAS = "('ganancia_entrada','propina_recibida','destacado_recibido','ganancia_membresia')";

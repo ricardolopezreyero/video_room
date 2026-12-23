@@ -18,6 +18,10 @@
   var recibe = function (c) { return c - Math.round(c * 0.1); };
   // Pesos cerrados de $100 en adelante (montoValido en el servidor); si no, 0.
   var centavos = function (v) { var n = Number(v); return Number.isInteger(n) && n >= 100 ? n * 100 : 0; };
+  // Preguntar en la hoja de la app (hoja.js); si no está, con la del navegador.
+  var preguntar = function (titulo, texto, si) {
+    return window.Hoja ? window.Hoja.confirmar({ titulo: titulo, texto: texto, si: si, no: "Cancelar" }) : Promise.resolve(window.confirm(titulo + "\n\n" + texto));
+  };
   var host = location.host;
   var ERR = {
     sin_saldo: "No te alcanza: recarga tu monedero y vuelve a ofrecer.", ya_tienes_sala: "Ya tienes una sala con historia: una persona, una sala.",
@@ -79,12 +83,16 @@
       el.querySelectorAll("[data-o]").forEach(function (b) {
         b.onclick = function () {
           var a = b.dataset.a;
-          if (a === "aceptar" && !confirm("¿Vender tu link en esta oferta?\n\nLa sala pasa completa a quien compra y tú te quedas con una sala nueva.")) return;
-          b.disabled = true;
-          pedir("/api/ofertas/" + encodeURIComponent(b.dataset.o) + "/" + a, json("POST")).then(function (j) {
-            otraVez(a === "aceptar" ? (j.vendido ? "✅ Vendido. Ya tienes el dinero en lo ganado." : "Aceptada: le avisamos para que pague.") : a === "pagar" ? "✅ El link ya es tuyo." : a === "retirar" ? "Oferta retirada." : "Oferta rechazada.");
-            if (a === "pagar" || (a === "aceptar" && j.vendido)) setTimeout(function () { location.reload(); }, 1200);
-          }, function (e) { b.disabled = false; avisar(e.message); });
+          if (b.disabled) return;
+          var seguir = function () {
+            b.disabled = true;
+            pedir("/api/ofertas/" + encodeURIComponent(b.dataset.o) + "/" + a, json("POST")).then(function (j) {
+              otraVez(a === "aceptar" ? (j.vendido ? "✅ Vendido. Ya tienes el dinero en lo ganado." : "Aceptada: le avisamos para que pague.") : a === "pagar" ? "✅ El link ya es tuyo." : a === "retirar" ? "Oferta retirada." : "Oferta rechazada.");
+              if (a === "pagar" || (a === "aceptar" && j.vendido)) setTimeout(function () { location.reload(); }, 1200);
+            }, function (e) { b.disabled = false; avisar(e.message); });
+          };
+          if (a !== "aceptar") return seguir();
+          preguntar("¿Vender tu link en esta oferta?", "La sala pasa completa a quien compra y tú te quedas con una sala nueva.", "Vender").then(function (si) { if (si) seguir(); });
         };
       });
 
@@ -127,12 +135,15 @@
             btn.onclick = function () {
               var c = centavos(monto.value), ya = c >= l.precio_cents;
               if (!c) { avisar(ERR.monto_invalido); monto.focus(); return; }
-              if (!confirm((ya ? "¿Comprar " : "¿Ofrecer " + pesos(c) + " por ") + host + "/" + l.slug + (ya ? " en " + pesos(c) + "?" : "?") + "\n\nSale de tu monedero" + (ya ? " ahora." : " solo si la acepta."))) return;
-              btn.disabled = true;
-              pedir("/api/compraventa/link/" + encodeURIComponent(l.slug) + "/oferta", json("POST", { monto_cents: c })).then(function (j) {
-                otraVez(j.comprado ? "✅ " + host + "/" + l.slug + " ya es tuyo." : "📨 Oferta enviada.");
-                if (j.comprado) setTimeout(function () { location.reload(); }, 1200);
-              }, function (e) { btn.disabled = false; avisar(e.message); });
+              if (btn.disabled) return;
+              preguntar((ya ? "¿Comprar " : "¿Ofrecer " + pesos(c) + " por ") + host + "/" + l.slug + (ya ? " en " + pesos(c) + "?" : "?"), "Sale de tu monedero" + (ya ? " ahora." : " solo si la acepta."), ya ? "Comprar en " + pesos(c) : "Ofrecer " + pesos(c)).then(function (si) {
+                if (!si || btn.disabled) return;
+                btn.disabled = true;
+                pedir("/api/compraventa/link/" + encodeURIComponent(l.slug) + "/oferta", json("POST", { monto_cents: c })).then(function (j) {
+                  otraVez(j.comprado ? "✅ " + host + "/" + l.slug + " ya es tuyo." : "📨 Oferta enviada.");
+                  if (j.comprado) setTimeout(function () { location.reload(); }, 1200);
+                }, function (e) { btn.disabled = false; avisar(e.message); });
+              });
             };
           }, function (e) { ficha.innerHTML = '<p class="cv-nota">' + esc(e.message) + "</p>"; });
         };

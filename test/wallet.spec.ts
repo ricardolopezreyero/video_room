@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { env } from "cloudflare:test";
 import { app } from "../src/index";
 import { creditLedger } from "../src/lib/db";
@@ -26,6 +26,14 @@ describe("creditLedger", () => {
 });
 
 describe("POST /api/wallet/retiro", () => {
+  // Stripe va simulado (nunca sale nada a internet): contesta lo mismo que
+  // contesta de verdad a una llave o una cuenta que no existen, un «no» claro.
+  beforeEach(() => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ error: { type: "invalid_request_error", code: "resource_missing", message: "No such destination" } }), { status: 404, headers: { "Content-Type": "application/json" } }));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
   it("rechaza sin sesión", async () => {
     const res = await app.request("/api/wallet/retiro", { method: "POST" }, env);
     expect(res.status).toBe(401);
@@ -67,11 +75,9 @@ describe("POST /api/wallet/retiro", () => {
     expect((await res.json()) as { error: string }).not.toEqual(expect.objectContaining({ error: "bajo_minimo" }));
   });
 
-  // connectUser() guarda una cuenta de Stripe Connect FALSA (no existe de
-  // verdad en Stripe) — así estas dos pruebas ejercitan de verdad la llamada
-  // a la API de Stripe (nada de mocks) y, como Stripe rechaza la cuenta
-  // inexistente, terminan probando exactamente la red de seguridad que
-  // más importa: qué pasa cuando la transferencia real falla.
+  // connectUser() guarda una cuenta de Stripe Connect FALSA y Stripe (simulado)
+  // la rechaza: estas dos pruebas ejercitan la red de seguridad que más
+  // importa, qué pasa cuando la transferencia falla.
   it("si la transferencia falla, reembolsa el balance y dice qué pasó", async () => {
     const uid = await createUser({ creatorBalanceCents: 30000 });
     await connectUser(uid);

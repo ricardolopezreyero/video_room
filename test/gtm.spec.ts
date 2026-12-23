@@ -41,7 +41,7 @@ describe("go-to-market", () => {
   });
 
   it("el equipo ve la página, palomea, y el estado es compartido", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx"), yudiel = await conCorreo("yudiel@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx"), yudiel = await conCorreo("equipo1@superleads.mx");
     const pag = await pedir("/gtm", ricardo);
     expect(pag.status).toBe(200);
     const html = await pag.text();
@@ -52,12 +52,12 @@ describe("go-to-market", () => {
 
     expect((await pedir("/api/gtm/tarea", ricardo, { id: "no-existe", hecha: true })).status).toBe(400);
     const ok = await pedir("/api/gtm/tarea", ricardo, { id: "101", hecha: true });
-    expect((await ok.json()) as { ok: boolean }).toMatchObject({ ok: true, id: "101", hecha: true, por: "ricardo@superleads.mx" });
+    expect((await ok.json()) as { ok: boolean }).toMatchObject({ ok: true, id: "101", hecha: true, por: "admin@superleads.mx" });
     // otra persona del equipo lo ve
     const estado = (await (await pedir("/api/gtm", yudiel)).json()) as { hechas: Record<string, { por: string }>; real: { salas: number }; equipo: { email: string; fijo: boolean }[] };
-    expect(estado.hechas["101"].por).toBe("ricardo@superleads.mx");
+    expect(estado.hechas["101"].por).toBe("admin@superleads.mx");
     expect(typeof estado.real.salas).toBe("number");
-    expect(estado.equipo.some((p) => p.email === "yudiel@superleads.mx" && p.fijo)).toBe(true);
+    expect(estado.equipo.some((p) => p.email === "equipo1@superleads.mx" && p.fijo)).toBe(true);
     // y lo puede despalomear
     await pedir("/api/gtm/tarea", yudiel, { id: "101", hecha: false });
     const despues = (await (await pedir("/api/gtm", ricardo)).json()) as { hechas: Record<string, unknown> };
@@ -65,7 +65,7 @@ describe("go-to-market", () => {
   });
 
   it("solo quien administra da acceso; la persona agregada entra y la quitada ya no", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx"), yudiel = await conCorreo("yudiel@superleads.mx"), nueva = await conCorreo("intensa@ejemplo.mx");
+    const ricardo = await conCorreo("admin@superleads.mx"), yudiel = await conCorreo("equipo1@superleads.mx"), nueva = await conCorreo("intensa@ejemplo.mx");
     expect((await pedir("/gtm", nueva)).status).toBe(403);
     expect((await pedir("/api/gtm/equipo", yudiel, { email: "intensa@ejemplo.mx" })).status).toBe(403);
     expect((await pedir("/api/gtm/equipo", ricardo, { email: "no-es-correo" })).status).toBe(400);
@@ -110,7 +110,7 @@ describe("go-to-market", () => {
   });
 
   it("un punto de control no se palomea a mano: se cumple solo cuando los números reales llegan", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx");
     const html = await (await pedir("/gtm", ricardo)).text();
     expect(html).toContain('"puntos":[');
     expect(html).toContain("puntos de control");
@@ -143,12 +143,12 @@ describe("go-to-market", () => {
   });
 
   it("palomear es de la casa: solo @superleads.mx y @ingenieriadigital.mx, y queda el correo y la hora", async () => {
-    expect(puedePalomear("Ricardo@SuperLeads.mx")).toBe(true);
-    expect(puedePalomear("contacto@ingenieriadigital.mx")).toBe(true);
-    for (const c of ["reyero.ricardo@gmail.com", "x@superleads.mx.evil.com", "x@notsuperleads.mx", "superleads.mx", "", null]) expect(puedePalomear(c)).toBe(false);
+    expect(puedePalomear("Admin@SuperLeads.mx")).toBe(true);
+    expect(puedePalomear("maestro@ingenieriadigital.mx")).toBe(true);
+    for (const c of ["admin.personal@example.com", "x@superleads.mx.evil.com", "x@notsuperleads.mx", "superleads.mx", "", null]) expect(puedePalomear(c)).toBe(false);
 
-    const ricardo = await conCorreo("ricardo@superleads.mx"), inge = await conCorreo("contacto@ingenieriadigital.mx"), gmail = await conCorreo("reyero.ricardo@gmail.com");
-    await env.DB.prepare("INSERT OR IGNORE INTO gtm_equipo (email, agregado_por) VALUES ('contacto@ingenieriadigital.mx', 'ricardo@superleads.mx')").run();
+    const ricardo = await conCorreo("admin@superleads.mx"), inge = await conCorreo("maestro@ingenieriadigital.mx"), gmail = await conCorreo("admin.personal@example.com");
+    await env.DB.prepare("INSERT OR IGNORE INTO gtm_equipo (email, agregado_por) VALUES ('maestro@ingenieriadigital.mx', 'admin@superleads.mx')").run();
     // El correo personal del fundador ve el plan, pero no palomea.
     expect((await pedir("/gtm", gmail)).status).toBe(200);
     expect((await pedir("/api/gtm/tarea", gmail, { id: "105", hecha: true })).status).toBe(403);
@@ -156,15 +156,15 @@ describe("go-to-market", () => {
 
     const antes = Math.floor(Date.now() / 1000);
     const r = (await (await pedir("/api/gtm/tarea", inge, { id: "105", hecha: true })).json()) as { por: string; at: number };
-    expect(r.por).toBe("contacto@ingenieriadigital.mx");
+    expect(r.por).toBe("maestro@ingenieriadigital.mx");
     expect(r.at).toBeGreaterThanOrEqual(antes);
     await pedir("/api/gtm/tarea", ricardo, { id: "106", hecha: true });
     await pedir("/api/gtm/tarea", ricardo, { id: "106", hecha: false });
     const j = (await (await pedir("/api/gtm", gmail)).json()) as { hechas: Record<string, { por: string; at: number }>; bitacora: { tarea: string; hecha: boolean; por: string; at: number }[] };
-    expect(j.hechas["105"]).toMatchObject({ por: "contacto@ingenieriadigital.mx", at: r.at });
+    expect(j.hechas["105"]).toMatchObject({ por: "maestro@ingenieriadigital.mx", at: r.at });
     expect(j.hechas["106"]).toBeUndefined();
     // La bitácora guarda todo, lo más nuevo primero: quién, qué y cuándo, también lo desmarcado.
-    expect(j.bitacora.slice(0, 3).map((e) => `${e.tarea}:${e.hecha}:${e.por}`)).toEqual(["106:false:ricardo@superleads.mx", "106:true:ricardo@superleads.mx", "105:true:contacto@ingenieriadigital.mx"]);
+    expect(j.bitacora.slice(0, 3).map((e) => `${e.tarea}:${e.hecha}:${e.por}`)).toEqual(["106:false:admin@superleads.mx", "106:true:admin@superleads.mx", "105:true:maestro@ingenieriadigital.mx"]);
   });
 
   it("el checklist va en bloques: cada bloque empieza en una tarea real y ninguna queda fuera de orden de paso", () => {
@@ -181,7 +181,7 @@ describe("go-to-market", () => {
   });
 
   it("los indicadores salen en vivo de lo que pasa en la aplicación, mes por mes", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx");
     type Ind = { mes: string; dia: number; dias_mes: number; meses: { mes: string; creadores: number; pagan: number; puerta_cents: number; casa_cents: number; entradas: number; sesiones: number; sesiones_pagadas: number; salas_nuevas: number; registros: number; envios_cents: number; recargas_cents: number }[]; embudo: { registros: number; salas: number; transmitieron: number; cobraron: number; primer_peso_n: number; espectador_a_creador: number }; fuentes: { fuente: string; total: number; cobran: number }[]; top: { slug: string; puerta_cents: number; entradas: number }[] };
     const pedirInd = async () => ((await (await pedir("/api/gtm?fresco=1", ricardo)).json()) as { indicadores: Ind }).indicadores;
     const a = await pedirInd();
@@ -225,7 +225,7 @@ describe("go-to-market", () => {
   });
 
   it("quien dirige edita una tarea sin tocar el plan: queda encima, con correo y hora, y se puede regresar", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx"), gmail = await conCorreo("reyero.ricardo@gmail.com");
+    const ricardo = await conCorreo("admin@superleads.mx"), gmail = await conCorreo("admin.personal@example.com");
     const plan = TAREAS.find((t) => t[0] === "107")!;
     const cuerpo = { titulo: "Decidir la recarga mínima: $100", detalle: "Quitar la de $50 y resaltar $200. Hecho cuando la recarga promedio pasa de $150.", area: plan[2], quien: "P", esfuerzo: 1, ritmo: plan[5] };
     // Es administrativo: mismo candado que las palomitas.
@@ -240,10 +240,10 @@ describe("go-to-market", () => {
     expect(r.status).toBe(200);
     const j = (await (await pedir("/api/gtm", gmail)).json()) as { ediciones: Record<string, { titulo?: string; detalle?: string; quien?: string; esfuerzo?: number; area?: string; editada_por?: string; editada_at?: number }>; bitacora: { tarea: string; accion: string; por: string; nota: string }[] };
     // Solo se guarda lo que cambió: el área quedó igual al plan y no viaja.
-    expect(j.ediciones["107"]).toMatchObject({ titulo: cuerpo.titulo, detalle: cuerpo.detalle, quien: "P", esfuerzo: 1, editada_por: "ricardo@superleads.mx" });
+    expect(j.ediciones["107"]).toMatchObject({ titulo: cuerpo.titulo, detalle: cuerpo.detalle, quien: "P", esfuerzo: 1, editada_por: "admin@superleads.mx" });
     expect(j.ediciones["107"].area).toBeUndefined();
     expect(j.ediciones["107"].editada_at).toBeGreaterThan(0);
-    expect(j.bitacora[0]).toMatchObject({ tarea: "107", accion: "editada", por: "ricardo@superleads.mx" });
+    expect(j.bitacora[0]).toMatchObject({ tarea: "107", accion: "editada", por: "admin@superleads.mx" });
     expect(j.bitacora[0].nota).toContain("titulo");
     // El plan escrito no cambió.
     expect(TAREAS.find((t) => t[0] === "107")![6]).toBe(plan[6]);
@@ -255,15 +255,15 @@ describe("go-to-market", () => {
   });
 
   it("archivar apaga la tarea sin borrarla: no se palomea, queda quién y cuándo, y se regresa", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx"), inge = await conCorreo("contacto@ingenieriadigital.mx");
-    await env.DB.prepare("INSERT OR IGNORE INTO gtm_equipo (email, agregado_por) VALUES ('contacto@ingenieriadigital.mx', 'ricardo@superleads.mx')").run();
+    const ricardo = await conCorreo("admin@superleads.mx"), inge = await conCorreo("maestro@ingenieriadigital.mx");
+    await env.DB.prepare("INSERT OR IGNORE INTO gtm_equipo (email, agregado_por) VALUES ('maestro@ingenieriadigital.mx', 'admin@superleads.mx')").run();
     await pedir("/api/gtm/tarea", ricardo, { id: "110", hecha: true });
     const a = await pedir("/api/gtm/tarea/110/archivar", inge, { archivada: true, motivo: "La marca ya está registrada" });
     expect(a.status).toBe(200);
     const j = (await (await pedir("/api/gtm", ricardo)).json()) as { hechas: Record<string, unknown>; ediciones: Record<string, { archivada?: boolean; archivada_por?: string; archivada_at?: number; motivo?: string }>; bitacora: { tarea: string; accion: string; por: string; nota: string }[] };
-    expect(j.ediciones["110"]).toMatchObject({ archivada: true, archivada_por: "contacto@ingenieriadigital.mx", motivo: "La marca ya está registrada" });
+    expect(j.ediciones["110"]).toMatchObject({ archivada: true, archivada_por: "maestro@ingenieriadigital.mx", motivo: "La marca ya está registrada" });
     expect(j.ediciones["110"].archivada_at).toBeGreaterThan(0);
-    expect(j.bitacora[0]).toMatchObject({ tarea: "110", accion: "archivada", por: "contacto@ingenieriadigital.mx", nota: "La marca ya está registrada" });
+    expect(j.bitacora[0]).toMatchObject({ tarea: "110", accion: "archivada", por: "maestro@ingenieriadigital.mx", nota: "La marca ya está registrada" });
     // Lo que ya estaba hecho se queda hecho; lo que cambia es que ya no se puede palomear ni despalomear.
     expect(j.hechas["110"]).toBeDefined();
     expect((await pedir("/api/gtm/tarea", ricardo, { id: "110", hecha: false })).status).toBe(409);
@@ -271,12 +271,12 @@ describe("go-to-market", () => {
     expect((await pedir("/api/gtm/tarea/110/archivar", ricardo, { archivada: false })).status).toBe(200);
     const d = (await (await pedir("/api/gtm", ricardo)).json()) as { ediciones: Record<string, unknown>; bitacora: { accion: string; por: string }[] };
     expect(d.ediciones["110"]).toBeUndefined();
-    expect(d.bitacora[0]).toMatchObject({ accion: "restaurada", por: "ricardo@superleads.mx" });
+    expect(d.bitacora[0]).toMatchObject({ accion: "restaurada", por: "admin@superleads.mx" });
     expect((await pedir("/api/gtm/tarea", ricardo, { id: "110", hecha: false })).status).toBe(200);
   });
 
   it("mover cambia el lugar o el bloque de una tarea, el resto del bloque conserva su orden y se puede regresar", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx");
     const b1 = BLOQUES_GTM[0], b2 = BLOQUES_GTM[1];
     const antes = tareasDelBloque(b1.llave, {});
     expect(antes[0]).toBe(b1.llave);
@@ -294,7 +294,7 @@ describe("go-to-market", () => {
     ed = await edicionesGtm(env);
     expect(tareasDelBloque(b1.llave, ed)).toEqual([primera, ...antes.slice(2)]);
     expect(tareasDelBloque(b2.llave, ed)).toEqual([...destino, segunda]);
-    expect(ed[segunda]).toMatchObject({ bloque: b2.llave, movida_por: "ricardo@superleads.mx" });
+    expect(ed[segunda]).toMatchObject({ bloque: b2.llave, movida_por: "admin@superleads.mx" });
     const j = (await (await pedir("/api/gtm", ricardo)).json()) as { bitacora: { tarea: string; accion: string; nota: string }[] };
     expect(j.bitacora[0]).toMatchObject({ tarea: segunda, accion: "movida" });
     expect(j.bitacora[0].nota).toContain(b2.titulo);
@@ -319,7 +319,7 @@ describe("go-to-market", () => {
   });
 
   it("la página trae buscador, filtros por tipo y lo que hace falta para editar, archivar y mover", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx");
     await pedir("/api/gtm/tarea/106/archivar", ricardo, { archivada: true });
     const html = await (await pedir("/gtm", ricardo)).text();
     expect(html).toContain('id="gtm-tipos"');

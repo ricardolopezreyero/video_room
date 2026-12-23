@@ -342,7 +342,8 @@
     // El candado se pone antes de la primera espera: un segundo toque no arranca otro lote.
     enLote = true; document.querySelectorAll("[data-lote]").forEach((b) => (b.disabled = true));
     let rapido = false; try { rapido = await V.puedeCodificar(conAudio); } catch {}
-    if (!rapido && !confirm(`Este navegador graba en tiempo real: ${piezas.length} videos tardan unos ${Math.ceil((piezas.length * 8) / 60)} minutos y no puedes cambiar de pestaña. ¿Seguir?`)) { enLote = false; document.querySelectorAll("[data-lote]").forEach((b) => (b.disabled = false)); return; }
+    const lento = `${piezas.length} videos tardan unos ${Math.ceil((piezas.length * 8) / 60)} minutos y no puedes cambiar de pestaña mientras tanto.`;
+    if (!rapido && !(window.Hoja ? await Hoja.confirmar({ titulo: "Este navegador graba en tiempo real", texto: lento, si: "Seguir", no: "Cancelar" }) : window.confirm(`Este navegador graba en tiempo real: ${lento} ¿Seguir?`))) { enLote = false; document.querySelectorAll("[data-lote]").forEach((b) => (b.disabled = false)); return; }
     grabando = true; detener();
     // Lo de cada pieza se fija al empezar: si se mueve algo a medio lote, el zip no sale mezclado.
     const lote = piezas.map((p) => ({ p, d: datos(redDe(p)), musica: conAudio ? musicaElegida(p) : "", nombre: nombreVideo(p, "ext", conAudio), texto: captionDe(p) }));

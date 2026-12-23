@@ -92,8 +92,8 @@ describe("nunca se manda correo a direcciones de prueba", () => {
     expect(sePuedeEnviar("re_abc", "usr_x@test.local")).toBe(false);
     expect(sePuedeEnviar("re_abc", "a@example.com")).toBe(false);
     expect(sePuedeEnviar("re_abc", "a@test.com")).toBe(false);
-    expect(sePuedeEnviar("sin-envios-en-pruebas", "ricardo@superleads.mx")).toBe(false);
-    expect(sePuedeEnviar("re_abc", "ricardo@superleads.mx")).toBe(true);
+    expect(sePuedeEnviar("sin-envios-en-pruebas", "admin@superleads.mx")).toBe(false);
+    expect(sePuedeEnviar("re_abc", "admin@superleads.mx")).toBe(true);
     expect(sePuedeEnviar("re_abc", "delivered@resend.dev")).toBe(true);
   });
 });

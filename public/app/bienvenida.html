@@ -11,90 +11,81 @@
 <script src="/veloz.js"></script>
 </head>
 <body class="app-shell">
-<div class="onboarding-wrap">
+<!-- Una sola pantalla y sin espera: la cuenta y la sala ya existen cuando esta
+     página abre. Dice cuál es tu link y te lleva a tu sala (botón principal)
+     o a tu monedero. -->
+<main class="onboarding-wrap">
   <div class="onboarding-card">
-    <img id="onboard-avatar" class="onboarding-avatar" style="display:none">
-    <div class="onboarding-emoji" id="card-emoji">🔗</div>
-    <h2 id="card-title">Tu link, para siempre</h2>
+    <img id="onboard-avatar" class="onboarding-avatar" alt="" style="display:none">
+    <div class="onboarding-emoji" id="card-emoji" aria-hidden="true">🔗</div>
+    <h1 id="card-title" style="font-size:24px; font-weight:800; letter-spacing:-.5px; margin:0 0 12px;">Tu sala ya está lista</h1>
+    <div class="bv-link" id="card-link" hidden></div>
     <p id="card-desc">Tu sala ya tiene su propio link. No cambia ni caduca: lo compartes una vez y sirve siempre.</p>
+    <div class="onboarding-acciones" id="acciones" aria-live="polite"><p class="muted">Cargando…</p></div>
+    <ul class="onboarding-puntos">
+      <li><span aria-hidden="true">💵</span><span><b>Tú pones el precio</b>Cobras la hora de $20 a $500. De cada 5 pesos, 4 son tuyos al instante, y lo que te mandan adentro te llega completo.</span></li>
+      <li><span aria-hidden="true">🔔</span><span><b>Tu gente se entera</b>Quien toca «Avísame» sabe en cuanto entras en vivo. Y tienes más de cien diseños listos con tu link y tu QR.</span></li>
+      <li><span aria-hidden="true">🔒</span><span><b>Nada se graba</b>Video, audio y chat se borran al cerrar. Cada peso trae su recibo, y retiras a tu banco desde $10.</span></li>
+    </ul>
   </div>
-  <div class="onboarding-dots" id="dots">
-    <span class="active"></span><span></span><span></span><span></span>
-  </div>
-  <div class="onboarding-progress">
-    <div class="onboarding-step-label" id="step-label">Creando tu cuenta</div>
-    <div class="onboarding-bar-track"><div class="onboarding-bar-fill" id="bar-fill"></div></div>
-  </div>
-</div>
+</main>
 <script>
-const STEPS = [
-  { label: 'Creando tu cuenta', emoji: '🔗', title: 'Tu link, para siempre', desc: 'Tu sala ya tiene su propio link. No cambia ni caduca: lo compartes una vez y sirve siempre.' },
-  { label: 'Abriendo tu sala', emoji: '💵', title: 'Tú pones el precio', desc: 'Cobras la hora de $20 a $500. De cada 5 pesos, 4 son tuyos al instante, y lo que te mandan adentro te llega completo.' },
-  { label: 'Preparando tus materiales', emoji: '🔔', title: 'Tu gente se entera', desc: 'Quien toca «Avísame» sabe en cuanto entras en vivo. Y tienes más de cien diseños listos con tu link y tu QR.' },
-  { label: 'Estableciendo conexión', emoji: '🔒', title: 'Nada se graba', desc: 'Video, audio y chat se borran al cerrar. Cada peso trae su recibo, y retiras a tu banco desde $10.' },
-];
-
-const emojiEl = document.getElementById('card-emoji');
-const titleEl = document.getElementById('card-title');
-const descEl = document.getElementById('card-desc');
-const labelEl = document.getElementById('step-label');
-const fillEl = document.getElementById('bar-fill');
-const dotEls = document.querySelectorAll('#dots span');
-
-function showStep(i) {
-  const s = STEPS[i];
-  emojiEl.textContent = s.emoji;
-  titleEl.textContent = s.title;
-  descEl.textContent = s.desc;
-  labelEl.textContent = s.label;
-  dotEls.forEach((d, idx) => d.classList.toggle('active', idx === i));
-  fillEl.style.transition = 'none';
-  fillEl.style.width = '0%';
-  void fillEl.offsetWidth; // fuerza reflow para reiniciar la animación
-  fillEl.style.transition = 'width 1.5s linear';
-  fillEl.style.width = '100%';
-}
-
-let firstName = '';
-
-// La foto y el nombre reales de Google, en el momento exacto en que se cierra
-// el onboarding — que la última pantalla se sienta de quien la está viendo y
-// no de un carrusel genérico de features.
-fetch('/api/wallet/me').then((r) => (r.ok ? r.json() : null)).then((me) => {
-  if (!me || !me.name) return;
-  firstName = me.name.split(' ')[0];
-  if (me.avatar_url) {
-    const avatarEl = document.getElementById('onboard-avatar');
-    avatarEl.src = me.avatar_url;
-    avatarEl.alt = me.name;
+(function () {
+  var acciones = document.getElementById('acciones');
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  // `pintado` es definitivo; lo provisional (la red tardó) todavía se puede
+  // corregir cuando llegue la respuesta: sobre todo un «no hay sesión».
+  var pintado = false, sinSes = false;
+  // El monedero con ?bienvenida=1 deja tu link copiado, como siempre.
+  var MONEDERO = '/app/monedero?bienvenida=1';
+  function pintar(me, sala, provisional) {
+    if (pintado || sinSes) return;
+    pintado = !provisional;
+    if (me && me.name) {
+      document.getElementById('card-title').textContent = '¡Listo, ' + me.name.split(' ')[0] + '! Tu sala ya está lista';
+      if (me.avatar_url) {
+        var av = document.getElementById('onboard-avatar');
+        av.onload = function () { av.style.display = 'block'; document.getElementById('card-emoji').style.display = 'none'; };
+        av.src = me.avatar_url;
+      }
+    }
+    if (sala && sala.slug) {
+      var link = document.getElementById('card-link');
+      link.textContent = 'veme.la/' + sala.slug;
+      link.hidden = false;
+      document.getElementById('card-desc').textContent = 'Este es tu link. No cambia ni caduca: lo compartes una vez y sirve siempre.';
+      acciones.innerHTML =
+        '<a class="btn-primary" href="/' + esc(encodeURIComponent(sala.slug)) + '">🔴 Abrir mi sala</a>' +
+        '<p class="muted" style="font-size:12.5px; margin:0;">Abrirla no te cuesta y todavía no sales al aire: ahí decides cuándo transmitir.</p>' +
+        '<a class="btn-ghost" href="' + MONEDERO + '">Ver mi monedero y poner mi precio</a>';
+    } else {
+      // No se pudo leer la sala: un solo camino, el monedero (ahí está todo).
+      acciones.innerHTML = '<a class="btn-primary" href="' + MONEDERO + '">Ir a mi monedero</a>';
+    }
   }
-}).catch(() => {});
-
-function finish() {
-  labelEl.textContent = 'Listo para entrar';
-  const avatarEl = document.getElementById('onboard-avatar');
-  if (avatarEl.src) {
-    avatarEl.style.display = 'block';
-    emojiEl.style.display = 'none';
-  } else {
-    emojiEl.textContent = '✅';
+  function sinSesion() {
+    if (sinSes) return;
+    sinSes = true; pintado = true;
+    var link = document.getElementById('card-link');
+    link.hidden = true;
+    document.getElementById('card-title').textContent = 'Entra para ver tu sala';
+    document.getElementById('card-desc').textContent = 'Con tu cuenta de Google, en un toque.';
+    acciones.innerHTML = '<a class="btn-primary" href="/login?next=%2Fapp%2Fbienvenida" onclick="if (window.VRLogin) { event.preventDefault(); VRLogin.entrar(); }">Entrar con Google</a>';
   }
-  titleEl.textContent = firstName ? `¡Listo, ${firstName}!` : '¡Listo!';
-  descEl.textContent = 'Tu cuenta y tu sala ya están creadas.';
-  setTimeout(() => { window.location.href = '/app/monedero?bienvenida=1'; }, 700);
-}
-
-showStep(0);
-let i = 0;
-const interval = setInterval(() => {
-  i++;
-  if (i >= STEPS.length) {
-    clearInterval(interval);
-    finish();
-    return;
-  }
-  showStep(i);
-}, 1500);
+  var leer = function (url) { return fetch(url).then(function (r) { return r.status === 401 ? { _sin: true } : r.ok ? r.json() : null; }).catch(function () { return null; }); };
+  // La sesión se resuelve en cuanto contesta /me, sin esperar a la sala: un
+  // «no hay sesión» gana siempre, llegue antes o después del respaldo.
+  var yo = leer('/api/wallet/me'), sala = leer('/api/rooms/mine');
+  yo.then(function (m) { if (m && m._sin) sinSesion(); });
+  sala.then(function (s) { if (s && s._sin) sinSesion(); });
+  Promise.all([yo, sala]).then(function (v) {
+    if ((v[0] && v[0]._sin) || (v[1] && v[1]._sin)) return sinSesion();
+    pintar(v[0], v[1]);
+  });
+  // Si la red tarda, no se queda esperando: sale el camino al monedero, y se
+  // corrige con lo que conteste el servidor cuando llegue.
+  setTimeout(function () { pintar(null, null, true); }, 5000);
+})();
 </script>
 <!-- RLR · Login de CapitalTorreon: todo funciona sin entrar; entrar solo agrega -->
 <div data-login-ct style="position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:9999"></div>

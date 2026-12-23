@@ -13,24 +13,69 @@ export class StripeApiError extends Error {
     this.status = status;
   }
   /** Stripe contestó y dijo que no (400/401/402/403/404): la operación no
-   *  ocurrió. Un 409, 429, 5xx o un error de red no dicen nada seguro. */
+   *  ocurrió. Un 409, 429, 5xx o un error de red no dicen nada seguro. Tampoco
+   *  un error de idempotencia: ese solo dice que la llave ya se usó con otros
+   *  datos, no que la operación original no haya pasado. */
   get rechazoDefinitivo(): boolean {
+    if (this.detalle.type === "idempotency_error") return false;
     return [400, 401, 402, 403, 404].includes(this.status);
+  }
+  /** Stripe SÍ evaluó la petición y la rechazó (400/402/404). Un 401 o 403
+   *  solo dice que la llave no sirvió en ESTA llamada: después de un intento
+   *  sin respuesta no prueba que el intento anterior no haya pasado. */
+  get rechazoEvaluado(): boolean {
+    return this.rechazoDefinitivo && this.status !== 401 && this.status !== 403;
   }
   /** El código de Stripe (card_declined, authentication_required, …) y,
    *  si el banco lo dio, el motivo del rechazo. */
-  get detalle(): { code: string; decline_code: string; payment_intent: string | null } {
+  get detalle(): { code: string; decline_code: string; payment_intent: string | null; type: string } {
     try {
       const e = JSON.parse(this.raw)?.error || {};
-      return { code: String(e.code || ""), decline_code: String(e.decline_code || ""), payment_intent: e.payment_intent?.id || null };
+      return { code: String(e.code || ""), decline_code: String(e.decline_code || ""), payment_intent: e.payment_intent?.id || null, type: String(e.type || "") };
     } catch {
-      return { code: "", decline_code: "", payment_intent: null };
+      return { code: "", decline_code: "", payment_intent: null, type: "" };
+    }
+  }
+  /** El saldo disponible de la plataforma no alcanza para la transferencia
+   *  (el dinero de las recargas todavía no se libera). */
+  get faltanFondos(): boolean {
+    return this.detalle.code === "balance_insufficient";
+  }
+  /** La cuenta conectada no puede recibir transferencias (restringida,
+   *  cerrada o sin la capacidad activa). */
+  get cuentaRestringida(): boolean {
+    const c = this.detalle.code;
+    if (["account_invalid", "account_closed", "transfers_not_allowed", "payouts_not_allowed", "insufficient_capabilities_for_transfer"].includes(c)) return true;
+    return /capabilit|cannot (currently )?(receive|make) (transfers|payouts)|account.*(restricted|rejected|disabled)/i.test(this.mensaje);
+  }
+  /** El texto del error tal como lo dio Stripe (sin datos de la persona). */
+  get mensaje(): string {
+    try {
+      return String(JSON.parse(this.raw)?.error?.message || "");
+    } catch {
+      return "";
     }
   }
   get isConnectNotEnabled(): boolean {
     return /not.*enabled.*connect|connect.*not.*enabled|signed up for Connect/i.test(this.raw);
   }
 }
+
+// La versión de la API de Stripe con la que se habla. No se inventa: sale de
+// la variable STRIPE_VERSION (la fecha que diga el panel de Stripe, escrita
+// tal cual). Si no está, no se manda el encabezado y Stripe usa la
+// versión por omisión de la cuenta, igual que hasta hoy.
+let STRIPE_VERSION: string | null = null;
+/** Se llama al empezar cada petición o vuelta del cron (el valor es el mismo
+ *  en todas: viene de la configuración del worker). */
+export function usarVersionStripe(env: unknown): void {
+  const v = (env as { STRIPE_VERSION?: unknown } | null)?.STRIPE_VERSION;
+  STRIPE_VERSION = typeof v === "string" && /^\d{4}-\d{2}-\d{2}(\.[a-z0-9_]+)?$/.test(v.trim()) ? v.trim() : null;
+}
+
+/** Lo más que se espera a Stripe. Pasado eso no se sabe qué pasó: quien llama
+ *  lo trata como «sin respuesta», nunca como un «no». */
+const STRIPE_ESPERA_MS = 25_000;
 
 async function stripeRequest(
   secretKey: string,
@@ -42,7 +87,8 @@ async function stripeRequest(
   const headers: Record<string, string> = { Authorization: `Bearer ${secretKey}` };
   if (body) headers["Content-Type"] = "application/x-www-form-urlencoded";
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
-  const res = await fetch(`${STRIPE_API}${path}`, { method, headers, body });
+  if (STRIPE_VERSION) headers["Stripe-Version"] = STRIPE_VERSION;
+  const res = await fetch(`${STRIPE_API}${path}`, { method, headers, body, signal: AbortSignal.timeout(STRIPE_ESPERA_MS) });
   if (!res.ok) throw new StripeApiError(await res.text(), res.status);
   return res.json();
 }
@@ -129,7 +175,7 @@ export interface CobroStripe {
  *  quien llama la manda a Checkout. */
 export async function stripeCobrarUnToque(
   secretKey: string,
-  params: { customerId: string; paymentMethodId: string; amountCents: number; userId: string; idempotencyKey: string }
+  params: { customerId: string; paymentMethodId: string; amountCents: number; userId: string; idempotencyKey: string; intento?: string }
 ): Promise<CobroStripe> {
   return stripeRequest(
     secretKey,
@@ -145,6 +191,9 @@ export async function stripeCobrarUnToque(
       description: "Recarga de saldo veme.la",
       "metadata[user_id]": params.userId,
       "metadata[kind]": "un_toque",
+      // La llave del intento: con ella el webhook y el vigilante sueltan la
+      // reserva del tope del día al abonar (lib/pagos.ts).
+      ...(params.intento ? { "metadata[intento]": params.intento } : {}),
     }),
     params.idempotencyKey
   );
@@ -192,8 +241,8 @@ export async function stripeCreateAccountLink(
   );
 }
 
-export async function stripeGetAccount(secretKey: string, accountId: string): Promise<{ payouts_enabled: boolean }> {
-  return stripeRequest(secretKey, "GET", `/accounts/${accountId}`);
+export async function stripeGetAccount(secretKey: string, accountId: string): Promise<{ payouts_enabled: boolean; capabilities?: { transfers?: string } }> {
+  return stripeRequest(secretKey, "GET", `/accounts/${encodeURIComponent(accountId)}`);
 }
 
 // Mueve dinero real del balance de la plataforma a la cuenta conectada del
@@ -219,10 +268,86 @@ export async function stripeCreateTransfer(
   );
 }
 
-/** ¿Salió alguna transferencia de este retiro? (por su grupo) */
+/** ¿Salió alguna transferencia de este retiro? (por su grupo). null = Stripe
+ *  contestó y no hay ninguna; si Stripe no contesta, lanza el error. */
 export async function stripeTransferDelGrupo(secretKey: string, grupo: string): Promise<{ id: string } | null> {
   const r = await stripeRequest(secretKey, "GET", `/transfers?limit=1&transfer_group=${encodeURIComponent(grupo)}`);
+  if (!r || !Array.isArray(r.data)) throw new StripeApiError("lista de transferencias ilegible", 0);
+  return r.data[0] ?? null;
+}
+
+// ── Lo que el vigilante le pregunta a Stripe (solo lectura) ──────────────
+
+/** Una lista de Stripe, página por página, hasta `maxPaginas`. `completa` dice
+ *  si se llegó al final (si no, hay más de lo que se revisó). */
+export async function stripeListar<T extends { id: string }>(
+  secretKey: string,
+  ruta: string,
+  filtros: Record<string, string>,
+  maxPaginas: number
+): Promise<{ datos: T[]; completa: boolean }> {
+  const datos: T[] = [];
+  let despuesDe: string | null = null;
+  for (let pagina = 0; pagina < maxPaginas; pagina++) {
+    const q = new URLSearchParams({ limit: "100", ...filtros });
+    if (despuesDe) q.set("starting_after", despuesDe);
+    const r = await stripeRequest(secretKey, "GET", `${ruta}?${q.toString()}`);
+    const lote: T[] = Array.isArray(r?.data) ? r.data : [];
+    datos.push(...lote);
+    if (!r?.has_more || !lote.length) return { datos, completa: true };
+    despuesDe = lote[lote.length - 1].id;
+  }
+  return { datos, completa: false };
+}
+
+export interface CargoStripe {
+  id: string;
+  amount: number;
+  amount_refunded: number;
+  disputed?: boolean;
+  payment_intent?: string | null;
+  metadata?: Record<string, string> | null;
+}
+export interface PagoStripe extends CobroStripe {
+  created: number;
+  latest_charge: CargoStripe | string | null;
+}
+/** Un pago con su cargo (lo reembolsado acumulado vive en el cargo). */
+export async function stripeGetPago(secretKey: string, pagoId: string): Promise<PagoStripe> {
+  return stripeRequest(secretKey, "GET", `/payment_intents/${encodeURIComponent(pagoId)}?expand[]=latest_charge`);
+}
+
+/** La sesión de Checkout que originó un pago (su id es la llave del abono). */
+export async function stripeSesionDelPago(secretKey: string, pagoId: string): Promise<{ id: string } | null> {
+  const r = await stripeRequest(secretKey, "GET", `/checkout/sessions?limit=1&payment_intent=${encodeURIComponent(pagoId)}`);
   return r?.data?.[0] ?? null;
+}
+
+export interface DisputaStripe {
+  id: string;
+  amount: number;
+  status: string;
+  charge: string | { id: string } | null;
+  payment_intent: string | { id: string } | null;
+  created?: number;
+}
+export async function stripeGetDisputa(secretKey: string, disputaId: string): Promise<DisputaStripe> {
+  return stripeRequest(secretKey, "GET", `/disputes/${encodeURIComponent(disputaId)}`);
+}
+
+/** El cargo, para saber de qué pago es (los cargos viejos pueden no traerlo en el aviso). */
+export async function stripeGetCargo(secretKey: string, cargoId: string): Promise<CargoStripe> {
+  return stripeRequest(secretKey, "GET", `/charges/${encodeURIComponent(cargoId)}`);
+}
+
+/** El dinero de la plataforma en Stripe, en centavos de peso: lo disponible y
+ *  lo que viene en camino. */
+export async function stripeSaldoMXN(secretKey: string): Promise<{ disponible: number; en_camino: number }> {
+  const r = await stripeRequest(secretKey, "GET", "/balance");
+  const suma = (lista: unknown) =>
+    (Array.isArray(lista) ? lista : []).reduce((t: number, x: { currency?: string; amount?: number }) => t + (x?.currency === "mxn" ? Number(x.amount) || 0 : 0), 0);
+  if (!r || !Array.isArray(r.available)) throw new StripeApiError("saldo ilegible", 0);
+  return { disponible: suma(r.available), en_camino: suma(r.pending) };
 }
 
 async function hmacSha256Hex(secret: string, data: string): Promise<string> {

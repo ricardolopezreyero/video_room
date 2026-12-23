@@ -6,3 +6,7 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 CALLS_APP_ID=
 CALLS_APP_TOKEN=
 RESEND_API_KEY=re_...
+# Quién es de la casa (listas separadas por coma; ver src/lib/casa.ts)
+ADMIN_EMAILS=
+EQUIPO_EMAILS=
+CORTESIA_EMAILS=

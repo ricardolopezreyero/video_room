@@ -8,7 +8,7 @@ import { afterResponse } from "./segundo-plano";
 export async function currentUser(c: Context<{ Bindings: Env }>): Promise<User | null> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
-  const data = await verifySession(c.env.SESSION_SECRET, token);
+  const data = await verifySession(c.env.SESSION_SECRET, token, c.env.SESSION_SECRET_ANTERIOR);
   if (!data) return null;
   const user = await c.env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(data.uid).first<User>();
   if (!user) return null;
@@ -19,7 +19,7 @@ export async function currentUser(c: Context<{ Bindings: Env }>): Promise<User |
     uid: data.uid,
     exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS,
   });
-  ponerSesion(c, freshToken);
+  ponerSesion(c, freshToken, user.google_id);
 
   // Persona activa (la tarifa por tramos cuenta cuántas hay a la semana):
   // se apunta a lo más una vez por hora, después de responder.
@@ -31,17 +31,20 @@ export async function currentUser(c: Context<{ Bindings: Env }>): Promise<User |
   return user;
 }
 
-/** La sesión son dos cookies: `vr_session` (HttpOnly, la que vale) y `vr_ok`
- *  (visible para JS, solo dice "aquí hay sesión") para que el puente con el
- *  login de la casa sepa si hace falta pedirla. */
-export function ponerSesion(c: Context<{ Bindings: Env }>, token: string): void {
+/** La sesión son tres cookies: `vr_session` (HttpOnly, la que vale) y dos
+ *  visibles para JS que no abren nada: `vr_ok` (aquí hay sesión) y `vr_de` (de
+ *  qué cuenta de la casa es). Con ellas el puente sabe si hace falta pedirla o
+ *  cambiarla porque en este navegador entró otra persona. */
+export function ponerSesion(c: Context<{ Bindings: Env }>, token: string, cuenta: string): void {
   const base = { secure: true, sameSite: "Lax" as const, maxAge: SESSION_MAX_AGE_SECONDS, path: "/" };
   setCookie(c, SESSION_COOKIE, token, { ...base, httpOnly: true });
   setCookie(c, "vr_ok", "1", { ...base, httpOnly: false });
+  setCookie(c, "vr_de", cuenta, { ...base, httpOnly: false });
 }
 export function quitarSesion(c: Context<{ Bindings: Env }>): void {
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
   deleteCookie(c, "vr_ok", { path: "/" });
+  deleteCookie(c, "vr_de", { path: "/" });
 }
 
 /** Solo el uid de la cookie (firma verificada), sin tocar la base. Sirve para
@@ -50,6 +53,6 @@ export function quitarSesion(c: Context<{ Bindings: Env }>): void {
 export async function sessionUid(c: Context<{ Bindings: Env }>): Promise<string | null> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
-  const data = await verifySession(c.env.SESSION_SECRET, token);
+  const data = await verifySession(c.env.SESSION_SECRET, token, c.env.SESSION_SECRET_ANTERIOR);
   return data?.uid ?? null;
 }

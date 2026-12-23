@@ -3,6 +3,7 @@ import { currentUser, sessionUid } from "../lib/current-user";
 import type { Env } from "../env";
 import { isBlocked, type Room, type Session } from "../lib/db";
 import { afterResponse } from "../lib/segundo-plano";
+import { avisarEnVivoUnaVez } from "../lib/notify";
 
 export const calls = new Hono<{ Bindings: Env }>();
 
@@ -43,6 +44,12 @@ calls.post("/api/rooms/:slug/publish", async (c) => {
   const room = await c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(slug).first<Room>();
   if (!room || room.owner_id !== user.id) return c.json({ error: "forbidden" }, 403);
 
+  // La publicación se ata a la transmisión que hay AHORA: si mientras Calls
+  // contesta esa transmisión termina (o empieza otra), ni su señal ni su
+  // aviso «ya está en vivo» caen en la siguiente.
+  const sesion = await c.env.DB.prepare("SELECT id FROM sessions WHERE room_id = ? AND status = 'live'").bind(room.id).first<{ id: string }>();
+  if (!sesion) return c.json({ error: "no_live_session" }, 400);
+
   const { sdp, tracks } = await c.req.json<{ sdp: string; tracks: { mid: string; trackName: string }[] }>();
   const sfuSessionId = await newCallsSession(c.env);
 
@@ -55,10 +62,28 @@ calls.post("/api/rooms/:slug/publish", async (c) => {
     }),
   });
   if (!res.ok) return c.json({ error: "calls_error", detail: await res.text() }, 502);
-  const json = await res.json<{ sessionDescription: { sdp: string } }>();
+  const json = await res.json<{ sessionDescription?: { sdp: string }; tracks?: { mid?: string; trackName?: string; errorCode?: string; errorDescription?: string }[] }>();
+  // Calls contesta 200 aunque rechace pistas: cada una trae su resultado. Con
+  // una sola rechazada (o sin respuesta SDP) no hay video que cobrar: no se
+  // anota señal ni se avisa a nadie, y el creador recibe el error.
+  // (Esto confirma que el SFU aceptó las pistas, no que ya fluye video: si el
+  // navegador del creador se cae después, la sala lo nota por su conexión y
+  // la señal se apaga sola; ver ownerOfflineSince en durable/room.ts.)
+  const rechazadas = (json.tracks ?? []).filter((t) => t.errorCode);
+  if (!json.sessionDescription?.sdp || rechazadas.length || (json.tracks && json.tracks.length < tracks.length)) {
+    console.error("calls rechazó pistas", rechazadas.map((t) => `${t.trackName}: ${t.errorCode}`).join(", ") || "sin respuesta SDP o pistas de menos");
+    return c.json({ error: "calls_error", detail: rechazadas.map((t) => `${t.trackName}: ${t.errorCode} ${t.errorDescription ?? ""}`.trim()).join("; ") || "respuesta incompleta" }, 502);
+  }
 
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
-  await stub.fetch("https://do/set-sfu-session", { method: "POST", body: JSON.stringify({ sfuSessionId, tracks }) });
+  const anotada = await stub.fetch("https://do/set-sfu-session", { method: "POST", body: JSON.stringify({ sfuSessionId, tracks, sessionId: sesion.id }) });
+  // La transmisión cambió mientras Calls contestaba: esta publicación ya no es de nadie.
+  if (anotada.status === 409) return c.json({ error: "no_live_session" }, 400);
+
+  // Ya hay video: ahora sí se avisa «ya está en vivo» (una sola vez por
+  // transmisión; republicar tras un corte no lo repite). Después de responder:
+  // el creador no espera a los correos para verse al aire.
+  if (anotada.ok) afterResponse(c, avisarEnVivoUnaVez(c.env, room, user, sesion.id));
 
   return c.json({ sfu_session_id: sfuSessionId, answer_sdp: json.sessionDescription.sdp });
 });

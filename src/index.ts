@@ -27,7 +27,10 @@ import { tarjetaPublica } from "./lib/pagos";
 import { verifyUnsubscribeToken } from "./lib/unsubscribe";
 import { currentUser, sessionUid } from "./lib/current-user";
 import { endLiveSession } from "./lib/room-lifecycle";
-import { sendEmail, ADMIN_EMAIL } from "./lib/email";
+import { sendEmail, ADMIN_EMAIL, avisarError, erroresRecientes, limpiarAvisos, escapeHtml } from "./lib/email";
+import { esAdmin } from "./lib/casa";
+import { vigilar, pendientesDelVigilante } from "./lib/vigilante";
+import { firmaReciboVale } from "./lib/recibos";
 import { isReservedSlug, canonicalizarSlug } from "./lib/slugs";
 import { publicStatusRead, evaluateRelics } from "./lib/status";
 import { TIP_OPTIONS_CENTS } from "./lib/pricing";
@@ -39,14 +42,14 @@ import { accesoGtm, estadoGtm, numerosReales, paginaGtm, paginaGtmCerrada, esTar
 import { listarCandidatos, moverCandidato, agregarCandidato } from "./lib/candidatos";
 import { registrarPuntos } from "./lib/gtm-puntos";
 import { indicadoresGtm } from "./lib/gtm-indicadores";
-import { asegurarMusica, generarMusica, MUSICA } from "./lib/musica";
+import { generarMusica, MUSICA } from "./lib/musica";
 import { edicionesGtm, apuntaPalomita, editarTarea, tareaOriginal, archivarTarea, moverTarea } from "./lib/gtm-ediciones";
 import { paginaCeo, guardarPostulacion, listarPostulaciones, avisarPostulacion } from "./lib/ceo";
 import { entradaGratis } from "./lib/cortesia";
 import { estaAdentro } from "./lib/acceso";
 import type { Room, Session } from "./lib/db";
 import { afterResponse } from "./lib/segundo-plano";
-import { cargarEvento, pdfRecibo, firmaRecibo } from "./lib/recibo-pdf";
+import { cargarEvento, pdfRecibo } from "./lib/recibo-pdf";
 import { folioDe } from "./lib/email";
 
 
@@ -108,14 +111,15 @@ app.onError((err, c) => {
   // Cloudflare Workers Logs ya guarda esto (observability activado en
   // wrangler.toml), pero eso es reactivo — solo lo ves si vas a buscarlo. Este
   // correo es la parte proactiva: te enteras de un error real sin tener que
-  // ir a revisar logs. No hay límite de frecuencia a propósito — un error sin
-  // manejar debería ser raro; si no lo es, los correos mismos son la señal.
+  // ir a revisar logs. Lleva freno (uno por ruta por hora, ver avisarError):
+  // si se cae la base o Stripe, un correo por petición agotaría la cuota de
+  // Resend y dejarían de salir los recibos. Lo callado se cuenta y sale en el
+  // resumen del viernes.
   afterResponse(
     c,
-    sendEmail(c.env.RESEND_API_KEY, {
-      to: ADMIN_EMAIL,
+    avisarError(c.env, `${c.req.method} ${c.req.path}`, {
       subject: `🔴 Error en veme.la: ${c.req.method} ${c.req.path}`,
-      html: `<pre style="white-space:pre-wrap; font-family:monospace;">${String(err?.stack || err)}</pre>`,
+      html: `<pre style="white-space:pre-wrap; font-family:monospace;">${escapeHtml(String(err?.stack || err))}</pre>`,
       text: String(err?.stack || err),
     })
   );
@@ -159,7 +163,7 @@ app.get("/recibo/:id", async (c) => {
   const [ev, user] = await Promise.all([cargarEvento(c.env, id), currentUser(c).catch(() => null)]);
   if (!ev) return c.redirect("/app/transacciones", 302);
   const t = c.req.query("t");
-  const firmaOk = !!t && t === (await firmaRecibo(c.env.SESSION_SECRET, id));
+  const firmaOk = await firmaReciboVale(c.env, id, t);
   const parteOk = !!user && (user.id === ev.viewerId || user.id === ev.creatorId);
   if (!firmaOk && !parteOk) return c.text("Este recibo es privado: ábrelo desde la liga de tu correo o inicia sesión con la cuenta que lo recibió.", 403);
   const pdf = await pdfRecibo(c.env, ev);
@@ -306,11 +310,11 @@ app.post("/api/gtm/candidatos/:id", async (c) => {
   return "error" in r ? c.json(r, r.error === "no_existe" ? 404 : 400) : c.json(r);
 });
 
-// Bitácora de links rotos (solo la cuenta de la casa): qué se sigue
+// Bitácora de links rotos (solo quien administra, secreto ADMIN_EMAILS): qué se sigue
 // rompiendo y a dónde mandamos lo que adivinamos.
 app.get("/api/admin/enlaces-rotos", async (c) => {
   const user = await currentUser(c);
-  if (!user || user.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) return c.json({ error: "forbidden" }, 403);
+  if (!user || !esAdmin(user.email)) return c.json({ error: "forbidden" }, 403);
   const r = await c.env.DB.prepare(
     "SELECT path, veces, resuelto, datetime(ultimo, 'unixepoch') as ultimo FROM enlaces_rotos ORDER BY (resuelto IS NULL) DESC, veces DESC, ultimo DESC LIMIT 200"
   ).all();
@@ -381,7 +385,7 @@ async function handleUnsubscribe(c: Context<{ Bindings: Env }>) {
     if (typeof body["token"] === "string") token = body["token"];
   }
   if (!token) return c.html(unsubscribePage("El link no es válido."), 400);
-  const data = await verifyUnsubscribeToken(c.env.SESSION_SECRET, token);
+  const data = await verifyUnsubscribeToken(c.env.SESSION_SECRET, token, c.env.SESSION_SECRET_ANTERIOR);
   if (!data) return c.html(unsubscribePage("El link no es válido o ya expiró."), 400);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM notify_me WHERE room_id = ? AND user_id = ?").bind(data.roomId, data.userId),
@@ -560,11 +564,14 @@ const STALE_SESSION_SECONDS = 8 * 60 * 60;
 // no transmite nada. Este cron la cierra sola pasado el umbral.
 async function cleanupStaleLiveSessions(env: Env): Promise<void> {
   const cutoff = Math.floor(Date.now() / 1000) - STALE_SESSION_SECONDS;
+  // El «+» delante de started_at es a propósito: le dice a SQLite que no
+  // busque por fecha (recorrería todo el historial de sesiones) sino por el
+  // índice de las sesiones vivas, que siempre son pocas.
   const { results } = await env.DB.prepare(
     `SELECT s.id as session_id, s.room_id, s.started_at, s.ended_at, s.status,
             r.id as r_id, r.owner_id, r.slug, r.title, r.blur_preview, r.created_at as r_created_at, r.slug_assigned_at
      FROM sessions s JOIN rooms r ON r.id = s.room_id
-     WHERE s.status = 'live' AND s.started_at < ?`
+     WHERE s.status = 'live' AND +s.started_at < ?`
   ).bind(cutoff).all<{
     session_id: string; room_id: string; started_at: number; ended_at: number | null; status: "live" | "ended";
     r_id: string; owner_id: string; slug: string; title: string; blur_preview: number; r_created_at: number; slug_assigned_at: number;
@@ -586,50 +593,189 @@ async function cleanupStaleLiveSessions(env: Env): Promise<void> {
     const session: Session = { id: row.session_id, room_id: row.room_id, started_at: row.started_at, ended_at: row.ended_at, status: row.status };
     // Una transmisión larga de verdad (el creador conectado y publicando) no
     // es una sala abandonada: no se interrumpe. Si el creador se va, la sala
-    // misma la cierra tras su tiempo de gracia. Si no se puede preguntar, se
-    // cierra como siempre.
+    // misma la cierra tras su tiempo de gracia. Solo se cierra con un «no
+    // está al aire» explícito de la sala: si no contesta, contesta mal o no
+    // se le entiende, la transmisión se queda como está y se vuelve a
+    // preguntar en la siguiente ronda (media hora). Cerrar por un error
+    // pasajero sacaría a gente que pagó.
     try {
       const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(row.room_id));
       const r = await stub.fetch(`https://do/creador-al-aire?session=${encodeURIComponent(row.session_id)}`);
-      if (r.ok && (await r.json<{ al_aire?: boolean }>()).al_aire) continue;
+      if (!r.ok) throw new Error(`creador-al-aire ${r.status}`);
+      if ((await r.json<{ al_aire?: boolean }>()).al_aire !== false) continue;
     } catch (err) {
-      console.error("cleanupStaleLiveSessions al aire", err);
+      console.error("cleanupStaleLiveSessions: no se pudo preguntar, no se cierra", row.session_id, err);
+      continue;
     }
     await endLiveSession(env, room, session).catch((err) => console.error("cleanupStaleLiveSessions", err));
   }
 }
 
 const CRON_CORTE = "33 21 * * 5";
+const CRON_VIGILANTE = "17 12 * * *";
+const DIA = 86400;
 
-// Una vez por semana: si hubo links que nadie pudo resolver, la casa se
-// entera (para agregar un sinónimo, un alias o corregir un QR impreso), y se
-// limpia lo viejo.
-async function resumenEnlacesRotos(env: Env): Promise<void> {
-  const desde = Math.floor(Date.now() / 1000) - 7 * 86400;
-  const r = await env.DB.prepare(
-    "SELECT path, veces, resuelto FROM enlaces_rotos WHERE ultimo >= ? ORDER BY (resuelto IS NULL) DESC, veces DESC LIMIT 40"
-  ).bind(desde).all<{ path: string; veces: number; resuelto: string | null }>();
-  await env.DB.prepare("DELETE FROM enlaces_rotos WHERE ultimo < ?").bind(desde - 83 * 86400).run();
-  const rotos = r.results.filter((x) => !x.resuelto);
-  if (!rotos.length) return;
+const pre = (texto: string) => `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px;">${escapeHtml(texto)}</pre>`;
+
+// ── El vigilante (lib/vigilante.ts): una vez al día compara el libro contable
+// con los saldos y con Stripe, y repara lo que tiene reparación segura. Manda
+// UN correo y solo si algo no cuadra o hubo que reparar. Su silencio no es
+// la única señal de salud: el resumen del viernes dice «todo cuadra».
+async function rondaDelVigilante(env: Env, vigila: typeof vigilar = vigilar): Promise<void> {
+  try {
+    const r = await vigila(env);
+    if (!r.avisos.length && !r.reparado.length) return;
+    // El registro del worker lo guarda aunque el correo no salga.
+    console.warn("vigilante", { avisos: r.avisos, reparado: r.reparado });
+    const texto = [
+      r.avisos.length ? `No cuadra (${r.avisos.length}):\n${r.avisos.map((a) => `• ${a}`).join("\n")}` : "",
+      r.reparado.length ? `Reparado solo (${r.reparado.length}):\n${r.reparado.map((a) => `• ${a}`).join("\n")}` : "",
+    ].filter(Boolean).join("\n\n");
+    await sendEmail(env.RESEND_API_KEY, {
+      to: ADMIN_EMAIL,
+      subject: r.avisos.length ? `🔴 veme.la: el vigilante encontró ${r.avisos.length} ${r.avisos.length === 1 ? "cosa que no cuadra" : "cosas que no cuadran"}` : `🛠️ veme.la: el vigilante reparó ${r.reparado.length} ${r.reparado.length === 1 ? "cosa" : "cosas"}`,
+      html: pre(texto),
+      text: texto,
+    });
+  } catch (err) {
+    console.error("vigilante", err);
+    const texto = `El vigilante diario no pudo terminar su ronda.\n\n${String((err as Error)?.stack || err)}`;
+    await avisarError(env, "cron vigilante", { subject: "🔴 veme.la: el vigilante no pudo correr", html: pre(texto), text: texto });
+  }
+}
+
+// ── Lo que crece sin fin se recorta cada viernes ─────────────────────────
+// Lo que caduca por antigüedad (los plazos están en el README, «Emergencia»).
+// NO se toca nada del historial contable ni de la
+// gente: ledger, passes, tips, asistencia, memberships, bitácora y bloqueos
+// se quedan para siempre. Cada tabla se borra por lotes acotados: un atraso
+// grande se pone al día en varias semanas en vez de pegarle a la base de golpe.
+const LOTE = 2000, LOTES_POR_CORRIDA = 5;
+/** Corre `sql` (que termina en LIMIT ?) hasta `LOTES_POR_CORRIDA` veces. Devuelve cuántas filas borró. */
+async function borrarPorLotes(env: Env, sql: string, binds: unknown[]): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < LOTES_POR_CORRIDA; i++) {
+    const r = await env.DB.prepare(sql).bind(...binds, LOTE).run();
+    const n = r.meta.changes ?? 0;
+    total += n;
+    if (n < LOTE) break;
+  }
+  return total;
+}
+
+// La audiencia minuto a minuto se guarda 24 meses (el resumen de cada
+// transmisión —pico, ganado, corazones— vive en `sessions` y no se borra).
+// Se avanza con un cursor guardado en `counters`: la fecha de inicio hasta la
+// que ya está todo borrado. Cada corrida toma las siguientes sesiones desde
+// ahí, en orden, y solo mueve el cursor cuando ese tramo quedó limpio: ningún
+// rezago se queda fuera para siempre (aunque el cron falte meses) y nunca se
+// vuelve a recorrer el historial ya limpio.
+const CURSOR_MUESTRAS = "limpieza_muestras_hasta", SESIONES_POR_TRAMO = 50, TRAMOS_POR_CORRIDA = 10;
+async function limpiarMuestras(env: Env, corte: number): Promise<number> {
+  let cursor = (await env.DB.prepare("SELECT value FROM counters WHERE name = ?").bind(CURSOR_MUESTRAS).first<{ value: number }>())?.value ?? 0;
+  let total = 0;
+  for (let i = 0; i < TRAMOS_POR_CORRIDA && cursor < corte - 1; i++) {
+    // Hasta dónde llega este tramo: el inicio de la sesión número 50 desde el
+    // cursor (con todas las que empezaron en ese mismo segundo), o el corte.
+    const tope = await env.DB.prepare("SELECT started_at FROM sessions WHERE started_at > ? AND started_at < ? ORDER BY started_at LIMIT 1 OFFSET ?")
+      .bind(cursor, corte, SESIONES_POR_TRAMO - 1).first<{ started_at: number }>();
+    const hasta = tope?.started_at ?? corte - 1;
+    const r = await env.DB.prepare(
+      "DELETE FROM session_samples WHERE session_id IN (SELECT id FROM sessions WHERE started_at > ? AND started_at <= ?)"
+    ).bind(cursor, hasta).run();
+    total += r.meta.changes ?? 0;
+    cursor = hasta;
+    await env.DB.prepare("INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value WHERE excluded.value > counters.value")
+      .bind(CURSOR_MUESTRAS, cursor).run();
+  }
+  return total;
+}
+
+async function limpiarLoViejo(env: Env, ahora = Math.floor(Date.now() / 1000)): Promise<Record<string, number>> {
+  const tareas: [string, string, unknown[]][] = [
+    // Notificaciones: caducan a los 90 días, sean o no las últimas de la campana.
+    ["notifications", "DELETE FROM notifications WHERE id IN (SELECT id FROM notifications WHERE created_at < ? LIMIT ?)", [ahora - 90 * DIA]],
+    // Pruebas de internet: caducan a los 180 días.
+    ["pruebas_internet", "DELETE FROM pruebas_internet WHERE id IN (SELECT id FROM pruebas_internet WHERE at < ? LIMIT ?)", [ahora - 180 * DIA]],
+    // Sala de espera: solo sirve durante su transmisión.
+    ["solicitudes", "DELETE FROM solicitudes WHERE id IN (SELECT id FROM solicitudes WHERE created_at < ? LIMIT ?)", [ahora - 30 * DIA]],
+    // Invitaciones en vivo y el registro de cortes ya enviados (solo evita mandar dos veces la misma semana).
+    ["invitaciones_vivo", "DELETE FROM invitaciones_vivo WHERE id IN (SELECT id FROM invitaciones_vivo WHERE created_at < ? LIMIT ?)", [ahora - 365 * DIA]],
+    ["cortes_semanales", "DELETE FROM cortes_semanales WHERE rowid IN (SELECT rowid FROM cortes_semanales WHERE sent_at < ? LIMIT ?)", [ahora - 365 * DIA]],
+    // Traspasos y ofertas que no llegaron a nada. Lo que sí se hizo o se pagó se queda: es historia de la sala.
+    ["traspasos", "DELETE FROM traspasos WHERE id IN (SELECT id FROM traspasos WHERE estado IN ('cancelado','vencido') AND COALESCE(resuelto, vence) < ? LIMIT ?)", [ahora - 365 * DIA]],
+    ["ofertas", "DELETE FROM ofertas WHERE id IN (SELECT id FROM ofertas WHERE estado IN ('rechazada','retirada','cancelada','vencida') AND COALESCE(resuelto, vence) < ? LIMIT ?)", [ahora - 365 * DIA]],
+  ];
+  const borrado: Record<string, number> = {};
+  for (const [tabla, sql, binds] of tareas) {
+    try {
+      const n = await borrarPorLotes(env, sql, binds);
+      if (n) borrado[tabla] = n;
+    } catch (err) {
+      console.error("limpieza", tabla, err);
+    }
+  }
+  try {
+    const n = await limpiarMuestras(env, ahora - 730 * DIA);
+    if (n) borrado.session_samples = n;
+  } catch (err) {
+    console.error("limpieza", "session_samples", err);
+  }
+  await limpiarAvisos(env).catch((err) => console.error("limpieza avisos", err));
+  return borrado;
+}
+
+// ── El resumen del viernes ───────────────────────────────────────────────
+// Sale SIEMPRE, haya o no novedades: trae la línea del vigilante («todo
+// cuadra» o lo que no), los errores de la semana (incluidos los que el freno
+// de correos calló) y los links que nadie pudo resolver. Si un viernes no
+// llega, eso mismo es la señal de que algo anda mal. Después se limpia lo viejo.
+async function resumenSemanal(env: Env, vigila: typeof vigilar = vigilar): Promise<void> {
+  const desde = Math.floor(Date.now() / 1000) - 7 * DIA;
+  const [vig, errores, enlaces, abiertos] = await Promise.all([
+    vigila(env).then((r) => ({ ...r, fallo: "" }), (err) => { console.error("vigilante", err); return { ok: false, avisos: [] as string[], reparado: [] as string[], fallo: String((err as Error)?.message || err) }; }),
+    erroresRecientes(env).catch((err) => { console.error("errores recientes", err); return null; }),
+    env.DB.prepare(
+      "SELECT path, veces, resuelto FROM enlaces_rotos WHERE ultimo >= ? ORDER BY (resuelto IS NULL) DESC, veces DESC LIMIT 40"
+    ).bind(desde).all<{ path: string; veces: number; resuelto: string | null }>().then((r) => r.results, (err) => { console.error("enlaces rotos", err); return [] as { path: string; veces: number; resuelto: string | null }[]; }),
+    pendientesDelVigilante(env).catch((err) => { console.error("pendientes del vigilante", err); return ["No se pudo leer lo que el vigilante dejó pendiente."]; }),
+  ]);
+  const cuadra = !vig.fallo && vig.ok && !vig.avisos.length && !abiertos.length;
+  const rotos = enlaces.filter((x) => !x.resuelto), adivinados = enlaces.filter((x) => x.resuelto);
   const fila = (x: { path: string; veces: number; resuelto: string | null }) => `${x.veces}× /${x.path}${x.resuelto ? ` → ${x.resuelto}` : ""}`;
-  const adivinados = r.results.filter((x) => x.resuelto);
-  const texto = `Links que nadie pudo resolver esta semana:\n${rotos.map(fila).join("\n")}${adivinados.length ? `\n\nAdivinados (revisa que vayan a donde deben):\n${adivinados.map(fila).join("\n")}` : ""}`;
+  const partes = [
+    vig.fallo ? `⚠️ El vigilante no pudo correr: ${vig.fallo}`
+      : cuadra ? "✅ Todo cuadra: el libro contable, los saldos y Stripe coinciden."
+      : vig.avisos.length ? `🔴 No cuadra (${vig.avisos.length}):\n${vig.avisos.map((a) => `• ${a}`).join("\n")}` : "",
+    abiertos.length ? `Ya avisado y sigue abierto:\n${abiertos.map((a) => `• ${a}`).join("\n")}` : "",
+    vig.reparado.length ? `Reparado solo:\n${vig.reparado.map((a) => `• ${a}`).join("\n")}` : "",
+    !errores ? "No se pudieron leer los errores de la semana." : errores.length ? `Errores de la semana (veces · de dónde):\n${errores.map((e) => `${e.veces}× ${e.ruta}`).join("\n")}` : "Sin errores esta semana.",
+    rotos.length ? `Links que nadie pudo resolver:\n${rotos.map(fila).join("\n")}` : "",
+    adivinados.length ? `Links adivinados (revisa que vayan a donde deben):\n${adivinados.map(fila).join("\n")}` : "",
+  ].filter(Boolean);
+  const texto = partes.join("\n\n");
   await sendEmail(env.RESEND_API_KEY, {
     to: ADMIN_EMAIL,
-    subject: `🔍 veme.la: ${rotos.length} ${rotos.length === 1 ? "link roto" : "links rotos"} esta semana`,
-    html: `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px;">${texto.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch] as string))}</pre>`,
+    subject: `${cuadra ? "✅" : "🔴"} veme.la · resumen de la semana: ${cuadra ? "todo cuadra" : "hay algo que revisar"}${rotos.length ? ` · ${rotos.length} ${rotos.length === 1 ? "link roto" : "links rotos"}` : ""}`,
+    html: pre(texto),
     text: texto,
   });
+  await env.DB.prepare("DELETE FROM enlaces_rotos WHERE ultimo < ?").bind(desde - 83 * DIA).run().catch((err) => console.error("enlaces rotos", err));
+  const borrado = await limpiarLoViejo(env);
+  if (Object.keys(borrado).length) console.log("limpieza semanal", borrado);
 }
-export { app, cleanupStaleLiveSessions };
+export { app, cleanupStaleLiveSessions, limpiarLoViejo, resumenSemanal, rondaDelVigilante };
 export default {
   fetch: app.fetch,
   scheduled: async (event: ScheduledController, env: Env, ctx: ExecutionContext) => {
     // Viernes 3:33 pm de Ciudad de México = 21:33 UTC (México ya no cambia de horario).
     if (event.cron === CRON_CORTE) {
       ctx.waitUntil(enviarCortesSemanales(env).then((r) => console.log("corte semanal", r)));
-      ctx.waitUntil(resumenEnlacesRotos(env).catch((err) => console.error("enlaces rotos", err)));
+      ctx.waitUntil(resumenSemanal(env).catch((err) => console.error("resumen semanal", err)));
+    }
+    // Todos los días a las 6:17 am de Ciudad de México (12:17 UTC).
+    else if (event.cron === CRON_VIGILANTE) {
+      ctx.waitUntil(rondaDelVigilante(env));
     }
     else {
       ctx.waitUntil(cleanupStaleLiveSessions(env));
@@ -637,7 +783,6 @@ export default {
       ctx.waitUntil(programarCartas(env).then((r) => { if (r.programadas || r.apagadas) console.log("cartas", r); }).catch((err) => console.error("cartas", err)));
       // Las dos guías (qué puedes hacer y cómo se hace): a las 12 y 36 horas del alta.
       ctx.waitUntil(programarGuias(env).then((r) => { if (r.programadas || r.apagadas) console.log("guias", r); }).catch((err) => console.error("guias", err)));
-      // La música de los videos: si falta algún fondo, se le pide a ElevenLabs.
       // Salas heredadas cuyo plazo venció, traspasos viejos que vencen, y
       // fotos de Google que todavía no tienen su copia en la casa.
       ctx.waitUntil(revisarTraspasos(env).then((r) => { if (r.heredadas || r.vencidos) console.log("traspasos", r); }).catch((err) => console.error("traspasos", err)));
@@ -645,10 +790,9 @@ export default {
       ctx.waitUntil(revisarTramo(env).then((r) => { if (r.subio) console.log("tramo de tarifa nuevo", r); }).catch((err) => console.error("tramo", err)));
       ctx.waitUntil(vencerOfertas(env).catch((err) => console.error("ofertas", err)));
       ctx.waitUntil(copiarFotosPendientes(env).then((n) => { if (n) console.log("fotos copiadas", n); }).catch((err) => console.error("fotos", err)));
-      ctx.waitUntil(asegurarMusica(env).then((n) => { if (n) console.log("música nueva", n); }).catch((err) => console.error("música", err)));
-      // Los puntos de control del plan se cumplen solos: cada media hora se
-      // comparan con los números reales y se guarda la fecha del que se alcanza.
-      ctx.waitUntil(numerosReales(env).then((real) => registrarPuntos(env, real)).then((n) => { if (n.length) console.log("puntos de control alcanzados", n); }).catch((err) => console.error("puntos gtm", err)));
+      // Aquí ya no corren la música de los videos ni los puntos de control
+      // del plan: eran del lanzamiento. Los mp3 viven en public/musica/ y los
+      // puntos se registran al abrir /gtm.
     }
   },
 };

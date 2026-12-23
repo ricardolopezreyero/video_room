@@ -13,7 +13,7 @@
 import type { Env } from "../env";
 import type { Session } from "./db";
 import {
-  ADMIN_EMAIL,
+  avisarError,
   escapeHtml,
   fmtFechaCompletaCDMX,
   fmtHoraCDMX,
@@ -24,7 +24,6 @@ import {
   folioDe,
   renderShell,
   renderText,
-  sendEmail,
   sendEmails,
   type Detail,
   type Mail,
@@ -42,6 +41,14 @@ async function hmacHex(secret: string, data: string): Promise<string> {
 }
 export async function firmaRecibo(secret: string, id: string): Promise<string> {
   return (await hmacHex(secret, `recibo:${id}`)).slice(0, 24);
+}
+/** ¿`t` es la firma de este recibo? Vale la del secreto de hoy y, durante una
+ *  rotación, la del anterior: las ligas de los correos ya enviados no se rompen. */
+export async function firmaReciboVale(env: Pick<Env, "SESSION_SECRET" | "SESSION_SECRET_ANTERIOR">, id: string, t: string | null | undefined): Promise<boolean> {
+  if (!t) return false;
+  if (t === (await firmaRecibo(env.SESSION_SECRET, id))) return true;
+  const anterior = env.SESSION_SECRET_ANTERIOR;
+  return !!anterior && anterior !== env.SESSION_SECRET && t === (await firmaRecibo(anterior, id));
 }
 export async function urlRecibo(env: Env, id: string): Promise<string> {
   return `${env.APP_URL}/recibo/${encodeURIComponent(id)}?t=${await firmaRecibo(env.SESSION_SECRET, id)}`;
@@ -336,11 +343,12 @@ export async function enviarRecibos(env: Env, e: EventoDineroRuta): Promise<void
       id: e.id, folio, tipo: e.tipo, at: e.at, amountCents: e.amountCents, creatorCents: e.creatorCents,
       sala: e.room.slug, error: String((err as Error)?.stack || err),
     }, null, 2);
-    await sendEmail(env.RESEND_API_KEY, {
-      to: ADMIN_EMAIL,
+    // Con freno (uno por hora): si Resend está caído fallan todos los recibos
+    // a la vez, y un aviso por cada uno solo empeora la cola.
+    await avisarError(env, "recibos", {
       subject: `🔴 No salió el recibo ${folio} (${e.tipo})`,
       html: `<pre style="white-space:pre-wrap; font-family:monospace;">${escapeHtml(diagnostico)}</pre>`,
       text: diagnostico,
-    }).catch(() => {});
+    });
   }
 }

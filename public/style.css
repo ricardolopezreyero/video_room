@@ -2923,3 +2923,35 @@ html.con-marcador, html.con-marcador body { overflow: hidden; }
 .tarjeta-fila .tf-txt small { display: block; color: var(--suave); font-size: 12px; margin-top: 2px; }
 .tarjeta-fila button { border: 0; background: transparent; color: var(--suave); font: 600 13px/1 inherit; cursor: pointer; padding: 6px; }
 .tarjeta-fila button:hover { color: var(--tinta); }
+/* Más ajustes (monedero): lo que no es dinero ni tu sala, junto y plegado */
+.mas-ajustes { margin: 16px 0; border: .5px solid color-mix(in srgb, var(--tinta) 7%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--tinta) 2%, transparent); }
+.mas-ajustes > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 20px 24px; border-radius: 14px; min-height: 44px; }
+.mas-ajustes > summary::-webkit-details-marker { display: none; }
+.mas-ajustes > summary::after { content: "+"; font-size: 24px; font-weight: 400; line-height: 1; color: var(--suave); flex-shrink: 0; }
+.mas-ajustes[open] > summary::after { content: "–"; }
+.mas-ajustes > summary:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; }
+.mas-ajustes .ma-txt b { display: block; font-size: 16px; font-weight: 800; color: var(--tinta); }
+.mas-ajustes .ma-txt small { display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--suave); }
+.mas-ajustes .ma-cuerpo { padding: 0 12px 4px; }
+.mas-ajustes .ma-cuerpo > .balance-box:first-child { margin-top: 0; }
+@media (max-width: 520px) { .mas-ajustes > summary { padding: 18px; } .mas-ajustes .ma-cuerpo { padding: 0 6px 2px; } }
+/* La hoja de avisos y confirmaciones (hoja.js) */
+.hoja-aviso { z-index: 300; }
+.hoja-aviso .sheet-inner { max-width: 520px; margin: 0 auto; }
+.hoja-aviso .sheet-inner h3 { font-size: 18px; line-height: 1.3; margin-bottom: 6px; }
+.hoja-aviso .sheet-inner .sheet-sub { font-size: 14px; line-height: 1.5; color: color-mix(in srgb, var(--tinta) 80%, transparent); margin: 6px 0; }
+.hoja-aviso .hoja-si:focus-visible, .hoja-aviso .hoja-no:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; }
+/* Bienvenida: una sola pantalla, sin espera */
+.onboarding-card .bv-link { font-size: 20px; font-weight: 800; letter-spacing: -.3px; color: var(--tinta); margin: 4px 0 10px; word-break: break-all; }
+.onboarding-acciones { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
+.onboarding-acciones .btn-primary, .onboarding-acciones .btn-ghost { width: 100%; }
+.onboarding-acciones a { display: block; }
+.onboarding-acciones a.btn-primary, .onboarding-acciones a.btn-ghost { box-sizing: border-box; text-align: center; text-decoration: none; }
+.onboarding-puntos { list-style: none; padding: 0; margin: 22px 0 0; text-align: left; display: grid; gap: 12px; }
+.onboarding-puntos li { display: flex; gap: 12px; align-items: flex-start; font-size: 13.5px; line-height: 1.5; color: var(--suave); }
+.onboarding-puntos li b { display: block; color: var(--tinta); font-size: 14px; }
+.onboarding-puntos li > span:first-child { font-size: 20px; line-height: 1.2; flex-shrink: 0; }
+/* El tamaño de la ficha, también con teclado (el puntero sigue tocando la ficha) */
+.invitado button.invitado-tam { background: none; border: 0; padding: 2px 4px; margin: 0; font-family: inherit; line-height: 1; border-radius: 6px; }
+.invitado button.invitado-tam:focus-visible { outline: 2px solid var(--tinta); outline-offset: 1px; color: var(--tinta); background: color-mix(in srgb, var(--lienzo) 70%, transparent); }
+.mas-ajustes, .mas-ajustes .ma-cuerpo > .balance-box { scroll-margin-top: calc(84px + env(safe-area-inset-top)); }

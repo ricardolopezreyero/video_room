@@ -139,7 +139,7 @@ preg_match('/t=(\d+)/', $firma, $t); preg_match('/v1=([a-f0-9]+)/', $firma, $v1)
 $cuerpo = file_get_contents('php://input');
 $ok = !empty($t[1]) &amp;&amp; !empty($v1[1]) &amp;&amp; abs(time() - (int)$t[1]) &lt;= 300
    &amp;&amp; hash_equals(hash_hmac('sha256', $t[1] . '.' . $cuerpo, $secret), $v1[1]);</code></pre>
-  <p>Responde <code>2xx</code> en menos de 6 segundos. Si tu servidor falla, lo anotamos junto al webhook en tu monedero (último estado y error) para que lo veas sin buscar logs.</p>
+  <p>Responde <code>2xx</code> en menos de 6 segundos. Si tu servidor falla, lo anotamos junto al webhook en tu monedero (último estado y error) para que lo veas sin buscar logs. Si falla 20 veces seguidas, lo apagamos y te avisamos por correo; al tocar «Probar» y contestar bien, se vuelve a encender. <code>room.live</code> llega cuando tu video ya está al aire, una sola vez por transmisión.</p>
   <h3>Gestionar webhooks por API</h3>
 <pre><code>GET    /api/v1/webhooks                     # lista + eventos disponibles
 POST   /api/v1/webhooks  {"url":"https://…","events":["tip.received","room.live"]}   # devuelve el secret (una vez)

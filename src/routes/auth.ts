@@ -48,7 +48,7 @@ auth.post("/auth/ct", async (c) => {
   if (!quien) return c.json({ error: "pase_invalido" }, 401);
   const { userId, isNewUser } = await entrarConPerfil(c, { sub: quien.sub, email: quien.email, name: quien.name || quien.email.split("@")[0], picture: quien.picture || "" });
   const token = await signSession(c.env.SESSION_SECRET, { uid: userId, exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS });
-  ponerSesion(c, token);
+  ponerSesion(c, token, quien.sub);
   return c.json({ ok: true, nuevo: isNewUser });
 });
 
@@ -169,7 +169,7 @@ auth.get("/auth/google/callback", async (c) => {
   const { userId, isNewUser } = await entrarConPerfil(c, profile);
 
   const token = await signSession(c.env.SESSION_SECRET, { uid: userId, exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS });
-  ponerSesion(c, token);
+  ponerSesion(c, token, profile.sub);
   deleteCookie(c, "vr_oauth_state");
   return c.redirect(isNewUser ? "/app/bienvenida" : "/app/monedero");
 });

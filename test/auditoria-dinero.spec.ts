@@ -1,6 +1,6 @@
 // RLR · Pruebas de la auditoría del dinero (grupo A): cobros atómicos,
 // concurrencia, recibos con los importes reales y retiros que cuadran.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { app } from "../src/index";
 import { cookieFor, createUser, createRoom, createLiveSession, connectUser } from "./helpers";
@@ -145,6 +145,9 @@ describe("compraventa: la oferta se aparta mientras se cobra", () => {
     expect(await saldos(compra)).toMatchObject({ b: 150_000 });
     const fila = await E.DB.prepare("SELECT estado FROM ofertas WHERE id = ?").bind(o.id).first<{ estado: string }>();
     expect(fila?.estado).toBe("pagada");
+    // En la oferta queda de dónde salió cada peso (para regresarlo igual si hiciera falta).
+    const desglose = await E.DB.prepare("SELECT de_recarga_cents AS r, de_ganado_cents AS g, estado_previo AS p FROM ofertas WHERE id = ?").bind(o.id).first();
+    expect(desglose).toEqual({ r: 150_000, g: 0, p: "pendiente" });
   });
 });
 
@@ -154,11 +157,17 @@ describe("retiro fallido: el historial cuadra con el saldo", () => {
     await connectUser(uid);
     // El saldo inicial entra por el libro, como en la vida real.
     await E.DB.prepare("INSERT INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key) VALUES (?, ?, 30000, 'propina_recibida', NULL, ?)").bind(newId("ldg"), uid, newId("k")).run();
+    // Stripe simulado: un «no» claro (la cuenta de prueba no existe).
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ error: { code: "resource_missing" } }), { status: 404 }));
     const res = await app.request("/api/wallet/retiro", { method: "POST", headers: { Cookie: await cookieFor(uid) } }, env);
+    vi.restoreAllMocks();
     expect(res.status).toBe(502);
     expect(await saldos(uid)).toMatchObject({ g: 30000 });
     expect(await libro(uid)).toBe(30000);
     const tipos = await E.DB.prepare("SELECT type FROM ledger WHERE user_id = ? ORDER BY rowid").bind(uid).all<{ type: string }>();
     expect(tipos.results.map((t) => t.type)).toEqual(["propina_recibida", "retiro_fallido", "retiro_fallido_reembolso"]);
+    // El retiro quedó con su estado: devuelto, una sola vez.
+    const fila = await E.DB.prepare("SELECT estado, motivo FROM retiros WHERE user_id = ?").bind(uid).all<{ estado: string; motivo: string }>();
+    expect(fila.results).toEqual([{ estado: "devuelto", motivo: "rechazo" }]);
   });
 });

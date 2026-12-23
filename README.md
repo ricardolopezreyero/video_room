@@ -73,9 +73,110 @@ npx wrangler dev --port 8787
 
 **Secretos:** viven solo como `wrangler secret put NOMBRE` (Cloudflare) y GitHub Actions secrets para el deploy automático — nunca en el código. Ver `.dev.vars.example` para la lista completa de variables.
 
-**Deploy:** automático vía GitHub Actions en cada push a `main` (`.github/workflows/deploy.yml`), con typecheck y pruebas corriendo antes de subir — o manual con `npx wrangler deploy`.
+**Deploy:** automático vía GitHub Actions en cada push a `main` (`.github/workflows/deploy.yml`), o a mano desde la pestaña Actions («Run workflow»). Orden: typecheck, pruebas, **migraciones de D1** y al final el worker; si las migraciones fallan, no se publica nada. Qué hacer si algo sale mal: sección [Emergencia](#emergencia).
 
 **Roadmap:** retiros para creadores en Brasil (hoy Stripe Connect solo cubre México en este proyecto — Brasil es el único otro país de LATAM que Stripe soporta, pero pagarle bien a un creador ahí requiere conversión de moneda en tiempo real, que todavía no existe aquí).
+
+## Emergencia
+
+Para quien tenga que arreglar algo dentro de tres años sin conocer el proyecto.
+Todo se hace con Node (la versión de `.nvmrc`), `npm ci` y la cuenta de
+Cloudflare donde vive el worker `video-room`.
+
+**1. Algo se rompió después de publicar: regresa a la versión anterior.**
+
+```bash
+npx wrangler deployments list          # las últimas versiones, con fecha
+npx wrangler rollback                  # vuelve a la anterior (o: npx wrangler rollback <version-id>)
+```
+
+El rollback regresa el código, no la base. Las migraciones de este proyecto
+solo agregan (tablas, columnas, índices), así que el código anterior sigue
+funcionando con el esquema nuevo. Después se arregla en `main` y se publica
+de nuevo.
+
+**2. Migraciones de la base (D1).** El deploy las aplica solo, antes de
+publicar. A mano:
+
+```bash
+npx wrangler d1 migrations list video-room-db --remote    # cuáles faltan
+npx wrangler d1 migrations apply video-room-db --remote   # aplicarlas
+```
+
+Si el paso «Aplicar migraciones de D1» falla en GitHub Actions, no se publicó
+nada. La causa más común es que el token `CLOUDFLARE_API_TOKEN` no tenga el
+permiso «D1: Edit» (o que haya vencido): se corrige en el panel de Cloudflare y
+se vuelve a correr el workflow. Una migración nueva siempre debe poder convivir
+con el código que ya está publicado (solo agregar; nunca borrar ni renombrar
+una columna en uso).
+
+**3. Publicar a mano**, si GitHub Actions no está disponible:
+
+```bash
+npm ci && npx tsc --noEmit && npm test
+npx wrangler d1 migrations apply video-room-db --remote && npx wrangler deploy
+```
+
+**4. Los secretos del worker.** Viven solo en Cloudflare (`npx wrangler secret
+list` enseña los nombres; los valores no se pueden leer, solo reemplazar con
+`npx wrangler secret put NOMBRE`). Ninguno está en el repositorio.
+
+| Secreto | Para qué |
+|---|---|
+| `ADMIN_EMAILS` | Quién administra (lista separada por comas). El **primero** es el correo maestro: recibe los avisos de errores, el resumen del viernes y las alertas del vigilante. Todos pueden administrar `/gtm` y ver la bitácora de links rotos. |
+| `EQUIPO_EMAILS` | El equipo de base del plan interno (`/gtm`), además de los administradores. |
+| `CORTESIA_EMAILS` | Cuentas a las que no se les cobra la entrada (ver «Cuentas de cortesía»). |
+| `SESSION_SECRET` | Firma las sesiones, las ligas de baja de los correos y las ligas de los recibos. |
+| `SESSION_SECRET_ANTERIOR` | Opcional, solo al rotar el anterior (abajo). |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Cobros, retiros y la firma del webhook de Stripe. |
+| `CALLS_APP_ID`, `CALLS_APP_TOKEN` | El video (Cloudflare Realtime). |
+| `RESEND_API_KEY` | Todos los correos. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | El login directo con Google (`/auth/google`). |
+
+Si falta `ADMIN_EMAILS`, `EQUIPO_EMAILS` o `CORTESIA_EMAILS`, nadie gana
+acceso por esa lista, queda un error claro en los registros del worker y los
+avisos se van al buzón de la casa (el remitente de los correos).
+
+En GitHub (Settings → Secrets → Actions) hay dos más, solo para publicar:
+`CLOUDFLARE_API_TOKEN` (permisos: Workers Scripts Edit y D1 Edit) y
+`CLOUDFLARE_ACCOUNT_ID`.
+
+**5. Rotar `SESSION_SECRET`** (por ejemplo, tras una fuga) sin sacar a nadie
+de su sesión ni romper las ligas de recibo y de baja ya enviadas:
+
+```bash
+npx wrangler secret put SESSION_SECRET_ANTERIOR   # pega el valor que está hoy
+npx wrangler secret put SESSION_SECRET            # pega el nuevo
+```
+
+Lo firmado con el anterior sigue valiendo y cada sesión se renueva sola con el
+nuevo en su siguiente visita. Las ligas de recibo de correos viejos dependen
+del anterior: déjalo puesto mientras esas ligas importen (quien inicia sesión
+ve sus recibos igual). Si el secreto anterior fue el que se filtró, bórralo en
+cuanto pase la urgencia (`npx wrangler secret delete SESSION_SECRET_ANTERIOR`):
+mientras exista, quien lo tenga puede firmar sesiones.
+
+**6. Cómo avisa el sistema que algo anda mal.**
+
+- **Correo de error**, al primero de `ADMIN_EMAILS`: a lo más uno por ruta por
+  hora (y diez rutas por hora); lo demás se cuenta y sale en el resumen.
+- **El vigilante**, todos los días a las 6:17 am de Ciudad de México
+  (`src/lib/vigilante.ts`): compara el libro contable con los saldos y con
+  Stripe. Escribe solo si algo no cuadra o tuvo que reparar algo.
+- **El resumen del viernes** (3:33 pm): sale siempre, con la línea «todo
+  cuadra», los errores de la semana y los links rotos. **Si un viernes no
+  llega, algo anda mal** (el cron, Resend o el worker).
+- Conviene además, una sola vez en el panel de Cloudflare, una notificación
+  por tasa de errores del worker: es el único canal que no depende de Resend.
+
+**7. Lo que se limpia solo.** Cada viernes se borra, por lotes, lo que
+caduca por antigüedad: notificaciones de más de 90 días, pruebas de internet de más de 180,
+solicitudes de sala de espera de más de 30, la audiencia minuto a minuto de más
+de 24 meses, y traspasos u ofertas que no llegaron a nada hace más de un año.
+Nunca se borra el historial de dinero ni de la gente (libro contable, pases,
+propinas, membresías, asistencia, bitácora, bloqueos). Lo que no se limpia
+solo: las fotos de invitaciones y las versiones viejas de avatares en R2
+(se resuelve con una regla de ciclo de vida del bucket, en el panel).
 
 ## Login
 
@@ -524,7 +625,10 @@ de la casa es la única identidad en pantalla (la ficha propia se retiró).
 Sus salas son gratis para quien entre y ellas entran gratis a cualquier sala
 (pase de $0, sin recibo porque no se mueve dinero; el creador ve «entró
 (cortesía)»). Pueden ganar propinas y membresías de otros. Todo lo demás, para
-todas las demás cuentas, sigue igual. Agregar una cuenta: una línea y deploy.
+todas las demás cuentas, sigue igual. Las cuentas con nombre y apellido no
+están en el código (el repositorio es público): son el secreto
+`CORTESIA_EMAILS` del worker, una lista separada por comas. Agregar una cuenta:
+editar ese secreto (`npx wrangler secret put CORTESIA_EMAILS`), sin deploy.
 **Toda la gente de SuperLeads** es de cortesía por dominio (`DOMINIOS_CORTESIA`:
 `superleads.mx` e `ingenieriadigital.mx`): se le manda la liga, entra con su
 Google del trabajo y ya tiene video, sin pagar ni recargar. Solo cuenta el
@@ -1158,8 +1262,11 @@ necesita para publicar su sala o recomendar veme.la: **63 diseños** y
     ffmpeg -i original.mp3 -af "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.02,loudnorm=I=-16:TP=-1.5:LRA=11" -ar 44100 -ac 2 -b:a 160k public/musica/vivo.mp3
     ```
 
-    La llave de ElevenLabs viene de la bóveda (Secrets Store), ligada en
-    `wrangler.toml`. Cada pedido gasta créditos.
+    La llave de ElevenLabs ya no está ligada en `wrangler.toml` (la música
+    está hecha; un deploy no debe depender de una bóveda): sin llave, el
+    endpoint contesta `sin_llave`. Para volver a generar, se carga un momento
+    como secreto `ELEVENLABS_API_KEY`. Cada pedido gasta créditos. El cron ya
+    no pide música solo.
 - **Carpetas:** la galería se abre en cinco carpetas, para que todos tengan
   todo pero separado. «Todo», «Personalizados» (llevan tu nombre, tu link y tu
   QR), «Sin personalizar» (hablan de veme.la), «Campañas» y «Casos de uso».
@@ -1234,8 +1341,8 @@ checklist compartido de 214 tareas.
   oro y sin palomita, porque no son cosas por hacer sino números a los que hay
   que llegar. **No se palomean a mano:** se cumplen solos cuando los números
   reales del mes alcanzan todas sus metas, y la fecha queda guardada (en
-  `gtm_tareas`, con `hecha_por = 'sistema'`); lo revisa cada visita a `/gtm` y
-  el cron de cada media hora. También salen arriba («siguiente punto de
+  `gtm_tareas`, con `hecha_por = 'sistema'`); lo revisa cada visita a `/gtm`
+  (el cron ya no: era del lanzamiento). También salen arriba («siguiente punto de
   control»), en cada paso del Resumen y como escalera completa en Números.
   Para mover una meta: cambiar el número en el archivo (no el `id`).
 - **El orden:** el checklist sale en el orden del archivo. Cada paso va en

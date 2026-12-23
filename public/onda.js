@@ -42,8 +42,11 @@
       const mitad = N / 2;
       if (!this.an || this.mudo) { this.obj.fill(0); return; }
       this.an.getByteFrequencyData(this.datos);
-      // fft de 256 a 48 kHz: la voz vive en los bins 1..~45.
-      const tope = Math.min(45, this.datos.length - 1);
+      // La banda de la voz: de ~190 Hz a 4 kHz. Cada bin mide
+      // sampleRate / fftSize (187.5 Hz con fft de 256 a 48 kHz), así que el
+      // tope sale de lo que de verdad trae este analizador, no de un número fijo.
+      const hzPorBin = ((this.an.context && this.an.context.sampleRate) || 48000) / (this.an.fftSize || 256);
+      const tope = Math.max(2, Math.min(Math.round(4000 / hzPorBin), this.datos.length - 1));
       for (let k = 0; k < mitad; k++) {
         const f0 = Math.pow(tope, k / mitad), f1 = Math.pow(tope, (k + 1) / mitad);
         let suma = 0, n = 0;

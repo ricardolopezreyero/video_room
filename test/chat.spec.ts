@@ -14,7 +14,7 @@ describe("el chat en vivo", () => {
   it("guarda el historial con secuencia, lo pagina hacia atrás y rellena huecos", async () => {
     const owner = await createUser();
     const room = await createRoom(owner);
-    await createLiveSession(room.id);
+    await createLiveSession(room.id, { senal: false }); // el chat no cobra: sin el aviso de arranque de la sala
     for (let i = 1; i <= 5; i++) {
       const r = await comentar(room.slug, owner, `mensaje ${i}`);
       expect((await r.json()) as { seq: number }).toMatchObject({ ok: true, seq: i });
@@ -35,7 +35,7 @@ describe("el chat en vivo", () => {
   it("busca sin acentos ni mayúsculas, exige todas las palabras y filtra por quién", async () => {
     const owner = await createUser();
     const room = await createRoom(owner);
-    const sessionId = await createLiveSession(room.id);
+    const sessionId = await createLiveSession(room.id, { senal: false }); // el chat no cobra: sin el aviso de arranque de la sala
     const viewer = await createUser();
     await pase(sessionId, viewer);
     await comentar(room.slug, owner, "La canción que sigue es de Juan Gabriel");
@@ -54,7 +54,7 @@ describe("el chat en vivo", () => {
   it("frena a quien manda dos comentarios seguidos (no al creador) y pide sesión", async () => {
     const owner = await createUser();
     const room = await createRoom(owner);
-    const sessionId = await createLiveSession(room.id);
+    const sessionId = await createLiveSession(room.id, { senal: false }); // el chat no cobra: sin el aviso de arranque de la sala
     const viewer = await createUser();
     await pase(sessionId, viewer);
     expect((await comentar(room.slug, viewer, "uno")).status).toBe(200);

@@ -4,6 +4,7 @@ import { newId, type Room } from "./db";
 import { sendEmail, sendEmails, liveNotificationEmail, startingSoonEmail, creatorNotifyConfirmationEmail, type Mail } from "./email";
 import { signUnsubscribeToken } from "./unsubscribe";
 import type { Env } from "../env";
+import { emitEvent } from "./webhooks";
 
 interface Follower {
   id: string;
@@ -33,8 +34,49 @@ async function getFollowers(env: Env, roomId: string): Promise<Follower[]> {
   return res.results.map((f) => ({ ...f, correo: quiereDeFila(f.correos, "salas_que_sigo") }));
 }
 
-// Se llama vía waitUntil desde /api/rooms/:slug/start — no debe bloquear la
-// respuesta al creador. Avisa por correo y deja una notificación in-app a
+/** «Ya está en vivo», una sola vez por transmisión: correo y notificación a
+ *  quienes siguen la sala, y el evento room.live a los webhooks del creador.
+ *  Sale tras el primer /publish que funciona (ya hay video), no al tocar
+ *  «Transmitir»: si la cámara o Calls fallan, a nadie le llega un aviso falso.
+ *  Va atado a ESA transmisión (`sessionId`): una publicación que llega tarde
+ *  no gasta el aviso de la siguiente. La marca es atómica: republicar tras un
+ *  corte, o dos /publish a la vez, no lo repiten. Si algo falla antes de
+ *  mandar nada (leer a quién avisar), la marca se suelta y el siguiente
+ *  /publish lo vuelve a intentar. Devuelve true si esta llamada fue la que avisó. */
+export async function avisarEnVivoUnaVez(
+  env: Env,
+  room: Room,
+  creador: { id: string; name: string; avatar_url: string | null; email: string },
+  sessionId: string
+): Promise<boolean> {
+  const sesion = await env.DB.prepare(
+    "UPDATE sessions SET avisada_at = unixepoch() WHERE id = ? AND room_id = ? AND status = 'live' AND avisada_at IS NULL RETURNING id"
+  ).bind(sessionId, room.id).first<{ id: string }>();
+  if (!sesion) return false;
+  let followers: Follower[];
+  try {
+    followers = await getFollowers(env, room.id);
+  } catch (err) {
+    console.error("aviso en vivo: no se pudo leer a quién avisar; se suelta la marca", err);
+    await env.DB.prepare("UPDATE sessions SET avisada_at = NULL WHERE id = ?").bind(sesion.id).run().catch(() => {});
+    return false;
+  }
+  // El evento sale primero y aparte de los correos: una sala con miles de
+  // seguidores tarda en mandarlos, y room.live no debe llegar después de
+  // room.ended ni perderse si se acaba el tiempo a media tanda.
+  await emitEvent(env, creador.id, "room.live", {
+    session_id: sesion.id,
+    room: { slug: room.slug, url: `${env.APP_URL}/${room.slug}` },
+  });
+  try {
+    await notifyRoomLive(env, room, sesion.id, creador.name, creador.avatar_url, creador.email, followers);
+  } catch (err) {
+    console.error("aviso en vivo", err);
+  }
+  return true;
+}
+
+// Avisa por correo y deja una notificación in-app a
 // cada persona que pidió "avísame cuando abra" para esta sala.
 export async function notifyRoomLive(
   env: Env,
@@ -42,9 +84,11 @@ export async function notifyRoomLive(
   sessionId: string,
   creatorName: string,
   creatorAvatar: string | null,
-  creatorEmail: string
+  creatorEmail: string,
+  /** Si ya se leyeron (avisarEnVivoUnaVez), no se vuelven a pedir. */
+  yaLeidos?: Follower[]
 ): Promise<void> {
-  const followers = await getFollowers(env, room.id);
+  const followers = yaLeidos ?? (await getFollowers(env, room.id));
   const roomUrl = `${env.APP_URL}/${room.slug}`;
 
   if (followers.length > 0) {

@@ -11,6 +11,13 @@
   })();
   const slug = document.body.dataset.slug;
   const $ = (id) => document.getElementById(id);
+  // Confirmar en la hoja de la app (hoja.js: con teclado, Escape y foco), no
+  // en la ventanita del navegador. Se trae sola; si no llegó (sin red), se
+  // pregunta con la del navegador: nunca se bloquea a alguien sin preguntar.
+  if (!window.Hoja) { const h = document.createElement("script"); h.src = "/hoja.js"; h.async = true; document.head.appendChild(h); }
+  const confirmarHoja = (titulo, texto, si) => (window.Hoja
+    ? window.Hoja.confirmar({ titulo, texto, si, no: "Cancelar" })
+    : Promise.resolve(window.confirm(`${titulo}\n\n${texto}`)));
   const player = $("player");
   const overlay = $("overlay");
   const controls = $("controls");
@@ -23,7 +30,7 @@
   const toastEl = $("toast");
   const sub = $("sub");
   const connectSpinner = $("connect-spinner");
-  const originalSub = sub.textContent;
+  let originalSub = sub.textContent;
   // Los permisos de cámara/pantalla a veces se quedan colgados (el picker
   // nativo no resuelve ni rechaza la promesa) — sin esto, el botón que lo
   // disparó queda deshabilitado para siempre, ya que guarded() solo se
@@ -165,6 +172,7 @@
         rechazada: "Tu banco no aprobó el cargo. No se te cobró nada. Prueba con otra tarjeta.",
         tarjeta_vencida: "Tu tarjeta venció. Usa otra; queda guardada para la próxima.",
         tope_del_dia: "Por tu seguridad, más de $5,000 en un día se pagan en la página de Stripe.",
+        un_toque_apagado: "Por seguridad, este pago se confirma en la página de Stripe. No se te cobró nada todavía.",
         red: "Se cortó la conexión. Toca otra vez: si ya se cobró, no se cobra dos veces.",
         stripe_no_disponible: "No pudimos confirmar el cobro con el banco. Toca otra vez: si ya se cobró, no se cobra dos veces.",
       }[err] || (incierto ? "No pudimos confirmar el cobro. Toca otra vez: si ya se cobró, no se cobra dos veces." : "No se pudo cobrar. No se te cobró nada; intenta de nuevo.");
@@ -172,7 +180,7 @@
       nota.classList.add("aviso");
       si.disabled = false;
       if (incierto) { si.textContent = etiqueta; return; }
-      if (err === "tarjeta_vencida") me.tarjeta = null;
+      if (err === "tarjeta_vencida" || err === "un_toque_apagado") me.tarjeta = null;
       si.textContent = `Pagar ${pesos(monto)} en Stripe`;
       si.onclick = () => { if (!ocupado) aCheckout(monto, intencion, si, bloquear); };
     };
@@ -200,7 +208,7 @@
     if (r.tarjeta) me.tarjeta = r.tarjeta;
     toast(`✅ Pago listo: ${pesos(r.cents)} en tu saldo.${r.tarjeta ? ` La próxima es un toque con ${r.tarjeta.marca} •••• ${r.tarjeta.ultimos4}.` : ""}`, 5000);
     if (!intencion || isOwner) return;
-    if (intencion === "renovar" && enVivo) { renovarTrasPagoHasta = Date.now() + 60000; setTimeout(() => $("btn-enter").click(), 500); }
+    if (intencion === "renovar" && enVivo) { renovarTrasPagoHasta = Date.now() + 60000; setTimeout(() => entrarSolo(), 500); }
     else if (intencion === "entrar" && enVivo) setTimeout(() => $("btn-enter").click(), 500);
     else if (intencion.startsWith("propina:")) { const m = Number(intencion.slice(8)); if (m > 0) setTimeout(() => openTipSheet({ monto: m }), 700); }
     else if (intencion === "membresia") setTimeout(() => { const mb = $("btn-membership"); if (mb && !mb.disabled) mb.click(); }, 700);
@@ -308,6 +316,8 @@
   let miPase = null; // lo que contestó /pass al entrar: hasta cuándo vale, cortesía, miembro
   // La puerta: sala de espera (quien ve) y quién está tocando (el creador).
   let esperandoPuerta = false, renovTimer = null, precioHoraCents = 2000, listaEspera = [];
+  let entrarSolo = () => {}; // entrar sin poder cobrar (lo arma init)
+  let sinSenalIntentos = 0, sinSenalTimer = null; // /pass contestó «sin_senal»: reintento amable, nunca un cobro solo
   // El precio que esta persona tiene en pantalla: se manda con el cobro y el
   // servidor cobra ese o nada. Si no se conoce, no se manda.
   let precioVisto = null;
@@ -551,14 +561,31 @@
     clearTimeout(renovTimer);
     if (isOwner || !miPase || !miPase.expires_at) return;
     const falta = miPase.expires_at * 1000 - Date.now() - 5 * 60 * 1000;
-    renovTimer = setTimeout(async () => {
-      if (miPase.member || miPase.cortesia) {
-        const r = await api(`/api/rooms/${slug}/pass`, { body: { device_id: "web", renovar: true } }).catch(() => ({}));
-        if (r.ok && r.expires_at) { miPase = Object.assign({}, miPase, { expires_at: r.expires_at }); programarRenovacion(); }
-        return;
-      }
-      mostrarBandaHora();
-    }, Math.max(1000, falta));
+    renovTimer = setTimeout(renovarSola, Math.max(1000, falta));
+  }
+  // Lo que se renueva solo NUNCA cobra: se pide con `solo_gratis` y el
+  // servidor, si ya tocaría pagar, contesta «requiere_pago» sin mover dinero.
+  // La vigencia se revisa al mandar, no al programar.
+  async function renovarSola() {
+    clearTimeout(renovTimer);
+    if (isOwner || !miPase || !miPase.expires_at) return;
+    if (!(miPase.member || miPase.cortesia)) return mostrarBandaHora();
+    if (miPase.expires_at * 1000 <= Date.now()) return; // ya venció: nada solo
+    const vence = miPase.expires_at;
+    const r = await api(`/api/rooms/${slug}/pass`, { body: { device_id: "web", renovar: true, solo_gratis: true } }).catch(() => ({}));
+    if (!miPase || miPase.expires_at !== vence) return; // ya cambió por otro lado
+    if (r.ok && r.expires_at) { miPase = Object.assign({}, miPase, { expires_at: r.expires_at }); programarRenovacion(); return; }
+    if (r.error === "requiere_pago") {
+      // La membresía o la cortesía ya no cubre la siguiente hora: se ofrece
+      // con su precio y se espera a que la persona toque.
+      if (r.price_cents > 0) precioNuevo(r.price_cents);
+      miPase = Object.assign({}, miPase, { member: false, cortesia: false });
+      if (miPase.expires_at * 1000 > Date.now()) mostrarBandaHora();
+      return;
+    }
+    // Quien transmite perdió la señal un momento: se vuelve a intentar
+    // mientras la hora siga (y al intentar se revisa otra vez).
+    if (r.error === "sin_senal" && miPase.expires_at * 1000 > Date.now()) renovTimer = setTimeout(renovarSola, 30000);
   }
   function quitarBandaHora() { const b = $("banda-hora"); if (b) b.remove(); }
   function mostrarBandaHora() {
@@ -591,7 +618,8 @@
       // Sin respuesta no se sabe si se cobró: tocar otra vez es seguro (la
       // misma hora nunca se cobra dos veces), pero no se promete nada.
       if (r.error === "red") return toast("Se cortó la conexión. Toca otra vez: si ya se renovó, no se cobra dos veces.", 5000);
-      if (r.error || !r.expires_at) return toast("No se pudo. No se te cobró nada; intenta de nuevo.");
+      if (r.error === "sin_senal") return toast("Quien transmite perdió la señal un momento. No se te cobró nada y tu hora sigue igual; vuelve a tocar en un momento.", 7000);
+      if (r.error || !r.expires_at) return toast("No se pudo renovar. No se te cobró nada y tu hora sigue igual; intenta de nuevo.");
       miPase = Object.assign({}, miPase, { expires_at: r.expires_at });
       if (r.charged) restarGastable(precioHoraCents);
       quitarBandaHora();
@@ -666,7 +694,7 @@
       const acc = document.createElement("div");
       acc.className = "viewer-row-actions espera-acciones";
       const decidir = async (accion) => {
-        if (accion === "bloquear" && !confirm(`¿Bloquear a ${e.nombre} (${e.email})? No podrá volver a entrar a ninguna de tus salas. Queda anotado en tu bitácora.`)) return;
+        if (accion === "bloquear" && !(await confirmarHoja(`¿Bloquear a ${e.nombre}?`, `${e.email} no podrá volver a entrar a ninguna de tus salas. Queda anotado en tu bitácora.`, "Bloquear"))) return;
         acc.querySelectorAll("button").forEach((b) => (b.disabled = true));
         const r = await api(`/api/rooms/${slug}/espera`, { body: { user_id: e.uid, accion } }).catch(() => ({ error: "red" }));
         if (!r || r.error) { acc.querySelectorAll("button").forEach((b) => (b.disabled = false)); return toast("No se pudo. Intenta de nuevo.", 3500); }
@@ -1073,7 +1101,7 @@
       } else if (action === "kick") {
         if (hecho(await pedir("kick"))) toast(`👢 Expulsado: ${name}`); else fallo();
       } else if (action === "block") {
-        if (!confirm(`¿Bloquear a ${name}? Ya no va a poder entrar a tu sala ni ver la transmisión.`)) return;
+        if (!(await confirmarHoja(`¿Bloquear a ${name}?`, "Ya no va a poder entrar a tu sala ni ver la transmisión.", "Bloquear"))) return;
         if (hecho(await pedir("block"))) toast(`🚫 Bloqueado: ${name}`); else fallo();
       }
     };
@@ -1173,7 +1201,7 @@
       blockBtn.title = v.is_blocked ? "Desbloquear" : "Bloquear";
       blockBtn.classList.toggle("active", v.is_blocked);
       blockBtn.onclick = async () => {
-        if (!v.is_blocked && !confirm(`¿Bloquear a ${v.name}? Ya no va a poder entrar a tu sala ni ver la transmisión.`)) return;
+        if (!v.is_blocked && !(await confirmarHoja(`¿Bloquear a ${v.name}?`, "Ya no va a poder entrar a tu sala ni ver la transmisión.", "Bloquear"))) return;
         const r = await api(`/api/rooms/${slug}/${v.is_blocked ? "unblock" : "block"}`, { body: { user_id: v.user_id } }).catch(() => ({ error: "red" }));
         if (!r || r.error) return toast("No se pudo. Intenta de nuevo.", 3500);
         v.is_blocked = !v.is_blocked;
@@ -2253,7 +2281,13 @@
       // redimensiona. Toda la sala ve lo mismo.
       el.classList.add("tocable");
       el.title = "Toca: tamaño · Arrastra: mover · Esquina o pellizco: redimensionar";
-      el.insertAdjacentHTML("beforeend", `<span class="invitado-lat"></span><span class="invitado-tam">⤢</span><span class="invitado-redim" title="Redimensionar"></span>`);
+      el.insertAdjacentHTML("beforeend", `<span class="invitado-lat"></span><button type="button" class="invitado-tam">⤢</button><span class="invitado-redim" title="Redimensionar"></span>`);
+      // Con ratón o dedo, tocar la ficha abre la hoja (ver armarArrastre) y este
+      // botón no estorba (no recibe punteros). Con teclado se llega con Tab y
+      // Enter o espacio abren la misma hoja de tamaños.
+      const tam = el.querySelector(".invitado-tam");
+      tam.setAttribute("aria-label", `Tamaño y lugar de ${info.name}`);
+      tam.onclick = (ev) => { ev.stopPropagation(); abrirHojaFicha(info.user_id, tam); };
       armarArrastre(el, info.user_id);
     }
     if (yo || isOwner) {
@@ -2635,7 +2669,7 @@
   // -- La hoja de una ficha (creador): tamaño, mesa, quitar --
   // Un toque abre esto; nada cambia por accidente. Los cuatro tamaños se ven
   // dibujados, el actual marcado.
-  function abrirHojaFicha(uid) {
+  function abrirHojaFicha(uid, desdeTeclado) {
     const e = invitados.get(uid);
     if (!e) return;
     const actual = e.info.acomodo ? 0 : e.info.tamano;
@@ -2652,7 +2686,15 @@
         <button id="hf-cerrar">Cerrar</button>
       </div>`;
     document.body.appendChild(sheet);
-    const cerrar = () => sheet.remove();
+    const alEscape = (ev) => { if (ev.key === "Escape" && sheet.isConnected) { ev.preventDefault(); cerrar(); } };
+    const cerrar = () => {
+      sheet.remove();
+      document.removeEventListener("keydown", alEscape, true);
+      if (desdeTeclado && desdeTeclado.isConnected) { try { desdeTeclado.focus(); } catch {} }
+    };
+    document.addEventListener("keydown", alEscape, true);
+    // Abierta con teclado: el foco entra a la hoja (al tamaño actual).
+    if (desdeTeclado) setTimeout(() => { const b = sheet.querySelector(".tam-grid button.active") || sheet.querySelector(".tam-grid button"); if (b) { try { b.focus(); } catch {} } }, 0);
     sheet.addEventListener("click", (ev) => { if (ev.target === sheet) cerrar(); });
     sheet.querySelector("#hf-cerrar").onclick = cerrar;
     sheet.querySelectorAll(".tam-grid button").forEach((b) => { b.onclick = () => { cerrar(); if (escena === "mesa") cambiarEscena("fichas"); cambiarTamano(uid, Number(b.dataset.t)); }; });
@@ -2729,7 +2771,7 @@
     };
     el.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0 || escena === "mesa") return;
-      if (ev.target.closest(".invitado-x, .invitado-pantalla")) return;
+      if (ev.target.closest(".invitado-x, .invitado-pantalla, .invitado-tam")) return;
       if (!dedos.size) { z = zona(); base = rectActual(); movio = false; ultimo = null; pinzaBase = 0; modo = ev.target.classList.contains("invitado-redim") ? "redim" : "mover"; window.addEventListener("pointermove", mover); window.addEventListener("pointerup", soltar); window.addEventListener("pointercancel", soltar); }
       dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY });
       try { el.setPointerCapture(ev.pointerId); } catch {}
@@ -3886,7 +3928,7 @@
       // (cortesía o miembro), entra sola; si cuesta, se queda a un toque.
       if (me && isLive && !isOwner && sessionStorage.getItem("vr_intencion") === "entrar") {
         sessionStorage.removeItem("vr_intencion");
-        if (gratis || offer.member_until) setTimeout(() => $("btn-enter").click(), 300);
+        if (gratis || offer.member_until) setTimeout(() => entrarSolo(), 300);
       }
       // Volvió de pagar en Stripe: se confirma aquí y sigue lo que quería hacer.
       if (pagoVuelta) atenderVueltaDePago(isLive);
@@ -3910,7 +3952,10 @@
               return;
             }
             clearTimeout(confirmando); confirmando = null; mb.classList.remove("confirmando");
-            const res = await api(`/api/rooms/${slug}/membership`, { body: { price_cents: offer.membership_cents } });
+            const res = await api(`/api/rooms/${slug}/membership`, { body: { price_cents: offer.membership_cents } }).catch((err) => ({ error: err && err.message === "no_session" ? "no_session" : "red" }));
+            if (res.error === "no_session") { mb.textContent = etiquetaMb; return; }
+            // Sin respuesta no se sabe si se compró: primero se revisa, no se paga a ciegas otra vez.
+            if (res.error === "red") { mb.textContent = etiquetaMb; return toast("Se cortó la conexión y no sabemos si la membresía se compró. Antes de tocar otra vez, revisa tus transacciones en tu monedero.", 8000); }
             if (res.error === "precio_cambio") {
               offer.membership_cents = res.price_cents;
               mb.textContent = etiquetaMb = `Membresía · ${pesos(res.price_cents)} al mes, entra siempre`;
@@ -3937,6 +3982,12 @@
       $("btn-enter").style.display = "none";
       $("btn-notify").style.display = "none";
       $("btn-start").style.display = isLive ? "none" : "block";
+      if (!isLive) {
+        // Lo que trae la página es para quien visita; aquí está su dueño.
+        sub.textContent = originalSub = "Esta es tu sala. Toca para transmitir: la cámara se enciende hasta que tú lo permites, y a quienes te siguen les avisamos en cuanto salgas al aire.";
+        const letra = overlay.querySelector(".fineprint");
+        if (letra) letra.style.display = "none";
+      }
       // Ver quién está conectado (ordenado por donación) es solo del creador
       // — reusa el mismo conteo que ya tenía en el studio-bar como entrada.
       viewerCountEl.classList.add("clickable");
@@ -3951,10 +4002,34 @@
       }
     }
 
-    guarded($("btn-enter"), async () => {
-      if (!me) { try { sessionStorage.setItem("vr_intencion", "entrar"); } catch {} return requireLogin(); }
+    // Entrar. `soloGratis` es todo lo que se dispara solo (reintento por
+    // señal, volver del login): se manda `solo_gratis` y el servidor nunca
+    // cobra; si tocaría pagar contesta «requiere_pago» y aquí se regresa a la
+    // puerta con su precio, a esperar el toque de la persona.
+    let entrando = false;
+    const cancelarReintento = () => { clearTimeout(sinSenalTimer); sinSenalTimer = null; };
+    const pasePagadoVigente = () => !!(miPase && miPase.expires_at && miPase.expires_at * 1000 > Date.now());
+    async function entrar(soloGratis) {
+      // Cualquier intento (y sobre todo un toque) cancela lo que estuviera
+      // pendiente: nunca corre un reintento viejo detrás de una respuesta nueva.
+      cancelarReintento();
+      if (!soloGratis) sinSenalIntentos = 0;
+      if (!me) { if (soloGratis) return; try { sessionStorage.setItem("vr_intencion", "entrar"); } catch {} return requireLogin(); }
       beginConnecting("Verificando tu pase…");
-      const res = await api(`/api/rooms/${slug}/pass`, { body: conPrecio({ device_id: "web" }) });
+      const cuerpo = soloGratis ? { device_id: "web", solo_gratis: true } : conPrecio({ device_id: "web" });
+      const res = await api(`/api/rooms/${slug}/pass`, { body: cuerpo }).catch((err) => ({ error: err && err.message === "no_session" ? "no_session" : "red" }));
+      if (res.error === "no_session") { endConnecting(); return; }
+      if (res.error === "requiere_pago") {
+        // Ya no hay pase que cubra la entrada: no se cobró nada. A la puerta.
+        endConnecting();
+        sinSenalIntentos = 0;
+        if (res.price_cents > 0) { precioNuevo(res.price_cents); enterLabel = `Entrar · ${pesosHora()} la hora`; $("btn-enter").textContent = enterLabel; }
+        sub.textContent = `No se te cobró nada. Para entrar, toca «Entrar»${res.price_cents > 0 ? `: cuesta ${pesosHora()} la hora` : ""}.`;
+        return;
+      }
+      // Sin respuesta no se sabe si se cobró: tocar otra vez es seguro (la
+      // misma hora nunca se cobra dos veces).
+      if (res.error === "red") { endConnecting(); if (soloGratis) return; return toast("Se cortó la conexión. Toca «Entrar» otra vez: si ya se cobró tu hora, no se cobra dos veces.", 6500); }
       if (res.error === "precio_cambio") {
         endConnecting();
         precioNuevo(res.price_cents);
@@ -3964,10 +4039,33 @@
       }
       if (res.error === "saldo_insuficiente") {
         endConnecting();
+        if (soloGratis) return;
         const falta = Math.max(0, (res.price_cents || 2000) - gastableDe(me, res));
         return pagarFalta(falta, { que: "entrar", intencion: "entrar", reintentar: () => $("btn-enter").click() });
       }
       if (res.error === "sala_cerrada") { endConnecting(); return toast("La sala cerró hace un momento. No se te cobró nada."); }
+      if (res.error === "sin_senal") {
+        // Quien transmite perdió la señal: el servidor ni cobra ni da pase.
+        endConnecting();
+        // Con un pase ya pagado y vigente, reintentar no cuesta: se intenta
+        // solo unas veces, siempre con `solo_gratis`. Sin pase, se espera el toque.
+        if (pasePagadoVigente() && sinSenalIntentos < 4) {
+          sinSenalIntentos++;
+          sub.textContent = `Quien transmite perdió la señal un momento. Tu pase sigue vigente hasta las ${horaCDMX(miPase.expires_at)}: se vuelve a intentar solo, sin cobrarte.`;
+          sinSenalTimer = setTimeout(() => {
+            sinSenalTimer = null;
+            // Se revisa al momento de intentar: sigue en la puerta, nadie
+            // está entrando ya, y el pase sigue vigente.
+            if (entrando || overlay.style.display === "none" || !pasePagadoVigente()) return;
+            entrarSolo();
+          }, 7000);
+          return;
+        }
+        sinSenalIntentos = 0;
+        sub.textContent = "Quien transmite perdió la señal un momento. No se te cobró nada; vuelve a tocar en un momento.";
+        return toast("Quien transmite perdió la señal un momento. No se te cobró nada; vuelve a tocar en un momento.", 7000);
+      }
+      sinSenalIntentos = 0;
       if (res.error === "en_espera") { endConnecting(); return esperarEnLaPuerta(); }
       if (res.error === "no_paso") { endConnecting(); return noPaso(); }
       if (res.error === "not_found") { location.replace("/"); return; }
@@ -3985,7 +4083,15 @@
       else if (res.cortesia) toast("🎟️ Adentro, cortesía de la casa. Nada se graba.", 4000);
       else if (res.member) toast("🪪 Adentro como miembro, sin pagar la hora.", 4000);
       announceRelics(res.new_relics);
-    });
+    }
+    // Una sola entrada a la vez, venga del toque o de un reintento.
+    async function entrarUnaVez(soloGratis) {
+      if (entrando) return;
+      entrando = true;
+      try { await entrar(soloGratis); } finally { entrando = false; }
+    }
+    entrarSolo = () => { const be = $("btn-enter"); if (be && be.disabled) return; return entrarUnaVez(true); };
+    guarded($("btn-enter"), () => { cancelarReintento(); return entrarUnaVez(false); });
     guarded($("btn-notify"), async () => {
       if (!me) return requireLogin();
       await api(`/api/rooms/${slug}/notify-me`, { body: {} });
@@ -3994,10 +4100,19 @@
     guarded($("btn-start"), async () => {
       if (!me) return requireLogin();
       beginConnecting("Preparando tu transmisión…");
-      const res = await api(`/api/rooms/${slug}/start`, { body: {} });
-      if (res.error) { endConnecting(); return toast("No se pudo iniciar tu transmisión. Toca otra vez en un momento.", 5000); }
+      const res = await api(`/api/rooms/${slug}/start`, { body: {} }).catch((err) => ({ error: err && err.message === "no_session" ? "no_session" : "red" }));
+      if (res.error === "no_session") { endConnecting(); return; }
+      let sesionId = res.session_id;
+      if (res.error === "red") {
+        // Sin respuesta no se sabe si empezó: se le pregunta a la sala antes
+        // de afirmar nada. Si quedó abierta, se retoma desde aquí.
+        const st = await fetch(`/api/rooms/${slug}/status`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (!st || st.error) { endConnecting(); return toast("Se cortó la conexión y no pudimos confirmar si tu transmisión empezó. Toca otra vez: si ya había empezado, se retoma desde aquí.", 8000); }
+        if (!st.live_session) { endConnecting(); return toast("Se cortó la conexión y tu transmisión no empezó. Toca otra vez.", 6000); }
+        sesionId = st.live_session.id;
+      } else if (res.error) { endConnecting(); return toast("No se pudo iniciar tu transmisión. Toca otra vez en un momento.", 5000); }
       try {
-        await startPublishing(res.session_id);
+        await startPublishing(sesionId);
       } catch (err) {
         endConnecting();
         const msg = err && err.message === "sin_camara"

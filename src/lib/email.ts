@@ -4,13 +4,19 @@
 // recibo, botón— para que cada aviso se sienta hecho a mano y, aun así,
 // todos se vean de la misma familia. Regla de la casa: cada correo trae UNA
 // acción clara (botón + el mismo link en texto para copiar/reenviar).
+import type { Env } from "../env";
+import { correoDeAvisos } from "./casa";
+
 const RESEND_API = "https://api.resend.com/emails";
 // Los correos siguen saliendo de capitaltorreon.com (verificado en Resend),
 // aunque veme.la viva en veme.la desde el 19-dic-2026: la reputación de
 // envío ya está construida ahí y el plan de Resend está al tope de dominios.
 const FROM = "veme.la <hola@capitaltorreon.com>";
-/** A quién se avisa cuando algo falla por dentro (errores, correos que no salieron). */
-export const ADMIN_EMAIL = "Ricardo@superleads.mx";
+/** A quién se avisa cuando algo falla por dentro (errores, correos que no
+ *  salieron): el primero del secreto ADMIN_EMAILS (ver lib/casa.ts) o, si
+ *  falta, el buzón de la casa. Es SOLO un destinatario: para decidir quién
+ *  tiene acceso a algo se usa esAdmin(), nunca esta constante. */
+export const ADMIN_EMAIL: string = correoDeAvisos();
 
 // Dominios reservados para pruebas: a esas direcciones nunca se manda nada.
 // Un correo a "@test.local" rebota, y cada rebote le resta reputación al
@@ -84,6 +90,102 @@ export async function sendEmails(
   }
   const results = await Promise.all(reales.map((m) => sendEmail(apiKey, m)));
   return results.every(Boolean);
+}
+
+// ── Freno de los correos de error ────────────────────────────────────────
+// Un error sin manejar le avisa a la casa por correo. Sin freno, una caída de
+// la base o de Stripe manda un correo por petición y se acaba la cuota de
+// Resend (y con ella los recibos). Regla: un correo por ruta por hora, y a lo
+// más TOPE_RUTAS_POR_HORA rutas distintas por hora. Lo que se calla no se
+// pierde: queda contado en `counters` y sale en el resumen del viernes.
+// Si la base es justo lo que falla, el freno vive en la memoria de la instancia.
+const TOPE_RUTAS_POR_HORA = 10;
+export const PREFIJO_AVISOS = "aviso_error:";
+const PREFIJO_TURNOS = "aviso_turno:", PREFIJO_CUPOS = "aviso_cupo:";
+const horaActual = (): number => Math.floor(Date.now() / 3_600_000);
+/** La hora con ancho fijo, para que las llaves se ordenen como texto. */
+export const horaTexto = (hora: number): string => String(hora).padStart(7, "0");
+const frenoEnMemoria = new Map<string, number>();
+
+// "POST /api/rooms/ana-23/pass" → "POST /api/rooms/·/pass": la ruta sin lo
+// que cambia de una petición a otra (nombres de sala, ids), para que el freno
+// agrupe y no haya una llave por sala.
+export function rutaDeAviso(ruta: string): string {
+  const [metodo, ...resto] = ruta.trim().split(" ");
+  const camino = resto.length ? resto.join(" ") : "";
+  if (!camino.startsWith("/")) return ruta.trim().slice(0, 80);
+  const partes = camino.split("?")[0].split("/").filter(Boolean);
+  const fijas = partes.map((p, i) => {
+    const previo = partes[i - 1];
+    if (previo === "rooms" || previo === "recibo" || previo === "webhooks" || previo === "keys") return "·";
+    return /\d/.test(p) || p.length > 24 ? "·" : p;
+  });
+  // Un solo segmento que no es de la app es el nombre de una sala.
+  if (fijas.length === 1 && !["api", "app", "auth", "webhook", "gtm", "ceo", "unsubscribe"].includes(fijas[0])) fijas[0] = ":sala";
+  return `${metodo} /${fijas.join("/")}`.slice(0, 80);
+}
+
+/** Manda un aviso de error a la casa, con freno. `ruta` identifica de dónde
+ *  viene ("POST /api/…", "recibos", "abono de recarga"…). Devuelve true si el
+ *  correo salió; false si el freno lo calló o Resend no lo aceptó. Nunca lanza.
+ *  Tres llaves en `counters`, las tres atómicas:
+ *   · aviso_error:<hora>:<ruta>  cuántas veces falló (solo estadística);
+ *   · aviso_turno:<hora>:<ruta>  el turno de esa ruta en esa hora: lo gana un
+ *     solo INSERT, aunque lleguen cien errores a la vez;
+ *   · aviso_cupo:<hora>          los cupos de la hora: cada turno toma un
+ *     número y solo los primeros TOPE_RUTAS_POR_HORA mandan (once rutas a la
+ *     vez no se estorban: diez mandan, una no).
+ *  Si el correo no salió (Resend caído), el turno y el cupo se sueltan: el
+ *  siguiente error de esa ruta lo vuelve a intentar en vez de quedar mudo. */
+export async function avisarError(
+  env: Pick<Env, "DB" | "RESEND_API_KEY">,
+  ruta: string,
+  mail: { subject: string; html: string; text: string }
+): Promise<boolean> {
+  const hora = horaActual(), h = horaTexto(hora), llave = rutaDeAviso(ruta);
+  const turno = `${PREFIJO_TURNOS}${h}:${llave}`, cupo = `${PREFIJO_CUPOS}${h}`;
+  const sumar = "INSERT INTO counters (name, value) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value";
+  let enBase = true;
+  try {
+    await env.DB.prepare(sumar).bind(`${PREFIJO_AVISOS}${h}:${llave}`).first();
+    const gano = await env.DB.prepare("INSERT OR IGNORE INTO counters (name, value) VALUES (?, 1)").bind(turno).run();
+    if (!gano.meta.changes) return false;
+    const numero = await env.DB.prepare(sumar).bind(cupo).first<{ value: number }>();
+    if ((numero?.value ?? 1) > TOPE_RUTAS_POR_HORA) return false;
+  } catch (err) {
+    console.error("freno de avisos (base)", err);
+    enBase = false;
+    if (frenoEnMemoria.get(llave) === hora) return false;
+    if (frenoEnMemoria.size > 200) frenoEnMemoria.clear();
+    if ([...frenoEnMemoria.values()].filter((x) => x === hora).length >= TOPE_RUTAS_POR_HORA) return false;
+    frenoEnMemoria.set(llave, hora);
+  }
+  const salio = await sendEmail(env.RESEND_API_KEY, { to: ADMIN_EMAIL, ...mail }).catch(() => false);
+  if (!salio) {
+    if (enBase) {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM counters WHERE name = ?").bind(turno),
+        env.DB.prepare("UPDATE counters SET value = value - 1 WHERE name = ? AND value > 0").bind(cupo),
+      ]).catch((err) => console.error("freno de avisos (soltar turno)", err));
+    } else frenoEnMemoria.delete(llave);
+  }
+  return salio;
+}
+
+/** Cuántos errores hubo por ruta en los últimos `dias` (para el resumen semanal). */
+export async function erroresRecientes(env: Pick<Env, "DB">, dias = 7): Promise<{ ruta: string; veces: number }[]> {
+  const desde = PREFIJO_AVISOS + horaTexto(horaActual() - dias * 24);
+  const r = await env.DB.prepare(
+    "SELECT substr(name, ?) AS ruta, SUM(value) AS veces FROM counters WHERE name >= ? AND name < ? GROUP BY ruta ORDER BY veces DESC LIMIT 20"
+  ).bind(PREFIJO_AVISOS.length + 9, desde, PREFIJO_AVISOS.slice(0, -1) + ";").all<{ ruta: string; veces: number }>();
+  return r.results;
+}
+
+/** Borra las cuentas, turnos y cupos de errores de más de `dias` (cron del viernes). */
+export async function limpiarAvisos(env: Pick<Env, "DB">, dias = 14): Promise<void> {
+  const corte = horaTexto(horaActual() - dias * 24);
+  await env.DB.batch([PREFIJO_AVISOS, PREFIJO_TURNOS, PREFIJO_CUPOS].map((prefijo) =>
+    env.DB.prepare("DELETE FROM counters WHERE name >= ? AND name < ?").bind(prefijo, prefijo + corte)));
 }
 
 export function escapeHtml(input: string): string {

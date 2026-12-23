@@ -33,8 +33,21 @@ export async function createRoom(ownerId: string, slug?: string): Promise<{ id: 
   return { id, slug: roomSlug };
 }
 
-export async function createLiveSession(roomId: string): Promise<string> {
+/** Una transmisión en vivo CON señal: la sesión en la base y, en la sala (el
+ *  Durable Object), el creador ya publicando. Es lo que /pass exige antes de
+ *  cobrar. Con `senal: false` queda como cuando el creador tocó «Transmitir»
+ *  y todavía no publica video. */
+export async function createLiveSession(roomId: string, opts: { senal?: boolean } = {}): Promise<string> {
   const id = newId("sess");
   await env.DB.prepare("INSERT INTO sessions (id, room_id, status) VALUES (?, ?, 'live')").bind(id, roomId).run();
+  if (opts.senal !== false) await darSenal(roomId, id);
   return id;
+}
+
+/** Deja la sala como si el creador ya estuviera publicando su video. */
+export async function darSenal(roomId: string, sessionId: string): Promise<void> {
+  const ns = (env as unknown as { ROOM_DO: DurableObjectNamespace }).ROOM_DO;
+  const stub = ns.get(ns.idFromName(roomId));
+  await stub.fetch("https://do/start", { method: "POST", body: JSON.stringify({ sessionId }) });
+  await stub.fetch("https://do/set-sfu-session", { method: "POST", body: JSON.stringify({ sessionId, sfuSessionId: `sfu_${sessionId}`, tracks: [{ mid: "0", trackName: "audio" }, { mid: "1", trackName: "video" }] }) });
 }

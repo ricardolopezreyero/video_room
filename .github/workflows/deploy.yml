@@ -3,6 +3,9 @@ name: Deploy Video Room
 on:
   push:
     branches: [main]
+  # También a mano (pestaña Actions → «Run workflow»): para volver a publicar
+  # sin tener que inventar un commit.
+  workflow_dispatch:
 
 # Un despliegue a la vez y en orden: si llegan dos pushes seguidos, el
 # segundo espera a que termine el primero (no lo corta a la mitad) y nunca
@@ -13,12 +16,15 @@ concurrency:
 
 jobs:
   deploy:
+    # A producción solo se publica main. Una corrida a mano desde otra rama
+    # (el botón deja elegirla) no hace nada: ni migra ni publica.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - run: npm ci
       - run: npx tsc --noEmit
       # Las pruebas corren contra Miniflare local, no contra servicios reales
@@ -35,9 +41,48 @@ jobs:
           CALLS_APP_ID=ci-placeholder
           CALLS_APP_TOKEN=ci-placeholder
           RESEND_API_KEY=ci-placeholder
+          ADMIN_EMAILS=maestro@ingenieriadigital.mx,admin@superleads.mx,admin.personal@example.com
+          EQUIPO_EMAILS=equipo1@superleads.mx,equipo2@superleads.mx,equipo3@superleads.mx
+          CORTESIA_EMAILS=cortesia@example.com
           EOF
       - run: npm test
-      - run: npx wrangler deploy
+      # Los correos de la casa ya no viven en el código: son secretos del
+      # worker. Sin ellos nadie administra y a las cuentas de cortesía se les
+      # cobraría la entrada, así que no se publica si falta alguno. Solo se
+      # miran los NOMBRES; los valores nunca se leen ni se imprimen. Si el
+      # token no alcanza para listar secretos, se avisa y se sigue.
+      - name: Comprobar que existen los secretos de la casa
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! nombres=$(npx wrangler secret list --format json 2>/dev/null | node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{const l=JSON.parse(t);if(!Array.isArray(l))process.exit(1);console.log(l.map(s=>s.name).join("\n"))})'); then
+            echo "::warning title=Secretos de la casa::No se pudo listar los secretos del worker (¿el token no tiene ese permiso?). No se comprobó que existan ADMIN_EMAILS, EQUIPO_EMAILS y CORTESIA_EMAILS; el deploy sigue."
+            exit 0
+          fi
+          faltan=""
+          for s in ADMIN_EMAILS EQUIPO_EMAILS CORTESIA_EMAILS; do
+            echo "$nombres" | grep -qx "$s" || faltan="$faltan $s"
+          done
+          if [ -n "$faltan" ]; then
+            echo "::error title=Faltan secretos de la casa::Al worker le faltan:$faltan. NO se publicó nada. Cárgalos con «npx wrangler secret put NOMBRE» (ver README, sección «Emergencia») y vuelve a correr este workflow."
+            exit 1
+          fi
+          echo "Los tres secretos de la casa existen."
+      # El esquema va ANTES que el código: nunca se publica una versión que
+      # espera tablas o columnas que la base todavía no tiene. Si este paso
+      # falla, el deploy se detiene aquí y producción se queda como estaba.
+      - name: Aplicar migraciones de D1 (antes de publicar)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npx wrangler d1 migrations apply video-room-db --remote; then
+            echo "::error title=Migraciones de D1::No se pudieron aplicar las migraciones a la base de producción. NO se publicó nada: veme.la sigue con la versión anterior. Causa más común: el token CLOUDFLARE_API_TOKEN no tiene el permiso «D1: Edit» (se agrega en el panel de Cloudflare → My Profile → API Tokens). También puede ser una migración con error: revisa el registro de este paso. Ver README, sección «Emergencia»."
+            exit 1
+          fi
+      - name: Publicar el worker
+        run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

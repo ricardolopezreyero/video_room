@@ -26,7 +26,7 @@ describe("proyecciones", () => {
   });
 
   it("el equipo la ve dentro del Go-to-market, con el modelo y lo real de la aplicación", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx");
     const r = await pedir("/gtm", ricardo);
     expect(r.status).toBe(200);
     expect(r.headers.get("x-robots-tag")).toBe("noindex");

@@ -24,7 +24,19 @@
   function tarjeta(el, avisar) {
     if (!el) return;
     avisar = avisar || function () {};
-    fetch("/api/cuenta/heredable").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    // Sin sesión el cuadro no aplica y se esconde. Cualquier otra falla (sin
+    // red, el servidor) se dice y se ofrece volver a cargar: el cuadro no
+    // desaparece en silencio.
+    var fallo = function () {
+      el.hidden = false;
+      el.innerHTML = '<div class="label">Tu sala es heredable</div><p class="muted" role="alert">No se pudo cargar. Lo que tenías puesto (tu heredero o un traspaso) sigue igual.</p><button type="button" class="btn-ghost small" data-otra>Cargar otra vez</button>';
+      el.querySelector("[data-otra]").onclick = function () { el.innerHTML = '<div class="label">Tu sala es heredable</div><p class="muted">Cargando…</p>'; tarjeta(el, avisar); };
+    };
+    fetch("/api/cuenta/heredable").then(function (r) {
+      if (r.status === 401) return null;
+      if (!r.ok) throw new Error("heredable " + r.status);
+      return r.json();
+    }).then(function (d) {
       if (!d) { el.hidden = true; return; }
       var link = host + "/" + (d.sala || "");
       var ofrecen = (d.me_ofrecen || []).map(function (o) {
@@ -82,15 +94,20 @@
       var tr = el.querySelector('[data-que="traspaso"]');
       tr.onsubmit = function (e) {
         e.preventDefault(); var i = this.querySelector("input"); if (ocupado || !i || !i.value.trim()) return;
-        if (!confirm("¿Pasar tu sala " + link + " a " + i.value.trim() + "?\n\nCuando acepte, el link y su historia serán suyos y tú tendrás una sala nueva. Tu dinero se queda contigo.")) return;
-        hacer("/api/cuenta/traspaso", json("POST", { email: i.value.trim() }), "📨 Le mandamos la invitación.");
+        var para = i.value.trim();
+        var texto = "Cuando acepte, el link y su historia serán suyos y tú tendrás una sala nueva. Tu dinero se queda contigo.";
+        // Se pregunta en la hoja de la app (hoja.js); si no está, con la del navegador.
+        (window.Hoja ? window.Hoja.confirmar({ titulo: "¿Pasar tu sala " + link + " a " + para + "?", texto: texto, si: "Pasar mi sala", no: "Cancelar" })
+          : Promise.resolve(window.confirm("¿Pasar tu sala " + link + " a " + para + "?\n\n" + texto))).then(function (si) {
+          if (si) hacer("/api/cuenta/traspaso", json("POST", { email: para }), "📨 Le mandamos la invitación.");
+        });
       };
       var cancelar = el.querySelector("[data-cancelar]");
       if (cancelar) cancelar.onclick = function () { hacer("/api/cuenta/traspaso", { method: "DELETE" }, "Invitación cancelada."); };
       el.querySelectorAll("[data-pedir]").forEach(function (b) {
         b.onclick = function () { hacer("/api/cuenta/herencia/" + encodeURIComponent(b.dataset.pedir), json("POST"), "Le avisamos al dueño. Si en " + d.reglas.dias_aviso + " días no entra, la sala será tuya."); };
       });
-    }).catch(function () { el.hidden = true; });
+    }).catch(fallo);
   }
 
   window.Heredable = { tarjeta: tarjeta };

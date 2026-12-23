@@ -23,7 +23,7 @@ describe("candidatos", () => {
   });
 
   it("el equipo recibe la búsqueda aparte de las fichas, y las principales van primero y en orden", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx");
     await sembrar("ceo-meta", "meta", 0, { titulo: "Quién debería dirigir", rasgos: ["Ambición", "Método"] });
     await sembrar("ceo-banca-uno", "banca", 6, { nombre: "Reserva Uno", por_que_no: "Todavía no." });
     await sembrar("ceo-dos", "top", 2, { nombre: "Segunda Persona", rasgos: { Ambición: [3, "se ve"], Método: [1, "falta"] } });
@@ -40,7 +40,7 @@ describe("candidatos", () => {
   });
 
   it("estado y notas se guardan con quién y cuándo, y los ve todo el equipo", async () => {
-    const ricardo = await conCorreo("ricardo@superleads.mx"), yudiel = await conCorreo("yudiel@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx"), yudiel = await conCorreo("equipo1@superleads.mx");
     await sembrar("ceo-mover", "top", 3, { nombre: "Persona Que Se Mueve" });
     await sembrar("ceo-meta-2", "meta", 0, {});
     expect((await pedir("/api/gtm/candidatos/ceo-mover", ricardo, { estado: "contratado_ya" })).status).toBe(400);
@@ -48,7 +48,7 @@ describe("candidatos", () => {
     expect((await pedir("/api/gtm/candidatos/ceo-meta-2", ricardo, { estado: "contactado" })).status).toBe(404);
     const r = await pedir("/api/gtm/candidatos/ceo-mover", ricardo, { estado: "contactado" });
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ ok: true, estado: "contactado", notas: "", updated_por: "ricardo@superleads.mx" });
+    expect(await r.json()).toMatchObject({ ok: true, estado: "contactado", notas: "", updated_por: "admin@superleads.mx" });
     // Las notas no pisan el estado, y al revés.
     await pedir("/api/gtm/candidatos/ceo-mover", yudiel, { notas: "Le escribí el lunes. " + "x".repeat(5000) });
     const j = await (await pedir("/api/gtm/candidatos", ricardo)).json<{ fichas: { id: string; estado: string; notas: string; updated_por: string }[] }>();
@@ -56,18 +56,18 @@ describe("candidatos", () => {
     expect(f.estado).toBe("contactado");
     expect(f.notas.startsWith("Le escribí el lunes.")).toBe(true);
     expect(f.notas.length).toBe(4000);
-    expect(f.updated_por).toBe("yudiel@superleads.mx");
+    expect(f.updated_por).toBe("equipo1@superleads.mx");
   });
 
   it("el equipo puede agregar a alguien: entra a la banca, y la liga solo puede ser http(s)", async () => {
-    const victor = await conCorreo("victor@superleads.mx");
+    const victor = await conCorreo("equipo2@superleads.mx");
     expect(await (await pedir("/api/gtm/candidatos", victor, { nombre: "Al" })).json()).toMatchObject({ error: "falta_nombre" });
     expect(await (await pedir("/api/gtm/candidatos", victor, { nombre: "Persona Rara", liga: "javascript:alert(1)" })).json()).toMatchObject({ error: "liga_invalida" });
     expect((await pedir("/api/gtm/candidatos", victor, { nombre: "Persona Rara", liga: 'https://x.test/"onmouseover="x' })).status).toBe(400);
     const r = await pedir("/api/gtm/candidatos", victor, { nombre: "  Persona Encontrada ", liga: "https://example.com/in/encontrada", titular: "Abre ciudades", ciudad: "Torreón", porque: "Vendió uno por uno." });
     expect(r.status).toBe(200);
     const { ficha } = await r.json<{ ficha: { id: string; grupo: string; nombre: string; agregado_por: string; resumen: string } }>();
-    expect(ficha).toMatchObject({ grupo: "banca", nombre: "Persona Encontrada", agregado_por: "victor@superleads.mx", resumen: "Vendió uno por uno." });
+    expect(ficha).toMatchObject({ grupo: "banca", nombre: "Persona Encontrada", agregado_por: "equipo2@superleads.mx", resumen: "Vendió uno por uno." });
     expect(ficha.id.startsWith("cand_")).toBe(true);
     const j = await (await pedir("/api/gtm/candidatos", victor)).json<{ fichas: { id: string; liga: string }[] }>();
     expect(j.fichas.find((f) => f.id === ficha.id)?.liga).toBe("https://example.com/in/encontrada");
@@ -77,7 +77,7 @@ describe("candidatos", () => {
     const r = await pedir("/candidatos");
     expect(r.status).toBe(302);
     expect(r.headers.get("Location")).toBe("/gtm#candidatos");
-    const ricardo = await conCorreo("ricardo@superleads.mx");
+    const ricardo = await conCorreo("admin@superleads.mx");
     await sembrar("ceo-no-en-html", "top", 1, { nombre: "Persona Que No Va En El HTML" });
     const html = await (await pedir("/gtm", ricardo)).text();
     expect(html).toContain('data-tab="candidatos"');

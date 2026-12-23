@@ -88,9 +88,15 @@
       el.querySelectorAll("[data-todo]").forEach(function (b) {
         b.onclick = function () {
           var on = b.dataset.todo === "1";
-          if (on && !confirm("¿Abrir tu sala a todos los buscadores y a todas las IA?\n\nCualquiera podrá encontrarla buscando tu nombre o tu tema.")) return;
-          el.querySelectorAll(".tx-logo input").forEach(function (i) { i.checked = on; if (on) abierta.add(i.value); else abierta.delete(i.value); });
-          guardar();
+          var poner = function () {
+            el.querySelectorAll(".tx-logo input").forEach(function (i) { i.checked = on; if (on) abierta.add(i.value); else abierta.delete(i.value); });
+            guardar();
+          };
+          if (!on) return poner();
+          // Abrir a todos se pregunta en la hoja de la app (hoja.js); si no está, con la del navegador.
+          var texto = "Cualquiera podrá encontrarla buscando tu nombre o tu tema.";
+          (window.Hoja ? window.Hoja.confirmar({ titulo: "¿Abrir tu sala a todos los buscadores y a todas las IA?", texto: texto, si: "Abrir a todos", no: "Cancelar" })
+            : Promise.resolve(window.confirm("¿Abrir tu sala a todos los buscadores y a todas las IA?\n\n" + texto))).then(function (si) { if (si) poner(); });
         };
       });
     }).catch(function () { el.innerHTML = '<p class="muted">No se pudo cargar. Intenta de nuevo.</p>'; });
