@@ -10,17 +10,20 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
 <script>
-// RLR · Tu foto y tu nombre al día: una vez al día, antes de pintar, se pasa
-// en silencio por la casa (login.capitaltorreon.com, ?callado=1). Con sesión
-// regresa con el pase y el servidor revisa si tu foto de Google cambió; sin
-// sesión regresa igual, sin pantalla de entrar. Ver src/lib/fotos.ts.
+// RLR · El pase de la casa dura 30 días y aquí no se puede renovar en un marco
+// oculto (es otro dominio). Si ya no hay pase, a lo más una vez cada 30 días y
+// antes de pintar, se pasa en silencio por la casa (?callado=1): con sesión
+// regresa con uno nuevo; sin sesión regresa igual, sin pantalla de entrar. La
+// foto de cada día la refresca puente-login.js por detrás, sin moverte.
 (function () {
   var _k = "eye", _rev = 181218;
   try {
     if (!/(^|; )vr_ok=1/.test(document.cookie) || location.hash || /[?&](recarga|connect|volver)=/.test(location.search)) return;
-    var t = +localStorage.getItem("vr_foto_revisada") || 0;
-    if (Date.now() - t < 864e5) return;
-    localStorage.setItem("vr_foto_revisada", String(Date.now()));
+    var p = (localStorage.getItem("ct_sesion") || "").split(".")[1];
+    if (p) { try { if (JSON.parse(atob(p.replace(/-/g, "+").replace(/_/g, "/"))).exp > Date.now() / 1000) return; } catch (e) {} }
+    var t = +localStorage.getItem("vr_casa_revisada") || 0;
+    if (Date.now() - t < 30 * 864e5) return;
+    localStorage.setItem("vr_casa_revisada", String(Date.now()));
     location.replace("/login?callado=1&next=" + encodeURIComponent(location.pathname + location.search));
   } catch (e) {}
 })();

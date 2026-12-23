@@ -16,6 +16,10 @@
 //  - la sesión cambió en OTRA pestaña → esta se entera (aviso entre pestañas
 //    o al volver a ella), suelta lo que guardaba de la cuenta anterior y se
 //    recarga.
+//  - tu cara al instante: el servidor deja tu nombre y la liga de tu foto en la
+//    cookie `vr_yo`. Con ella se pinta la esquina antes de que llegue login.js,
+//    y se sigue viendo aunque el pase de la casa ya no esté en este navegador.
+//  - una vez al día, por detrás, se revisa si tu foto cambió (POST /auth/foto).
 // Regla que no se rompe: NUNCA un ciclo de recargas. Solo se recarga cuando
 // lo que se ve después (las cookies) ya quedó como debe, de modo que la
 // página siguiente no tenga nada que cambiar; y además hay un tope por
@@ -50,6 +54,23 @@
   }
   // "" = sin sesión · "?" = hay sesión pero no consta de quién · o la cuenta.
   function identidad() { return tieneVr() ? (cuentaDeLaSesion() || "?") : ""; }
+  // Nombre y foto, de la cookie `vr_yo` (solo mientras haya sesión aquí).
+  function yo() {
+    var m = tieneVr() && /(?:^|; )vr_yo=([^;]+)/.exec(document.cookie), sub = m && cuentaDeLaSesion();
+    if (!sub) return null;
+    try { var d = JSON.parse(decodeURIComponent(m[1])); return { sub: sub, name: String(d.n || ""), picture: /^https:\/\//.test(d.f || "") ? d.f : "" }; } catch (e) { return null; }
+  }
+  window.LoginCTYo = yo; // login.js la usa para la esquina y su menú
+  function pintarEsquina() {
+    var q = yo(); if (!q || !q.picture) return;
+    document.querySelectorAll('[data-login-ct=""]').forEach(function (el) {
+      if (el.firstChild) return;
+      var im = new Image(42, 42); im.alt = ""; im.src = q.picture; im.onerror = function () { im.remove(); };
+      im.style.cssText = "display:block;width:42px;height:42px;border-radius:50%;object-fit:cover;background:#e9eaee;box-shadow:0 0 0 2px #fff,0 6px 16px #0007,0 1px 3px #0005";
+      el.appendChild(im);
+    });
+  }
+  pintarEsquina();
   // De quién es lo que ESTA pestaña tiene guardado (sessionStorage es por pestaña).
   var LLAVE_PESTANA = "vr_pestana_de";
   function marca() { try { return sessionStorage.getItem(LLAVE_PESTANA) || ""; } catch (e) { return ""; } }
@@ -94,6 +115,26 @@
     if (a) location.replace(a); else location.reload();
     return true;
   }
+  // Entrar regresa por /app/entrar: ahí se abre la sesión y luego se carga, una
+  // sola vez, la página a la que la persona iba.
+  function adoptar() {
+    if (!window.LoginCT || LoginCT.vr) return;
+    LoginCT.vr = true;
+    LoginCT.entrar = function (elegir) {
+      location.href = "https://login.capitaltorreon.com/?volver=" + encodeURIComponent(location.origin + "/app/entrar?a=" + encodeURIComponent(location.pathname + location.search)) + (elegir ? "&elegir=1" : "");
+    };
+  }
+  document.addEventListener("DOMContentLoaded", adoptar);
+  // La foto al día: una vez al día y sin mover a la persona. Si la casa no
+  // contesta, se vuelve a intentar en la página siguiente.
+  function fotoAlDia(pase) {
+    try { if (Date.now() - (+localStorage.getItem("vr_foto_revisada") || 0) < 864e5) return; } catch (e) { return; }
+    fetch("/auth/foto", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pase: pase }) }).then(function (r) {
+      if (!r.ok) return;
+      try { localStorage.setItem("vr_foto_revisada", String(Date.now())); } catch (e) {}
+      return r.json().then(function (j) { if (j.cambio) document.querySelectorAll("[data-login-ct]").forEach(function (el) { LoginCT.montar(el); }); });
+    }).catch(function () {});
+  }
   var destinoHome = function (nuevo) { return nuevo ? "/app/bienvenida" : "/app/monedero"; };
 
   // ── Esta pestaña contra la sesión del navegador ────────────────────────
@@ -134,7 +175,8 @@
     // Misma cuenta comprobada (o un pase que no dice de quién es, con sesión).
     if (vr && (!delPase || antes === delPase)) {
       if (antes) ponerMarca(antes);
-      if (esHome && !params.has("ver")) navegar(destinoHome(false));
+      if (esHome && !params.has("ver") && navegar(destinoHome(false))) return;
+      if (antes) fotoAlDia(pase);
       return;
     }
     // No hay sesión, o no consta que sea de la cuenta del pase: se pide.
@@ -188,6 +230,7 @@
 
   function listo() {
     if (!window.LoginCT) { setTimeout(listo, 60); return; }
+    adoptar();
     sincronizar();
     try { LoginCT.al(function () { sincronizar(); }); } catch (e) {}
   }

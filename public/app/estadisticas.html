@@ -298,7 +298,7 @@ async function load() {
   try {
     res = await fetch('/api/stats/deep?' + q);
     if (mio !== turno) return;
-    if (res.status === 401) { cargando = false; c.innerHTML = '<p class="muted">Necesitas ingresar.</p><a href="/login"><button class="btn-primary">Ingresar con Google</button></a>'; return; }
+    if (res.status === 401) { cargando = false; c.innerHTML = '<p class="muted">Necesitas ingresar.</p><a href="/login?next=/app/estadisticas"><button class="btn-primary">Ingresar con Google</button></a>'; return; }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     j = await res.json();
   } catch {

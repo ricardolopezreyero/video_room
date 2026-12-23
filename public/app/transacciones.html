@@ -238,7 +238,7 @@ async function main() {
   const res = await fetch('/api/wallet/me');
   const content = document.getElementById('content');
   if (!res.ok) {
-    content.innerHTML = '<p class="muted">Necesitas ingresar.</p><a href="/login"><button class="btn-primary">Ingresar con Google</button></a>';
+    content.innerHTML = '<p class="muted">Necesitas ingresar.</p><a href="/login?next=/app/transacciones"><button class="btn-primary">Ingresar con Google</button></a>';
     return;
   }
   const me = await res.json();

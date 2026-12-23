@@ -15,13 +15,27 @@
 //      foto nueva, la liga es otra y el navegador trae la nueva.
 // Si algo falla (Google no responde, no hay R2), se queda la liga de Google:
 // nunca estorba el ingreso.
+//
+// Hay cuentas de empresa (Workspace) con foto a las que Google no se la pone en
+// la entrada: para ellas la casa guarda su propia copia en
+// login.capitaltorreon.com/foto/<id>.jpg, y también se acepta aquí. Y cuando lo
+// que Google manda es el muñequito azul de «sin foto», no se guarda como si
+// fuera la cara de alguien: se queda la foto que había o, si no había, la inicial.
 import type { Env } from "../env";
 
 const DE_GOOGLE = /^https:\/\/[a-z0-9.-]+\.(googleusercontent|ggpht)\.com\//i;
+const DE_LA_CASA = /^https:\/\/login\.capitaltorreon\.com\/foto\/[0-9a-f]{32}\.jpg$/;
+/** La huella del muñequito de Google (512 px): no es la foto de nadie. */
+const SIN_CARA = new Set(["46db53ad2b49"]);
 export const RUTA_FOTO = "/foto-perfil";
 
 export function esDeGoogle(url: string | null | undefined): boolean {
   return !!url && DE_GOOGLE.test(url);
+}
+
+/** ¿Es una foto que se puede copiar? Solo las de Google y las de la casa. */
+export function seCopia(url: string | null | undefined): boolean {
+  return esDeGoogle(url) || (!!url && DE_LA_CASA.test(url));
 }
 
 /** La liga de Google en tamaño grande (las de perfil traen «=s96-c»). */
@@ -34,13 +48,14 @@ async function huella(datos: ArrayBuffer): Promise<string> {
   return Array.from(h.slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Copia la foto de Google si cambió. Devuelve la liga nueva, o null si no hizo nada. */
+/** Copia la foto (de Google o de la casa) si cambió. Devuelve la liga nueva, o null si no hizo nada. */
 export async function guardarFotoDeGoogle(env: Env, userId: string, deGoogle: string | null | undefined): Promise<string | null> {
-  if (!env.MEDIOS || !esDeGoogle(deGoogle)) return null;
+  if (!env.MEDIOS || !seCopia(deGoogle)) return null;
   const u = await env.DB.prepare("SELECT avatar_url, avatar_google FROM users WHERE id = ?").bind(userId).first<{ avatar_url: string | null; avatar_google: string | null }>();
   if (!u) return null;
   const yaEsNuestra = (u.avatar_url || "").includes(`${RUTA_FOTO}/${userId}/`);
-  if (yaEsNuestra && u.avatar_google === deGoogle) return null;
+  // Ya se copió, o ya se vio que era el muñequito (avatar_url quedó vacío).
+  if (u.avatar_google === deGoogle && (yaEsNuestra || !u.avatar_url)) return null;
   try {
     const r = await fetch(enGrande(deGoogle!), { headers: { Accept: "image/*" } });
     const tipo = r.headers.get("Content-Type") || "";
@@ -50,6 +65,11 @@ export async function guardarFotoDeGoogle(env: Env, userId: string, deGoogle: st
     const datos = await r.arrayBuffer();
     if (datos.byteLength < 100 || datos.byteLength > 3_000_000) return null;
     const h = await huella(datos);
+    if (SIN_CARA.has(h)) {
+      const conservar = yaEsNuestra && ![...SIN_CARA].some((x) => u.avatar_url!.includes(`/${x}.`));
+      await env.DB.prepare("UPDATE users SET avatar_url = ?, avatar_google = ? WHERE id = ?").bind(conservar ? u.avatar_url : null, deGoogle, userId).run();
+      return null;
+    }
     await env.MEDIOS.put(`avatares/${userId}/${h}.jpg`, datos, { httpMetadata: { contentType: tipo } });
     const nueva = `${env.APP_URL}${RUTA_FOTO}/${userId}/${h}.jpg`;
     await env.DB.prepare("UPDATE users SET avatar_url = ?, avatar_google = ? WHERE id = ?").bind(nueva, deGoogle, userId).run();
