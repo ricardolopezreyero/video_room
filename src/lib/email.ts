@@ -30,7 +30,7 @@ export function sePuedeEnviar(apiKey: string, to: string): boolean {
 
 export async function sendEmail(
   apiKey: string,
-  params: { to: string; subject: string; html: string; text: string; unsubscribeUrl?: string; scheduledAt?: number }
+  params: { to: string; subject: string; html: string; text: string; unsubscribeUrl?: string; scheduledAt?: number; /** El mismo correo pedido dos veces con esta llave sale una sola (Resend la recuerda 24 h). */ llaveUnica?: string }
 ): Promise<boolean> {
   if (!sePuedeEnviar(apiKey, params.to)) return false;
   try {
@@ -39,6 +39,7 @@ export async function sendEmail(
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        ...(params.llaveUnica ? { "Idempotency-Key": params.llaveUnica } : {}),
       },
       body: JSON.stringify({
         from: FROM,
@@ -310,7 +311,7 @@ interface ShellOpts {
   bodyHtml: string;
   stats?: Stat[];
   details?: Detail[];
-  /** Funciones explicadas con su captura real (las cartas de bienvenida). */
+  /** Funciones explicadas con su captura real (lo usan los correos que enseñan algo). */
   funciones?: Funcion[];
   funcionesTitulo?: string;
   ctaLabel: string;

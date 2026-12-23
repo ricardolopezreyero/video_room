@@ -4,8 +4,7 @@ import { signSession, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from "../lib/ses
 import { newId, type User } from "../lib/db";
 import { nextAvailableSlug } from "../lib/slugs";
 import { readUtmCookie } from "../lib/utm";
-import { sendEmail } from "../lib/email";
-import { cartaUno } from "../lib/cartas";
+import { empezarSerie } from "../lib/serie";
 import type { Env } from "../env";
 import { verificarPase } from "../lib/verificar-ct";
 import { currentUser, ponerSesion, quitarSesion } from "../lib/current-user";
@@ -113,7 +112,6 @@ async function entrarConPerfil(c: Context<{ Bindings: Env }>, profile: Perfil): 
     // Toda cuenta nueva recibe su sala con URL numérica desde el primer login.
     // Cuenta, sala y onboarding van en un solo batch: o queda todo o nada (si
     // fallara a medias, el siguiente login vería la cuenta y nunca su sala).
-    // guias = 0: las dos guías (qué puedes hacer y cómo) salen a las 12 y 36 h (lib/guias.ts).
     const slug = await nextAvailableSlug(c.env.DB);
     await c.env.DB.batch([
       c.env.DB.prepare(
@@ -124,20 +122,7 @@ async function entrarConPerfil(c: Context<{ Bindings: Env }>, profile: Perfil): 
         utm.utm_source ?? null, utm.utm_medium ?? null, utm.utm_campaign ?? null
       ),
       c.env.DB.prepare("INSERT INTO rooms (id, owner_id, slug, title) VALUES (?, ?, ?, ?)").bind(newId("room"), userId, slug, profile.name),
-      c.env.DB.prepare("UPDATE users SET cartas = 1, guias = 0 WHERE id = ?").bind(userId),
     ]);
-
-    // Carta 1 de 3, al terminar el onboarding: su link ya existe. La 2 y la 3
-    // las programa el cron (lib/cartas.ts). Si Resend falla, el alta sigue
-    // igual: nunca debe estorbar el login.
-    try {
-      await sendEmail(c.env.RESEND_API_KEY, {
-        to: profile.email,
-        ...cartaUno({ appUrl: c.env.APP_URL, name: profile.name, avatarUrl: profile.picture || null, roomUrl: `${c.env.APP_URL}/${slug}` }),
-      });
-    } catch (err) {
-      console.error("cartaUno", err);
-    }
   }
   // La copia de la foto solo se espera un momento (y solo hay algo que esperar
   // la primera vez o cuando cambió): así la persona llega ya con su cara. Si
@@ -147,6 +132,9 @@ async function entrarConPerfil(c: Context<{ Bindings: Env }>, profile: Perfil): 
     afterResponse(c, copia);
     await Promise.race([copia.catch(() => null), new Promise((ok) => setTimeout(ok, 2500))]);
   }
+  // Los doce correos (lib/serie.ts): el 1 sale ahora, una sola vez por persona,
+  // sea cuenta nueva o de antes. Va después de responder: nunca estorba entrar.
+  afterResponse(c, empezarSerie(c.env, userId));
   const u = await c.env.DB.prepare("SELECT avatar_url FROM users WHERE id = ?").bind(userId).first<{ avatar_url: string | null }>();
   return { userId, isNewUser, yo: { name: profile.name, avatar_url: u?.avatar_url ?? null } };
 }

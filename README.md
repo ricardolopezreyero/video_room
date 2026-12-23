@@ -1105,35 +1105,49 @@ previa de la propia persona: monedero → «Ver cómo se vería mi corte semanal
 (`GET /api/wallet/corte?html=1`). Para probar el envío a mano:
 `enviarCortesSemanales(env, hasta)`.
 
-**Tres cartas de bienvenida** (`src/lib/cartas.ts`), firmadas por el fundador.
-Cada una es una carta y, abajo, tres o cuatro funciones explicadas con su
-captura real: 1 · al terminar el onboarding (el alta), tus herramientas: tu
-link, tu precio, la puerta que ve tu gente; 2 · a las 24 horas exactas, dar:
-materiales, avisar que ya empiezas, en qué minuto se va la gente, membresía;
-3 · a las 48 horas exactas, recibir: tus números, tus logros, retirar a tu
-banco. La 1 sale en el alta y reemplazó al correo de bienvenida. La 2 y la 3
-las programa el cron de cada media hora en Resend (`scheduled_at`) para el
-segundo exacto, así que quien apaga «Tres cartas de bienvenida» deja de
-recibirlas hasta media hora antes. `users.cartas` dice cuántas van; las
-cuentas que ya existían quedaron en 3 y no reciben la serie. Las capturas
-viven en `public/correos/` y salen de una sala de ejemplo con datos
-inventados; cada carta lo dice al pie.
+**Los doce correos** (`src/lib/serie.ts`). A cada persona que entra, una sola
+vez: el 1 sale en ese momento y los otros once, uno al día, a las 3:33 pm de
+Ciudad de México, caiga el día que caiga. Reemplazaron (23-dic-2026) a las tres
+cartas y las dos guías. Los escribe CapitalTorreon, que creó veme.la, con la
+firma de Ricardo López Reyero. El orden: publica tu link · se acabó el pretexto
+· ocho formas de ganar · dónde va tu link · vender en vivo · clases · sesiones ·
+prácticas · dar · recibir · mismo día, misma hora · más intensidad. Cada uno
+trae su diseño del kit, una tarea para hoy y el texto para publicarlo. Las
+cuentas son aritmética y lo dicen; nunca prometen ganancia.
+
+- `users.serie` = cuántos van (NULL = no ha empezado); `users.serie_sigue` =
+  cuándo toca el siguiente. Las cuentas de antes empiezan la próxima vez que
+  entren.
+- El cron de cada media hora los programa a las 3:30 en Resend para las 3:33.
+  Nunca salen dos el mismo día: si algo falla, la serie se recorre un día.
+- Se apaga con un toque desde el propio correo (`List-Unsubscribe`, token con
+  `serie` en lugar de sala) o en «Correos». La clave sigue siendo `cartas`:
+  quien ya las había apagado tampoco recibe la serie.
+- Las capturas de `public/correos/` se quedan: las usan los correos ya enviados.
 
 Revisión del 10-oct-2026: todos los textos de dinero dicen «4 de cada 5
 pesos» en la puerta, «te llegó completo» en los envíos y «lo ganado también se
 gasta adentro» en vez de «balance de creador».
 
 
-### Dos guías: qué puedes hacer y cómo se hace (`src/lib/guias.ts`)
+### El kit de cada persona (`src/lib/kit.ts`, `/kit/<sala>`)
 
-Aparte de las tres cartas, quien llega recibe dos guías prácticas: **«Lo que
-puedes hacer con veme.la»** (los beneficios, ocho cosas) a las 12 horas del
-alta y **«Tu primera transmisión, paso a paso»** (las funciones, ocho pasos de
-tu link a tu banco) a las 36. Quedan intercaladas con las cartas (0, 24 y
-48 h): un correo cada 12 horas durante dos días. Columna `users.guias`
-(migración 0024; las cuentas que ya existían quedan en 2 y no reciben nada) y
-el mismo cron de cada media hora las programa en Resend al segundo exacto.
-Tienen su interruptor en «Correos».
+Doce diseños con el nombre, la foto, el link y el QR de la persona, dibujados
+en el servidor: SVG → PNG con resvg (WebAssembly), porque un correo no puede
+dibujar. `/kit/<sala>` los junta para compartir o descargar sin entrar con la
+cuenta; `/kit/<sala>/05-historia.png` (1080×1920), `05-post.png` (1080×1350),
+`05-correo.png` (720 px) y `/kit/<sala>/qr.png`. Se guardan en R2 (`kit/…`) con
+una huella de lo que llevan: si cambia el nombre, el link, la foto o el precio,
+se hace uno nuevo. Al cambiar un diseño, subir `VERSION`. Cada QR entra con
+`?de=kit-N`, así Estadísticas dice qué diseño trajo a cada quien. Solo lleva lo
+que la puerta de la sala ya enseña.
+
+### La bienvenida (`/app/bienvenida`)
+
+Tres pantallas, una idea en cada una: tu link ya puede cobrar (la puerta con tu
+foto y las entradas cayendo) · cuánto vale tu hora (los precios y una barra de
+personas, con lo que te queda; guarda el precio) · publica el primero hoy (tus
+diseños; comparte la historia con el menú del teléfono). Se puede saltar.
 
 ## Links rotos: el rescatador (`src/lib/rescate.ts`)
 

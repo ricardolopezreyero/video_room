@@ -35,8 +35,9 @@ import { isReservedSlug, canonicalizarSlug } from "./lib/slugs";
 import { publicStatusRead, evaluateRelics } from "./lib/status";
 import { TIP_OPTIONS_CENTS } from "./lib/pricing";
 import { enviarCortesSemanales } from "./lib/corte-semanal";
-import { programarCartas } from "./lib/cartas";
-import { programarGuias } from "./lib/guias";
+import { BAJA_SERIE, programarSerie } from "./lib/serie";
+import { guardarPreferencia } from "./lib/correos";
+import { kit } from "./routes/kit";
 import { rescatar, esRuido } from "./lib/rescate";
 import { accesoGtm, estadoGtm, numerosReales, paginaGtm, paginaGtmCerrada, esTareaGtm, puedePalomear } from "./lib/gtm";
 import { listarCandidatos, moverCandidato, agregarCandidato } from "./lib/candidatos";
@@ -140,6 +141,7 @@ app.route("/", apiV1);
 app.route("/", velocidad);
 app.route("/", cuenta);
 app.route("/", bitacora);
+app.route("/", kit);
 
 // Quien ya entró no necesita que le expliquen qué es veme.la: el home lo
 // manda a su monedero (con ?ver=1 se queda a verlo). El service worker puede
@@ -387,6 +389,10 @@ async function handleUnsubscribe(c: Context<{ Bindings: Env }>) {
   if (!token) return c.html(unsubscribePage("El link no es válido."), 400);
   const data = await verifyUnsubscribeToken(c.env.SESSION_SECRET, token, c.env.SESSION_SECRET_ANTERIOR);
   if (!data) return c.html(unsubscribePage("El link no es válido o ya expiró."), 400);
+  if (data.roomId === BAJA_SERIE) {
+    await guardarPreferencia(c.env, data.userId, "cartas", false);
+    return c.html(unsubscribePage("Listo, ya no te mandamos esta serie. Tu sala y tu kit siguen siendo tuyos."));
+  }
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM notify_me WHERE room_id = ? AND user_id = ?").bind(data.roomId, data.userId),
     // Tampoco le llegan las invitaciones en vivo, aunque haya entrado antes.
@@ -779,10 +785,8 @@ export default {
     }
     else {
       ctx.waitUntil(cleanupStaleLiveSessions(env));
-      // Cartas 2 y 3 de bienvenida: a las 24 y 48 horas exactas del alta.
-      ctx.waitUntil(programarCartas(env).then((r) => { if (r.programadas || r.apagadas) console.log("cartas", r); }).catch((err) => console.error("cartas", err)));
-      // Las dos guías (qué puedes hacer y cómo se hace): a las 12 y 36 horas del alta.
-      ctx.waitUntil(programarGuias(env).then((r) => { if (r.programadas || r.apagadas) console.log("guias", r); }).catch((err) => console.error("guias", err)));
+      // Los doce correos: uno al día por persona, a las 3:33 pm (lib/serie.ts).
+      ctx.waitUntil(programarSerie(env).then((r) => { if (r.mandados || r.apagados || r.fallos) console.log("serie", r); }).catch((err) => console.error("serie", err)));
       // Salas heredadas cuyo plazo venció, traspasos viejos que vencen, y
       // fotos de Google que todavía no tienen su copia en la casa.
       ctx.waitUntil(revisarTraspasos(env).then((r) => { if (r.heredadas || r.vencidos) console.log("traspasos", r); }).catch((err) => console.error("traspasos", err)));

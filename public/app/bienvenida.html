@@ -9,82 +9,231 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icono-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0a0a0a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="veme.la"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/style.css">
 <script src="/veloz.js"></script>
+<style>
+  html, body { height: 100%; overflow-x: clip; }
+  .bv { height: 100vh; height: 100dvh; max-width: 480px; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column;
+    padding: calc(16px + env(safe-area-inset-top)) 22px calc(18px + env(safe-area-inset-bottom)); }
+  .bv-cab { display: flex; align-items: center; height: 40px; font-size: 19px; }
+  .bv-pasos { display: flex; gap: 6px; margin-top: 12px; }
+  .bv-pasos i { flex: 1; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--tinta) 18%, transparent); overflow: hidden; }
+  .bv-pasos i::after { content: ""; display: block; height: 100%; background: #ff3b3b; transform: scaleX(0); transform-origin: left; transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+  .bv-pasos i.ya::after { transform: none; }
+  .bv-paso { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .bv-paso[hidden] { display: none; }
+  .bv-img { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
+  .bv h1 { margin: 0; font-size: clamp(29px, 8.4vw, 38px); line-height: 1.06; letter-spacing: -1.2px; font-weight: 800; outline: none; text-wrap: balance; }
+  .bv-txt { margin: 10px 0 0; color: var(--suave); font-size: 16.5px; line-height: 1.5; }
+  .bv-btns { margin-top: 20px; display: flex; flex-direction: column; gap: 4px; }
+  .bv-btns .btn-primary { width: 100%; box-sizing: border-box; text-align: center; text-decoration: none; padding-top: 17px; padding-bottom: 17px; font-size: 17px; display: block; }
+  .bv-sec { background: none; border: 0; color: var(--suave); font-family: inherit; font-weight: 600; font-size: 15px; line-height: 1.3; padding: 13px; cursor: pointer; text-align: center; text-decoration: none; }
+
+  /* 1 · la puerta de tu sala, como la ve tu gente, y cada entrada que cae */
+  .bv-tel { position: relative; height: min(92%, 380px); aspect-ratio: 10 / 16.4; box-sizing: border-box; border: 6px solid #2c2c2c; border-radius: 40px; background: radial-gradient(120% 70% at 50% 0%, #2a1112, #0a0a0a 70%); color: #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px 12px; text-align: center; container-type: size; }
+  .bv-cara { width: 30cqh; height: 30cqh; border-radius: 50%; object-fit: cover; background: #ff3b3b; display: flex; align-items: center; justify-content: center; font-size: 13cqh; font-weight: 800; box-shadow: 0 0 0 .9cqh rgba(255,59,59,.45), 0 0 0 1.9cqh rgba(255,59,59,.16); margin-bottom: 4cqh; }
+  .bv-nom { font-weight: 800; font-size: 5.6cqh; line-height: 1.2; letter-spacing: -.02em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .bv-link { font-size: 4.4cqh; color: #b4b4b4; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bv-entrar { margin-top: 5cqh; background: #fff; color: #0a0a0a; font-weight: 800; font-size: 4.6cqh; padding: 3.4cqh 7cqw; border-radius: 3.6cqh; white-space: nowrap; }
+  .bv-cae { position: absolute; background: #fff; color: #0a0a0a; font-weight: 800; font-size: 15px; letter-spacing: -.3px; padding: 10px 13px; border-radius: 16px; white-space: nowrap; box-shadow: 0 10px 34px rgba(0,0,0,.45); animation: bvCae 6s infinite both; }
+  .bv-cae:nth-of-type(1) { right: calc(50% + 62px); top: 16%; } .bv-cae:nth-of-type(2) { left: calc(50% + 66px); top: 40%; animation-delay: 1.1s; } .bv-cae:nth-of-type(3) { right: calc(50% + 62px); top: 80%; animation-delay: 2.2s; }
+  @keyframes bvCae { 0% { opacity: 0; transform: translateY(14px) scale(.9); } 7%, 78% { opacity: 1; transform: none; } 88%, 100% { opacity: 0; transform: translateY(-10px); } }
+
+  /* 2 · la cuenta, viva */
+  .bv-cuenta { flex-direction: column; width: 100%; }
+  .bv-tuyo { font-size: clamp(54px, 18vw, 84px); font-weight: 800; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .bv-tuyo small { font-size: .26em; letter-spacing: 0; margin-left: .3em; color: var(--suave); }
+  .bv-de { margin-top: 10px; color: var(--suave); font-size: 16px; }
+  .bv-cuenta input[type=range] { width: 100%; margin: 30px 0 0; height: 34px; accent-color: #ff3b3b; }
+  .bv-precios { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; width: 100%; margin-top: 24px; }
+  .bv-precios button { border: 2px solid color-mix(in srgb, var(--tinta) 22%, transparent); background: none; color: var(--tinta); font-family: inherit; font-weight: 800; font-size: 17px; line-height: 1; letter-spacing: -.3px; border-radius: 15px; padding: 17px 0; cursor: pointer; }
+  .bv-precios button[aria-checked=true] { background: var(--tinta); color: var(--lienzo); border-color: var(--tinta); }
+
+  /* 3 · tu kit, en abanico */
+  .bv-abanico { width: min(74vw, 310px, calc((100vh - 400px) * .8)); aspect-ratio: 4 / 5; position: relative; }
+  .bv-abanico img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 18px; background: #222; box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 16px 44px rgba(0,0,0,.5); transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+  .bv-abanico img:nth-child(1) { transform: translateX(-17%) rotate(-9deg) scale(.86); } .bv-abanico img:nth-child(2) { transform: translateX(17%) rotate(9deg) scale(.86); } .bv-abanico img:nth-child(3) { transform: scale(.94); }
+  .bv-paso.entra .bv-abanico img { transform: scale(.8) translateY(8%); }
+  .bv-paso > * { transition: opacity .35s, transform .35s; } .bv-paso.entra > * { opacity: 0; transform: translateY(10px); }
+  @media (max-height: 640px) { .bv-txt { font-size: 15px; } .bv-btns { margin-top: 12px; } .bv-cuenta input[type=range] { margin-top: 14px; } .bv-precios { margin-top: 12px; } }
+  @media (prefers-reduced-motion: reduce) { .bv-cae, .bv-paso > *, .bv-abanico img, .bv-pasos i::after { animation: none; transition: none; } }
+</style>
 </head>
 <body class="app-shell">
-<!-- Una sola pantalla y sin espera: la cuenta y la sala ya existen cuando esta
-     página abre. Dice cuál es tu link y te lleva a tu sala (botón principal)
-     o a tu monedero. -->
-<main class="onboarding-wrap">
-  <div class="onboarding-card">
-    <img id="onboard-avatar" class="onboarding-avatar" alt="" style="display:none">
-    <div class="onboarding-emoji" id="card-emoji" aria-hidden="true">🔗</div>
-    <h1 id="card-title" style="font-size:24px; font-weight:800; letter-spacing:-.5px; margin:0 0 12px;">Tu sala ya está lista</h1>
-    <div class="bv-link" id="card-link" hidden></div>
-    <p id="card-desc">Tu sala ya tiene su propio link. No cambia ni caduca: lo compartes una vez y sirve siempre.</p>
-    <div class="onboarding-acciones" id="acciones" aria-live="polite"><p class="muted">Cargando…</p></div>
-    <ul class="onboarding-puntos">
-      <li><span aria-hidden="true">💵</span><span><b>Tú pones el precio</b>Cobras la hora de $20 a $500. De cada 5 pesos, 4 son tuyos al instante, y lo que te mandan adentro te llega completo.</span></li>
-      <li><span aria-hidden="true">🔔</span><span><b>Tu gente se entera</b>Quien toca «Avísame» sabe en cuanto entras en vivo. Y tienes más de cien diseños listos con tu link y tu QR.</span></li>
-      <li><span aria-hidden="true">🔒</span><span><b>Nada se graba</b>Video, audio y chat se borran al cerrar. Cada peso trae su recibo, y retiras a tu banco desde $10.</span></li>
-    </ul>
-  </div>
+<!-- Tres pantallas, una idea en cada una: tu link cobra · tu hora vale · publica
+     esto hoy. La cuenta, la sala y el kit ya existen cuando esta página abre.
+     Se puede saltar en cualquier momento. -->
+<main class="bv">
+  <div class="bv-cab"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></div>
+  <div class="bv-pasos" id="pasos" role="img" aria-label="Paso 1 de 3"><i class="ya"></i><i></i><i></i></div>
+
+  <section class="bv-paso" id="p1">
+    <div class="bv-img" aria-hidden="true">
+      <div class="bv-tel"><div class="bv-cara" id="cara">🔗</div><div class="bv-nom" id="nom">Tu sala</div><div class="bv-link" id="link">veme.la</div><div class="bv-entrar" id="entrar">Entrar · $20 MXN</div></div>
+      <span class="bv-cae">+$16 MXN</span><span class="bv-cae">+$16 MXN</span><span class="bv-cae">+$16 MXN</span>
+    </div>
+    <h1 tabindex="-1" id="t1">Tu sala ya está lista</h1>
+    <p class="bv-txt" id="d1">Compartes tu link, abren la puerta y te pagan por entrar.</p>
+    <div class="bv-btns" id="b1"><button type="button" class="btn-primary" id="copiar" disabled>Cargando…</button><a class="bv-sec" href="/app/monedero?bienvenida=1">Saltar</a></div>
+  </section>
+
+  <section class="bv-paso" id="p2" hidden>
+    <div class="bv-img bv-cuenta">
+      <div class="bv-tuyo" aria-live="polite"><span id="tuyo">$320</span><small>MXN</small></div>
+      <div class="bv-de" id="de">para ti, con 20 personas en una hora</div>
+      <input type="range" id="gente" min="1" max="100" value="20" aria-label="Cuántas personas entran">
+      <div class="bv-precios" id="precios" role="radiogroup" aria-label="Precio de tu hora"></div>
+    </div>
+    <h1 tabindex="-1">¿Cuánto vale tu hora?</h1>
+    <p class="bv-txt">Elige un precio y mueve la barra. De cada 5 pesos, 4 son tuyos. Lo cambias cuando quieras.</p>
+    <div class="bv-btns"><button type="button" class="btn-primary" id="poner">Cobrar $20 MXN la hora</button><button type="button" class="bv-sec" data-ir="1">Atrás</button></div>
+  </section>
+
+  <section class="bv-paso" id="p3" hidden>
+    <div class="bv-img"><div class="bv-abanico" id="abanico"></div></div>
+    <h1 tabindex="-1">Publica el primero hoy</h1>
+    <p class="bv-txt" id="d3">Son doce diseños con tu link y tu QR. También te llegan por correo, uno al día.</p>
+    <div class="bv-btns"><button type="button" class="btn-primary" id="publicar">Publicar en mi historia</button><a class="bv-sec" id="abrir" href="/app/monedero">Abrir mi sala</a></div>
+  </section>
 </main>
+<div class="app-toast" id="bv-toast" role="status"></div>
 <script>
 (function () {
-  var acciones = document.getElementById('acciones');
-  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  // `pintado` es definitivo; lo provisional (la red tardó) todavía se puede
-  // corregir cuando llegue la respuesta: sobre todo un «no hay sesión».
-  var pintado = false, sinSes = false;
-  // El monedero con ?bienvenida=1 deja tu link copiado, como siempre.
+  var $ = function (id) { return document.getElementById(id); };
+  var pesos = function (c) { return '$' + Math.round(c / 100).toLocaleString('es-MX'); };
   var MONEDERO = '/app/monedero?bienvenida=1';
-  function pintar(me, sala, provisional) {
-    if (pintado || sinSes) return;
-    pintado = !provisional;
-    if (me && me.name) {
-      document.getElementById('card-title').textContent = '¡Listo, ' + me.name.split(' ')[0] + '! Tu sala ya está lista';
-      if (me.avatar_url) {
-        var av = document.getElementById('onboard-avatar');
-        av.onload = function () { av.style.display = 'block'; document.getElementById('card-emoji').style.display = 'none'; };
-        av.src = me.avatar_url;
-      }
-    }
-    if (sala && sala.slug) {
-      var link = document.getElementById('card-link');
-      link.textContent = 'veme.la/' + sala.slug;
-      link.hidden = false;
-      document.getElementById('card-desc').textContent = 'Este es tu link. No cambia ni caduca: lo compartes una vez y sirve siempre.';
-      acciones.innerHTML =
-        '<a class="btn-primary" href="/' + esc(encodeURIComponent(sala.slug)) + '">🔴 Abrir mi sala</a>' +
-        '<p class="muted" style="font-size:12.5px; margin:0;">Abrirla no te cuesta y todavía no sales al aire: ahí decides cuándo transmitir.</p>' +
-        '<a class="btn-ghost" href="' + MONEDERO + '">Ver mi monedero y poner mi precio</a>';
-    } else {
-      // No se pudo leer la sala: un solo camino, el monedero (ahí está todo).
-      acciones.innerHTML = '<a class="btn-primary" href="' + MONEDERO + '">Ir a mi monedero</a>';
-    }
+  var toast = $('bv-toast'), reloj;
+  function di(m) { toast.textContent = m; toast.classList.add('show'); clearTimeout(reloj); reloj = setTimeout(function () { toast.classList.remove('show'); }, 2400); }
+
+  // ── Los pasos ──
+  var paso = 1;
+  function ir(n) {
+    paso = n;
+    [1, 2, 3].forEach(function (i) { $('p' + i).hidden = i !== n; $('pasos').children[i - 1].classList.toggle('ya', i <= n); });
+    $('pasos').setAttribute('aria-label', 'Paso ' + n + ' de 3');
+    var p = $('p' + n); p.classList.add('entra');
+    requestAnimationFrame(function () { requestAnimationFrame(function () { p.classList.remove('entra'); }); });
+    p.querySelector('h1').focus({ preventScroll: true });
+    if (n === 3) kit();
   }
+  document.querySelectorAll('[data-ir]').forEach(function (b) { b.onclick = function () { ir(+b.dataset.ir); }; });
+
+  // ── 1 · tu link ──
+  var sala = null, yoSoy = null, sinSes = false, precio = 2000, opciones = [2000, 5000, 10000, 20000, 50000], parte = 0.8;
+  function pintar() {
+    if (sinSes) return;
+    if (yoSoy && yoSoy.name) {
+      $('t1').textContent = yoSoy.name.split(' ')[0] + ', tu link ya puede cobrar';
+      $('nom').textContent = yoSoy.name; $('cara').textContent = yoSoy.name.trim().charAt(0).toUpperCase();
+      if (yoSoy.avatar_url) { var im = new Image(); im.className = 'bv-cara'; im.alt = ''; im.onload = function () { $('cara').replaceWith(im); im.id = 'cara'; }; im.src = yoSoy.avatar_url; }
+    }
+    if (!sala || !sala.slug) return;
+    $('link').textContent = 'veme.la/' + sala.slug;
+    opciones = sala.price_options_cents || opciones; precio = sala.price_cents || precio;
+    if (sala.split && sala.price_cents) parte = sala.split.creator / sala.price_cents;
+    $('abrir').href = '/' + encodeURIComponent(sala.slug);
+    $('copiar').disabled = false; $('copiar').textContent = 'Copiar mi link';
+    precios();
+  }
+  $('copiar').onclick = function () {
+    var seguir = function (m) { di(m); setTimeout(function () { ir(2); }, 350); };
+    var txt = location.origin + '/' + sala.slug;
+    if (!navigator.clipboard) return seguir('Tu link: veme.la/' + sala.slug);
+    navigator.clipboard.writeText(txt).then(function () { seguir('Link copiado'); }, function () { seguir('Tu link: veme.la/' + sala.slug); });
+  };
+
+  // ── 2 · tu precio ──
+  function cuenta() {
+    var n = +$('gente').value;
+    $('tuyo').textContent = pesos(Math.round(precio * parte) * n);
+    $('de').textContent = 'para ti, con ' + n + (n === 1 ? ' persona' : ' personas') + ' en una hora';
+    $('poner').textContent = 'Cobrar ' + pesos(precio) + ' MXN la hora';
+    $('entrar').textContent = 'Entrar · ' + pesos(precio) + ' MXN';
+    document.querySelectorAll('.bv-cae').forEach(function (x) { x.textContent = '+' + pesos(Math.round(precio * parte)) + ' MXN'; });
+  }
+  function precios() {
+    $('precios').innerHTML = opciones.map(function (c) { return '<button type="button" role="radio" data-c="' + c + '" aria-checked="' + (c === precio) + '" tabindex="' + (c === precio ? 0 : -1) + '">' + pesos(c) + '</button>'; }).join('');
+    cuenta();
+  }
+  function elegir(c, foco) { precio = c; precios(); if (foco) $('precios').querySelector('[aria-checked=true]').focus(); }
+  $('precios').onclick = function (e) { var b = e.target.closest('button'); if (b) elegir(+b.dataset.c, true); };
+  $('precios').onkeydown = function (e) {
+    var d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!d) return;
+    e.preventDefault(); elegir(opciones[(opciones.indexOf(precio) + d + opciones.length) % opciones.length], true);
+  };
+  $('gente').oninput = cuenta;
+  $('poner').onclick = function () {
+    var b = this;
+    if (precio === sala.price_cents) return ir(3);
+    b.disabled = true; b.textContent = 'Guardando…';
+    fetch('/api/rooms/' + encodeURIComponent(sala.slug) + '/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ price_cents: precio }) })
+      .then(function (r) { if (!r.ok) throw 0; sala.price_cents = precio; ir(3); })
+      .catch(function () { di('No se guardó. Revisa tu conexión e intenta de nuevo.'); })
+      .then(function () { b.disabled = false; cuenta(); });
+  };
+
+  // ── 3 · tu kit ──
+  var archivo = null, texto = '', puesto = false;
+  // Donde no se puede compartir una imagen (casi toda computadora), el botón dice lo que hace: descargar.
+  var comparte = false;
+  try { comparte = !!navigator.canShare && navigator.canShare({ files: [new File([''], 'a.png', { type: 'image/png' })] }); } catch (e) {}
+  var ACCION = comparte ? 'Publicar en mi historia' : 'Descargar mi diseño';
+  $('publicar').textContent = ACCION;
+  function kit() {
+    var base = '/kit/' + encodeURIComponent(sala.slug) + '/';
+    if (!puesto) {
+      puesto = true;
+      $('abanico').innerHTML = [6, 5, 1].map(function (n) { return '<img alt="' + (n === 1 ? 'Tu primer diseño, con tu nombre, tu link y tu código QR' : '') + '" src="' + base + '0' + n + '-correo.png">'; }).join('');
+    }
+    texto = 'Ya tengo mi sala en vivo. Toca «Avísame» y te llega un aviso en cuanto abra: veme.la/' + sala.slug;
+    traer().catch(function () {}); // desde ahora, para que al tocar ya esté
+  }
+  function traer() {
+    return archivo || (archivo = fetch('/kit/' + encodeURIComponent(sala.slug) + '/01-historia.png').then(function (r) { if (!r.ok) throw 0; return r.blob(); })
+      .then(function (b) { return new File([b], 'veme.la-' + sala.slug + '.png', { type: 'image/png' }); }).catch(function (e) { archivo = null; throw e; }));
+  }
+  function publicado(m) {
+    // Lo siguiente es abrir la sala: los botones cambian de lugar.
+    $('d3').textContent = m;
+    var b = $('publicar'), a = document.createElement('a');
+    a.className = 'btn-primary'; a.href = $('abrir').href; a.textContent = 'Abrir mi sala'; b.replaceWith(a);
+    $('abrir').href = '/kit/' + encodeURIComponent(sala.slug); $('abrir').textContent = 'Ver mis doce diseños';
+  }
+  $('publicar').onclick = function () {
+    var b = this; b.disabled = true; b.textContent = 'Preparando…';
+    var otra = function (t) { b.disabled = false; b.textContent = t; };
+    traer().then(function (f) {
+      var d = { files: [f], text: texto };
+      if (navigator.canShare && navigator.canShare(d)) return navigator.share(d).then(function () { publicado('Bien. Ahora abre tu sala: todavía no sales al aire, ahí decides cuándo.'); });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+      if (navigator.clipboard) navigator.clipboard.writeText(texto).catch(function () {});
+      publicado('Tu diseño se descargó. Súbelo a tu historia y pega el link.');
+    }).catch(function (e) {
+      // iPhone pide un toque nuevo si la imagen tardó en llegar.
+      if (e && e.name === 'NotAllowedError') return otra('Ya está. Toca otra vez');
+      otra(ACCION);
+      if (!e || e.name !== 'AbortError') di('No se pudo preparar. Intenta de nuevo.');
+    });
+  };
+
+  // ── La sesión ──
   function sinSesion() {
     if (sinSes) return;
-    sinSes = true; pintado = true;
-    var link = document.getElementById('card-link');
-    link.hidden = true;
-    document.getElementById('card-title').textContent = 'Entra para ver tu sala';
-    document.getElementById('card-desc').textContent = 'Con tu cuenta de Google, en un toque.';
-    acciones.innerHTML = '<a class="btn-primary" href="/login?next=%2Fapp%2Fbienvenida" onclick="if (window.VRLogin) { event.preventDefault(); VRLogin.entrar(); }">Entrar con Google</a>';
+    sinSes = true; ir(1);
+    $('t1').textContent = 'Entra para ver tu sala';
+    $('d1').textContent = 'Con tu cuenta de Google, en un toque.';
+    $('b1').innerHTML = '<a class="btn-primary" href="/login?next=%2Fapp%2Fbienvenida" onclick="if (window.VRLogin) { event.preventDefault(); VRLogin.entrar(); }">Entrar con Google</a>';
   }
   var leer = function (url) { return fetch(url).then(function (r) { return r.status === 401 ? { _sin: true } : r.ok ? r.json() : null; }).catch(function () { return null; }); };
-  // La sesión se resuelve en cuanto contesta /me, sin esperar a la sala: un
-  // «no hay sesión» gana siempre, llegue antes o después del respaldo.
-  var yo = leer('/api/wallet/me'), sala = leer('/api/rooms/mine');
-  yo.then(function (m) { if (m && m._sin) sinSesion(); });
-  sala.then(function (s) { if (s && s._sin) sinSesion(); });
-  Promise.all([yo, sala]).then(function (v) {
-    if ((v[0] && v[0]._sin) || (v[1] && v[1]._sin)) return sinSesion();
-    pintar(v[0], v[1]);
+  // Un «no hay sesión» gana siempre, llegue cuando llegue.
+  leer('/api/wallet/me').then(function (m) { if (m && m._sin) return sinSesion(); yoSoy = m; pintar(); });
+  leer('/api/rooms/mine').then(function (s) {
+    if (s && s._sin) return sinSesion();
+    if (s && s.slug) { sala = s; pintar(); } else sinSala();
   });
-  // Si la red tarda, no se queda esperando: sale el camino al monedero, y se
-  // corrige con lo que conteste el servidor cuando llegue.
-  setTimeout(function () { pintar(null, null, true); }, 5000);
+  // Sin la sala no hay link que copiar: un solo camino, el monedero.
+  function sinSala() { if (!sinSes && !sala) $('b1').innerHTML = '<a class="btn-primary" href="' + MONEDERO + '">Ir a mi monedero</a>'; }
+  setTimeout(sinSala, 6000);
+  precios();
 })();
 </script>
 <!-- RLR · Login de CapitalTorreon: todo funciona sin entrar; entrar solo agrega -->

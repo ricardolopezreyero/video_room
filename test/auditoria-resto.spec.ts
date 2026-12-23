@@ -29,11 +29,11 @@ describe("medidor de internet: entradas raras", () => {
 describe("correos: cada interruptor toca solo su clave", () => {
   it("apagar dos y prender uno deja el otro apagado; todo prendido vuelve a NULL", async () => {
     const uid = await createUser();
-    await Promise.all([guardarPreferencia(env, uid, "cartas", false), guardarPreferencia(env, uid, "guias", false)]);
-    expect([...(await guardarPreferencia(env, uid, "cartas", true))]).toEqual(["guias"]);
+    await Promise.all([guardarPreferencia(env, uid, "cartas", false), guardarPreferencia(env, uid, "corte_semanal", false)]);
+    expect([...(await guardarPreferencia(env, uid, "cartas", true))]).toEqual(["corte_semanal"]);
     const fila = await env.DB.prepare("SELECT correos FROM users WHERE id = ?").bind(uid).first<{ correos: string | null }>();
-    expect([...apagados(fila!.correos)]).toEqual(["guias"]);
-    await guardarPreferencia(env, uid, "guias", true);
+    expect([...apagados(fila!.correos)]).toEqual(["corte_semanal"]);
+    await guardarPreferencia(env, uid, "corte_semanal", true);
     expect((await env.DB.prepare("SELECT correos FROM users WHERE id = ?").bind(uid).first<{ correos: string | null }>())!.correos).toBeNull();
   });
 });

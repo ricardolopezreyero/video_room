@@ -16,8 +16,8 @@ export interface CategoriaCorreo {
 export const CATEGORIAS: CategoriaCorreo[] = [
   { clave: "recibos", nombre: "Recibos de dinero", que: "Cada entrada, envío, membresía, recarga y retiro, con folio y hora exacta. A las dos partes, siempre.", fijo: true, para: "todos" },
   { clave: "cuenta", nombre: "Tu cuenta", que: "Bienvenida, cuenta bancaria conectada y avisos de seguridad.", fijo: true, para: "todos" },
-  { clave: "cartas", nombre: "Tres cartas de bienvenida", que: "Al crear tu sala, a las 24 horas y a las 48: por qué existe veme.la, dar y recibir. Son tres y se acaban.", para: "creador" },
-  { clave: "guias", nombre: "Dos guías: qué puedes hacer y cómo", que: "A las 12 horas de crear tu sala, todo lo que puedes hacer con ella; a las 36, cómo se hace, paso a paso. Son dos y se acaban.", para: "creador" },
+  // La clave se quedó en «cartas»: quien ya las había apagado tampoco recibe la serie.
+  { clave: "cartas", nombre: "Doce correos para ganar más con tu sala", que: "El primero al entrar y uno al día a las 3:33 pm: una forma de usar tu sala y un diseño tuyo, con tu link y tu QR. Son doce y se acaban.", para: "creador" },
   { clave: "corte_semanal", nombre: "Corte semanal", que: "Los viernes a las 3:33 pm: todo lo que produjiste en los últimos 7 días, comparado con la semana anterior. Solo si hubo movimiento.", para: "creador" },
   { clave: "resumen_transmision", nombre: "Resumen al terminar cada transmisión", que: "Cuánto ganaste, cuánta gente hubo y qué reliquias se abrieron.", para: "creador" },
   { clave: "nuevo_seguidor", nombre: "Alguien activó «Avísame»", que: "Cuando una persona nueva pide que le avisemos de tu sala.", para: "creador" },
