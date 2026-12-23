@@ -119,11 +119,17 @@
 
   // ── 1 · tu link ──
   var sala = null, yoSoy = null, sinSes = false, precio = 2000, opciones = [2000, 5000, 10000, 20000, 50000], parte = 0.8;
+  // Sin el título que traiga la cuenta («Ing. Ricardo» → «Ricardo»), igual que src/lib/nombre.ts.
+  function primerNombre(n) {
+    var p = n.trim().split(/\s+/);
+    while (p.length > 1 && /^(ing|lic|dra?|mtr[oa]|prof|profra|arq|c\.?p|sra?|srta|ph\.?d|psic|don|doña)\.?$/i.test(p[0])) p.shift();
+    return p[0];
+  }
   function pintar() {
     if (sinSes) return;
     if (yoSoy && yoSoy.name) {
-      $('t1').textContent = yoSoy.name.split(' ')[0] + ', tu link ya puede cobrar';
-      $('nom').textContent = yoSoy.name; $('cara').textContent = yoSoy.name.trim().charAt(0).toUpperCase();
+      $('t1').textContent = primerNombre(yoSoy.name) + ', tu link ya puede cobrar';
+      $('nom').textContent = yoSoy.name; $('cara').textContent = primerNombre(yoSoy.name).charAt(0).toUpperCase();
       if (yoSoy.avatar_url) { var im = new Image(); im.className = 'bv-cara'; im.alt = ''; im.onload = function () { $('cara').replaceWith(im); im.id = 'cara'; }; im.src = yoSoy.avatar_url; }
     }
     if (!sala || !sala.slug) return;

@@ -6,6 +6,7 @@
 // Los escribe la empresa: CapitalTorreon, que creó veme.la, con la firma de
 // Ricardo López Reyero. Las cuentas son aritmética («10 personas a $50»), nunca
 // una promesa de ganancia, y cada una lo dice.
+import { primerNombre } from "./nombre";
 import type { Env } from "../env";
 import { quiereDeFila } from "./correos";
 import { escapeHtml as e, fmtMXN, sendEmail, sePuedeEnviar, type Mail } from "./email";
@@ -52,7 +53,7 @@ const EJEMPLO = "Son ejemplos: lo que ganes depende de cuánta gente invites. De
 
 /** El contenido de los doce. `n` = primer nombre, puede venir vacío. */
 export function contenido(o: Para): Correo[] {
-  const n = (o.nombre || "").trim().split(/\s+/)[0] || "";
+  const n = primerNombre(o.nombre);
   const hola = (con: string, sin: string) => (n ? `${n}, ${con}` : sin);
   const sala = `${o.appUrl}/${o.slug}`, link = `veme.la/${o.slug}`, app = (r: string) => `${o.appUrl}/app/${r}`;
   const [p20, p50, p100, p200, p500] = PRICE_OPTIONS_CENTS;

@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { BAJA_SERIE, contenido, correoDeSerie, empezarSerie, manana333, programarSerie, TOTAL, type Para } from "../src/lib/serie";
+import { primerNombre } from "../src/lib/nombre";
 import { PIEZAS } from "../src/lib/kit";
 import { signUnsubscribeToken } from "../src/lib/unsubscribe";
 import type { Env } from "../src/env";
@@ -35,6 +36,7 @@ describe("los doce correos", () => {
       expect(new TextEncoder().encode(m.html).length).toBeLessThan(60_000);
     }
     expect(asuntos.size).toBe(TOTAL);
+    for (const [n, dice] of [["Ing. Ricardo López", "Ricardo"], ["Dra. Ana Ruiz", "Ana"], ["Lic Luz", "Luz"], ["C.P. Eva Paz", "Eva"], ["Drago Mir", "Drago"], ["Ing.", "Ing."], ["", ""]] as const) expect(primerNombre(n)).toBe(dice);
     expect(correoDeSerie(1, { ...o, nombre: "" }).subject).toBe("Tu link ya puede cobrar (1 de 12)");
     expect(correoDeSerie(1, { ...o, nombre: '<img src=x> "' }).html).not.toContain("<img src=x>");
   });

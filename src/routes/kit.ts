@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import type { Env } from "../env";
 import { escapeHtml as e } from "../lib/email";
 import { type Formato, imagenDeKit, PIEZAS, precioTexto, salaDeKit, type SalaDeKit } from "../lib/kit";
+import { primerNombre } from "../lib/nombre";
 import { rescatar } from "../lib/rescate";
 import { afterResponse } from "../lib/segundo-plano";
 
@@ -85,7 +86,7 @@ function paginaDeKit(appUrl: string, s: SalaDeKit): string {
 <main class="kt-todo">
   <a href="/" class="logo"><span class="marca"><i class="punto" aria-hidden="true"></i>veme.la</span></a>
   <header class="kt-cab">
-    <div><h1>${nombre ? `El kit de ${e(nombre.split(/\s+/)[0])}` : "Tu kit"}</h1><p>Doce diseños con tu link y tu código QR. Publica uno al día.</p></div>
+    <div><h1>${nombre ? `El kit de ${e(primerNombre(nombre))}` : "Tu kit"}</h1><p>Doce diseños con tu link y tu código QR. Publica uno al día.</p></div>
     <div class="kt-link"><img src="${base}/qr.png" width="92" height="92" alt="Código QR de veme.la/${e(s.slug)}"><div><b>veme.la/${e(s.slug)}</b><div><button type="button" id="kt-copiar">Copiar link</button><a href="${base}/qr.png?bajar" download>Descargar QR</a></div></div></div>
   </header>
   <div class="kt-grid">${tarjetas}</div>
