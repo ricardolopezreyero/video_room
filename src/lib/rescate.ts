@@ -43,7 +43,6 @@ const PREFIJOS = new Set(["r", "room", "rooms", "sala", "salas", "live", "en-viv
 export function limpiarRuta(pathname: string, search: string): { segmentos: string[]; search: string; escrito: string } {
   let p = pathname;
   try { p = decodeURIComponent(pathname); } catch { /* se queda como vino */ }
-  const escrito = p.replace(/^\/+/, "").slice(0, 80);
   // «/ana&utm_source=qr» o «/ana%3Futm_source=qr»: la query venía pegada.
   let extra = "";
   const corte = p.search(/[?&#]/);
@@ -51,6 +50,9 @@ export function limpiarRuta(pathname: string, search: string): { segmentos: stri
     if (p[corte] !== "#") extra = p.slice(corte + 1).split("&").filter((par) => /^[\w.-]+=/.test(par)).join("&");
     p = p.slice(0, corte);
   }
+  // Lo que se anota y se muestra («el link decía…») es la ruta sin lo pegado:
+  // un parámetro copiado por error (un token, un correo) no se guarda.
+  const escrito = p.replace(/^\/+/, "").slice(0, 80);
   const q = extra ? (search && search.length > 1 ? `${search}&${extra}` : `?${extra}`) : search;
   const segmentos = p.split("/").map((s) => s.trim()).filter(Boolean)
     .filter((s) => !/^https?:?$/i.test(s) && !HOST.test(s))
@@ -226,7 +228,7 @@ export async function rescatar(c: Ctx): Promise<Response> {
 
   // Una palabra que es una página nuestra: /wallet, /ayuda, /recibos, /entrar
   if (limpios.length === 1 || isReservedSlug(a)) {
-    const destino = RAIZ[a] ?? paginaPorPalabra(a);
+    const destino = (Object.hasOwn(RAIZ, a) ? RAIZ[a] : null) ?? paginaPorPalabra(a);
     if (destino) return ir(destino, false);
   }
   if (isReservedSlug(a) && limpios.length === 1) return pagina404(c, escrito, []);
@@ -240,7 +242,11 @@ export async function rescatar(c: Ctx): Promise<Response> {
       for (let n = 1; n < fichas.length; n++) trozos.push(fichas.slice(n).join("-"));
       const utiles = trozos.filter((t) => t.length >= 3 && !isNumericSlug(t) && !PREFIJOS.has(t));
       const ex2 = await exactos(c.env, utiles);
-      for (const t of utiles) { const d = ex2.get(t); if (d) return irAdivinando(d); }
+      // Solo si los trozos llevan a UNA sala: «/ana-luis» con «ana» y «luis»
+      // existiendo no se adivina (nadie debe pagarle a quien no buscaba); sigue
+      // a la búsqueda por parecido, que solo sugiere salas abiertas.
+      const destinos = [...new Set(utiles.map((t) => ex2.get(t)).filter((d): d is string => !!d))];
+      if (destinos.length === 1) return irAdivinando(destinos[0]);
     }
     // Sin guiones, por el nombre de la persona, o con un dedazo.
     const cand = parecidos(a, await todosLosCandidatos(c.env));

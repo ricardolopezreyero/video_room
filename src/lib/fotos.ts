@@ -45,6 +45,8 @@ export async function guardarFotoDeGoogle(env: Env, userId: string, deGoogle: st
     const r = await fetch(enGrande(deGoogle!), { headers: { Accept: "image/*" } });
     const tipo = r.headers.get("Content-Type") || "";
     if (!r.ok || !tipo.startsWith("image/")) return null;
+    // Si avisa que pesa de más, ni se descarga.
+    if (Number(r.headers.get("Content-Length")) > 3_000_000) { await r.body?.cancel(); return null; }
     const datos = await r.arrayBuffer();
     if (datos.byteLength < 100 || datos.byteLength > 3_000_000) return null;
     const h = await huella(datos);

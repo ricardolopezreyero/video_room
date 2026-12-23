@@ -1,7 +1,7 @@
 // RLR
 import { Hono } from "hono";
 import { currentUser, sessionUid } from "../lib/current-user";
-import { gastable, debitarGastable, creditLedger, newId, isBlocked, isMuted, type Room, type Session, type User } from "../lib/db";
+import { gastable, newId, isBlocked, isMuted, type Room, type Session, type User } from "../lib/db";
 import { slugify, isNumericSlug, isReservedSlug, nextAvailableSlug, duenoDelSlug } from "../lib/slugs";
 import { readUtmCookie } from "../lib/utm";
 import { notifyRoomLive, notifyRoomStartingSoon } from "../lib/notify";
@@ -20,6 +20,7 @@ import {
 import { endLiveSession } from "../lib/room-lifecycle";
 import type { Env } from "../env";
 import { afterResponse } from "../lib/segundo-plano";
+import { cobrarConAsientos, asientosAbono } from "../lib/pagos";
 import { tramoActual } from "../lib/tarifa";
 import { avisarMonedero, avisarBitacora } from "../lib/monedero-vivo";
 import { bloquear, quitarBloqueo, esConocido, anotarEntrada, PUERTAS, type Puerta } from "../lib/puerta";
@@ -191,7 +192,15 @@ rooms.post("/api/rooms/:slug/start", async (c) => {
   await c.env.DB.prepare("INSERT INTO sessions (id, room_id, status) VALUES (?, ?, 'live')").bind(sessionId, room.id).run();
 
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
-  await stub.fetch("https://do/start", { method: "POST", body: JSON.stringify({ sessionId }) });
+  // Si la sala (el Durable Object) no confirma el arranque, la sesión no se
+  // queda «en vivo» a medias: se borra y el siguiente intento arranca limpio.
+  const arranco = await stub.fetch("https://do/start", { method: "POST", body: JSON.stringify({ sessionId }) }).then((r) => r.ok, () => false);
+  if (!arranco) {
+    // (Si alguien alcanzó a entrar, ya no se puede borrar: se cierra.)
+    await c.env.DB.prepare("DELETE FROM sessions WHERE id = ? AND status = 'live'").bind(sessionId).run()
+      .catch(() => c.env.DB.prepare("UPDATE sessions SET status = 'ended', ended_at = unixepoch() WHERE id = ? AND status = 'live'").bind(sessionId).run());
+    return c.json({ error: "no_arranco" }, 502);
+  }
 
   // Se espera a que termine (no waitUntil) para que el envío sea confiable —
   // un fallo aquí no debe tumbar el inicio de la transmisión, así que va en
@@ -244,11 +253,11 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   const [user, room, body] = await Promise.all([
     currentUser(c),
     c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(slug).first<Room>(),
-    c.req.json<{ device_id?: string; renovar?: boolean }>().catch(() => ({ device_id: "web", renovar: false })),
+    c.req.json<{ device_id?: string; renovar?: boolean; price_cents?: number } | null>().catch(() => null),
   ]);
   if (!user) return c.json({ error: "no_session" }, 401);
   if (!room) return c.json({ error: "not_found" }, 404);
-  const device_id = body.device_id ?? "web";
+  const device_id = (typeof body?.device_id === "string" && body.device_id.slice(0, 100)) || "web";
   const now = Math.floor(Date.now() / 1000);
   const esOwner = user.id === room.owner_id;
 
@@ -272,7 +281,7 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   if (blocked) return c.json({ error: "bloqueado" }, 403);
   // Renovar: en los últimos 10 minutos de la hora se puede comprar la
   // siguiente, que empieza donde termina esta (no se pierde ni un minuto).
-  const renovando = !!session.pass_expires && !!body.renovar && session.pass_expires - now <= 600;
+  const renovando = !!session.pass_expires && !!body?.renovar && session.pass_expires - now <= 600;
   if (session.pass_expires && !renovando) return c.json({ ok: true, expires_at: session.pass_expires, charged: false });
 
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
@@ -333,39 +342,51 @@ rooms.post("/api/rooms/:slug/pass", async (c) => {
   }
 
   const price = room.price_cents || 2000;
+  // Si el navegador dice qué precio vio, se cobra ese o nada: si el creador
+  // lo cambió en medio, se le enseña el nuevo antes de cobrar.
+  if (typeof body?.price_cents === "number" && body.price_cents !== price) return c.json({ error: "precio_cambio", price_cents: price }, 409);
   const split = entrySplit(price, await tramoActual(c.env.DB));
   if (gastable(user) < price) return c.json({ error: "saldo_insuficiente", price_cents: price, gastable_cents: gastable(user) }, 402);
 
-  // Idem key atada a sesión+usuario+segundo: dos clics dobles en el mismo segundo
-  // (el caso real de doble-tap) chocan en esta llave y solo uno se cobra.
-  // Al renovar, la llave es la hora que se compra: dos toques nunca cobran dos veces la misma.
+  // Idem key atada a sesión+usuario+ventana: dos clics dobles chocan en esta
+  // llave y solo uno se cobra. Al renovar, la llave es la hora que se compra.
+  // Además, el cobro exige en el mismo instante que no haya ya otro pase que
+  // cubra esa hora (la ventana de reloj sola no basta en el borde).
   const llave = renovando ? `renovar:${session.id}:${user.id}:${session.pass_expires}` : `entrada:${session.id}:${user.id}:${Math.floor(now / 30)}`;
-  const debited = await debitarGastable(c.env.DB, user.id, price, "entrada", passId, llave);
-  if (!debited) {
+  // Cobro, abono al creador y pase: una sola transacción.
+  const cobro = await cobrarConAsientos(c.env.DB, {
+    userId: user.id, amountCents: price, type: "entrada", refId: passId, idemKey: llave,
+    condicion: {
+      sql: "NOT EXISTS (SELECT 1 FROM passes WHERE session_id = ? AND user_id = ? AND expires_at > ?)",
+      binds: [session.id, user.id, renovando ? session.pass_expires! : now],
+    },
+    despues: (ldg) => [
+      ...asientosAbono(c.env.DB, { userId: room.owner_id, cents: split.creator, type: "ganancia_entrada", refId: passId, idemKey: `ganancia_entrada:${passId}`, field: "creator_balance_cents", siLedger: ldg }),
+      c.env.DB.prepare(
+        `INSERT INTO passes (id, session_id, user_id, expires_at, device_id, amount_cents, creator_cents, utm_source, utm_medium, utm_campaign, utm_content, utm_term)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM ledger WHERE id = ?)`
+      ).bind(passId, session.id, user.id, expiresAt, device_id, price, split.creator, ...utmCols, ldg),
+    ],
+  });
+  if (!cobro.ok) {
     const racedPass = await c.env.DB.prepare(
       "SELECT id, expires_at FROM passes WHERE session_id = ? AND user_id = ? AND expires_at > ? ORDER BY expires_at DESC LIMIT 1"
     ).bind(session.id, user.id, now).first<{ id: string; expires_at: number }>();
     if (racedPass) return c.json({ ok: true, expires_at: racedPass.expires_at, charged: false });
     return c.json({ error: "no_procesado" }, 500);
   }
-  await Promise.all([
-    creditLedger(c.env.DB, room.owner_id, split.creator, "ganancia_entrada", passId, `ganancia_entrada:${passId}`, "creator_balance_cents"),
-    c.env.DB.prepare(
-      `INSERT INTO passes (id, session_id, user_id, expires_at, device_id, amount_cents, creator_cents, utm_source, utm_medium, utm_campaign, utm_content, utm_term)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(passId, session.id, user.id, expiresAt, device_id, price, split.creator, ...utmCols).run(),
-    entrada("pago", price),
-  ]);
+  await entrada("pago", price);
 
   // Aviso a la sala (el creador ve caer el dinero) y hitos que esta entrada
   // pudo desbloquear: para el espectador (primera entrada, madrugador, fiel)
   // y para el creador (primer peso). Todo a la vez.
   // Y al monedero abierto del creador, donde esté: el peso sube en vivo.
   afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "entrada", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "", email: user.email, sala: room.slug }));
+  // El dinero ya se movió: nada de aquí puede convertir el cobro en un error.
   const [, newRelics] = await Promise.all([
-    stub.fetch("https://do/entrada", { method: "POST", body: JSON.stringify({ name: user.name, creator_cents: split.creator }) }),
-    evaluateRelics(c.env, user.id, { sessionId: session.id }),
-    evaluateRelics(c.env, room.owner_id, { sessionId: session.id }),
+    stub.fetch("https://do/entrada", { method: "POST", body: JSON.stringify({ name: user.name, creator_cents: split.creator }) }).catch((err) => console.error("do/entrada", err)),
+    evaluateRelics(c.env, user.id, { sessionId: session.id }).catch((err) => { console.error("reliquias", err); return []; }),
+    evaluateRelics(c.env, room.owner_id, { sessionId: session.id }).catch((err) => { console.error("reliquias", err); return []; }),
   ]);
 
   // Recibos a las dos partes (mismo folio, mismo segundo) y aviso al creador
@@ -405,8 +426,11 @@ rooms.post("/api/rooms/:slug/tip", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
   const slug = c.req.param("slug");
-  const { amount_cents, message } = await c.req.json<{ amount_cents: number; message?: string }>().catch(() => ({ amount_cents: 0, message: "" }));
+  const { amount_cents, message, llave } = ((await c.req.json<{ amount_cents: number; message?: string; llave?: string } | null>().catch(() => null)) ?? { amount_cents: 0, message: "" });
   if (!isTipAmount(amount_cents)) return c.json({ error: "monto_invalido", opciones: TIP_OPTIONS_CENTS }, 400);
+  // `llave` (opcional) la manda el navegador, una por intento: si la respuesta
+  // se pierde y reintenta con la misma, no se cobra dos veces.
+  if (llave !== undefined && (typeof llave !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(llave))) return c.json({ error: "llave_invalida" }, 400);
 
   const room = await c.env.DB.prepare("SELECT * FROM rooms WHERE slug = ?").bind(slug).first<Room>();
   if (!room) return c.json({ error: "not_found" }, 404);
@@ -418,47 +442,66 @@ rooms.post("/api/rooms/:slug/tip", async (c) => {
   ).bind(room.id, Math.floor(Date.now() / 1000) - FAREWELL_TIP_WINDOW_SECONDS).first<Session>();
   if (!session) return c.json({ error: "sala_cerrada" }, 400);
   if (user.id === room.owner_id) return c.json({ error: "es_tu_sala" }, 400);
-  if (gastable(user) < amount_cents) return c.json({ error: "saldo_insuficiente", gastable_cents: gastable(user) }, 402);
+  // Bloqueado no manda (ni dinero ni mensaje); silenciado sí manda dinero,
+  // pero su mensaje no llega a nadie, igual que sus comentarios.
+  const [blocked, muted] = await Promise.all([isBlocked(c.env.DB, room.id, user.id), isMuted(c.env.DB, room.id, user.id)]);
+  if (blocked) return c.json({ error: "bloqueado" }, 403);
 
-  const alreadyTipped = await c.env.DB.prepare(
-    "SELECT COALESCE(SUM(amount_cents), 0) as total FROM tips WHERE session_id = ? AND from_user = ?"
-  ).bind(session.id, user.id).first<{ total: number }>();
+  // El tope va antes que el saldo: a nadie se le pide recargar para mandar
+  // algo que de todos modos no iba a pasar.
+  const sumaPropinas = "SELECT COALESCE(SUM(amount_cents), 0) as total FROM tips WHERE session_id = ? AND from_user = ?";
+  const alreadyTipped = await c.env.DB.prepare(sumaPropinas).bind(session.id, user.id).first<{ total: number }>();
   if ((alreadyTipped?.total ?? 0) + amount_cents > TIP_SESSION_CAP_CENTS) {
     return c.json({ error: "limite_propinas_alcanzado" }, 400);
   }
+  if (gastable(user) < amount_cents) return c.json({ error: "saldo_insuficiente", gastable_cents: gastable(user) }, 402);
 
   const tipId = newId("tip");
   const creatorCut = tipSplit(amount_cents).creator;
   const now = Math.floor(Date.now() / 1000);
-  const texto = (message ?? "").trim().slice(0, 140);
-  const debited = await debitarGastable(c.env.DB, user.id, amount_cents, "propina_enviada", tipId, `propina_env:${tipId}`);
-  if (!debited) return c.json({ error: "no_procesado" }, 500);
-  // Llega completo: 0 % para la casa (ver pricing.ts).
-  await creditLedger(c.env.DB, room.owner_id, creatorCut, "propina_recibida", tipId, `propina_rec:${tipId}`, "creator_balance_cents");
-  await c.env.DB.prepare(
-    "INSERT INTO tips (id, session_id, from_user, to_user, amount_cents, message, kind) VALUES (?, ?, ?, ?, ?, ?, 'tip')"
-  ).bind(tipId, session.id, user.id, room.owner_id, amount_cents, texto).run();
+  const texto = muted ? "" : (message ?? "").trim().slice(0, 140);
+  // Cobro, abono (llega completo: 0 % para la casa, ver pricing.ts) y la
+  // propina: una sola transacción, y el tope por transmisión se revisa en el
+  // mismo instante del cobro (dos envíos a la vez no lo brincan).
+  const cobro = await cobrarConAsientos(c.env.DB, {
+    userId: user.id, amountCents: amount_cents, type: "propina_enviada", refId: tipId,
+    idemKey: llave ? `propina_env:${user.id}:${llave}` : `propina_env:${tipId}`,
+    condicion: { sql: `(${sumaPropinas}) + ? <= ?`, binds: [session.id, user.id, amount_cents, TIP_SESSION_CAP_CENTS] },
+    despues: (ldg) => [
+      ...asientosAbono(c.env.DB, { userId: room.owner_id, cents: creatorCut, type: "propina_recibida", refId: tipId, idemKey: `propina_rec:${tipId}`, field: "creator_balance_cents", siLedger: ldg }),
+      c.env.DB.prepare(
+        "INSERT INTO tips (id, session_id, from_user, to_user, amount_cents, message, kind) SELECT ?, ?, ?, ?, ?, ?, 'tip' WHERE EXISTS (SELECT 1 FROM ledger WHERE id = ?)"
+      ).bind(tipId, session.id, user.id, room.owner_id, amount_cents, texto, ldg),
+    ],
+  });
+  if (!cobro.ok) {
+    if (cobro.motivo === "duplicado") return c.json({ ok: true, duplicado: true, creator_cut_cents: creatorCut, new_relics: [] });
+    const total = await c.env.DB.prepare(sumaPropinas).bind(session.id, user.id).first<{ total: number }>();
+    if ((total?.total ?? 0) + amount_cents > TIP_SESSION_CAP_CENTS) return c.json({ error: "limite_propinas_alcanzado" }, 400);
+    return c.json({ error: "no_procesado" }, 500);
+  }
 
   afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "propina", cents: creatorCut, monto_cents: amount_cents, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: texto, email: user.email, sala: room.slug }));
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
+  // El dinero ya se movió: nada de aquí puede convertir el envío en un error.
   if (session.status === "live") {
     // Si trae mensaje, queda fijado arriba del chat un minuto, gratis: el
     // gesto de mandar dinero ya es suficiente para que todos lo vean.
     await stub.fetch("https://do/tip", {
       method: "POST",
       body: JSON.stringify({ from: user.name, avatar_url: user.avatar_url, amount_cents, creator_cents: creatorCut, message: texto, pin_until: texto ? Date.now() + TIP_PIN_SECONDS * 1000 : null }),
-    });
+    }).catch((err) => console.error("do/tip", err));
   }
-  await emitEvent(c.env, room.owner_id, "tip.received", {
+  afterResponse(c, emitEvent(c.env, room.owner_id, "tip.received", {
     session_id: session.id,
     from: { id: user.id, name: user.name },
     amount_cents,
     creator_cut_cents: creatorCut,
     message: texto,
-  });
+  }));
   const [newRelics] = await Promise.all([
-    evaluateRelics(c.env, user.id, { sessionId: session.id }),
-    evaluateRelics(c.env, room.owner_id, { sessionId: session.id }),
+    evaluateRelics(c.env, user.id, { sessionId: session.id }).catch((err) => { console.error("reliquias", err); return []; }),
+    evaluateRelics(c.env, room.owner_id, { sessionId: session.id }).catch((err) => { console.error("reliquias", err); return []; }),
   ]);
   // Recibos a las dos partes, mismo folio, después de responder.
   afterResponse(c, enviarRecibos(c.env, {
@@ -493,21 +536,36 @@ rooms.post("/api/rooms/:slug/membership", async (c) => {
   ).bind(room.id, user.id, now).first<{ expires_at: number }>();
   if (current) return c.json({ ok: true, already: true, expires_at: current.expires_at });
   const price = room.membership_cents;
+  const pedido = (await c.req.json<{ price_cents?: number } | null>().catch(() => null))?.price_cents;
+  if (typeof pedido === "number" && pedido !== price) return c.json({ error: "precio_cambio", price_cents: price }, 409);
   if (gastable(user) < price) return c.json({ error: "saldo_insuficiente", price_cents: price, gastable_cents: gastable(user) }, 402);
 
   const id = newId("mem");
   const split = membershipSplit(price, await tramoActual(c.env.DB));
-  const debited = await debitarGastable(c.env.DB, user.id, price, "membresia", id, `membresia:${id}`);
-  if (!debited) return c.json({ error: "no_procesado" }, 500);
-  await creditLedger(c.env.DB, room.owner_id, split.creator, "ganancia_membresia", id, `ganancia_membresia:${id}`, "creator_balance_cents");
   const expiresAt = now + MEMBERSHIP_DAYS * 86400;
-  await c.env.DB.prepare(
-    "INSERT INTO memberships (id, room_id, user_id, price_cents, creator_cents, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(id, room.id, user.id, price, split.creator, expiresAt).run();
-  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "membresia", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "", email: user.email, sala: room.slug }));
-  await emitEvent(c.env, room.owner_id, "tip.received", {
-    kind: "membership", from: { id: user.id, name: user.name }, amount_cents: price, creator_cut_cents: split.creator, expires_at: expiresAt,
+  // Cobro, abono y membresía en una sola transacción, y solo si en ese mismo
+  // instante no hay otra membresía vigente: dos toques no pagan dos meses.
+  const cobro = await cobrarConAsientos(c.env.DB, {
+    userId: user.id, amountCents: price, type: "membresia", refId: id, idemKey: `membresia:${id}`,
+    condicion: { sql: "NOT EXISTS (SELECT 1 FROM memberships WHERE room_id = ? AND user_id = ? AND expires_at > ?)", binds: [room.id, user.id, now] },
+    despues: (ldg) => [
+      ...asientosAbono(c.env.DB, { userId: room.owner_id, cents: split.creator, type: "ganancia_membresia", refId: id, idemKey: `ganancia_membresia:${id}`, field: "creator_balance_cents", siLedger: ldg }),
+      c.env.DB.prepare(
+        "INSERT INTO memberships (id, room_id, user_id, price_cents, creator_cents, expires_at) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM ledger WHERE id = ?)"
+      ).bind(id, room.id, user.id, price, split.creator, expiresAt, ldg),
+    ],
   });
+  if (!cobro.ok) {
+    const ganadora = await c.env.DB.prepare(
+      "SELECT expires_at FROM memberships WHERE room_id = ? AND user_id = ? AND expires_at > ? ORDER BY expires_at DESC LIMIT 1"
+    ).bind(room.id, user.id, now).first<{ expires_at: number }>();
+    if (ganadora) return c.json({ ok: true, already: true, expires_at: ganadora.expires_at });
+    return c.json({ error: "no_procesado" }, 500);
+  }
+  afterResponse(c, avisarMonedero(c.env, room.owner_id, { tipo: "membresia", cents: split.creator, monto_cents: price, nombre: user.name, avatar_url: user.avatar_url ?? null, mensaje: "", email: user.email, sala: room.slug }));
+  afterResponse(c, emitEvent(c.env, room.owner_id, "tip.received", {
+    kind: "membership", from: { id: user.id, name: user.name }, amount_cents: price, creator_cut_cents: split.creator, expires_at: expiresAt,
+  }));
   // Recibos a las dos partes, mismo folio, después de responder. La sesión
   // en vivo (si la hay) se busca allá, fuera del camino de la respuesta.
   afterResponse(c, enviarRecibos(c.env, {
@@ -904,8 +962,11 @@ rooms.post("/api/rooms/:slug/like-comment", async (c) => {
 
   const { comment_id: commentId } = await c.req.json<{ comment_id: string }>().catch(() => ({ comment_id: "" }));
   if (!commentId) return c.json({ error: "comment_id_requerido" }, 400);
-  await c.env.DB.prepare("UPDATE comments SET likes = likes + 1 WHERE id = ?").bind(commentId).run();
-  const updated = await c.env.DB.prepare("SELECT likes FROM comments WHERE id = ?").bind(commentId).first<{ likes: number }>();
+  // Solo comentarios de una transmisión de ESTA sala.
+  const updated = await c.env.DB.prepare(
+    "UPDATE comments SET likes = likes + 1 WHERE id = ? AND session_id IN (SELECT id FROM sessions WHERE room_id = ?) RETURNING likes"
+  ).bind(commentId, room.id).first<{ likes: number }>();
+  if (!updated) return c.json({ error: "not_found" }, 404);
 
   const stub = c.env.ROOM_DO.get(c.env.ROOM_DO.idFromName(room.id));
   await stub.fetch("https://do/comment-liked", {
@@ -937,20 +998,23 @@ rooms.get("/api/rooms/:slug/viewers", async (c) => {
   const conPalabra = new Set(invitados.map((i) => i.user_id));
   if (uids.length === 0) return c.json({ viewers: [] });
 
-  const placeholders = uids.map(() => "?").join(",");
+  // La lista viaja como un solo parámetro JSON: D1 acepta a lo más 100
+  // parámetros por consulta y una sala puede tener más gente que eso.
+  const lista = JSON.stringify(uids);
+  const enLista = "(SELECT value FROM json_each(?))";
   const [usersRes, entradasRes, tipsRes, blockedRes, mutedRes] = await Promise.all([
-    c.env.DB.prepare(`SELECT id, name, avatar_url FROM users WHERE id IN (${placeholders})`)
-      .bind(...uids).all<{ id: string; name: string; avatar_url: string | null }>(),
+    c.env.DB.prepare(`SELECT id, name, avatar_url FROM users WHERE id IN ${enLista}`)
+      .bind(lista).all<{ id: string; name: string; avatar_url: string | null }>(),
     c.env.DB.prepare(
-      `SELECT user_id, COALESCE(SUM(amount_cents), 0) as cents FROM passes WHERE session_id = ? AND user_id IN (${placeholders}) GROUP BY user_id`
-    ).bind(session.id, ...uids).all<{ user_id: string; cents: number }>(),
+      `SELECT user_id, COALESCE(SUM(amount_cents), 0) as cents FROM passes WHERE session_id = ? AND user_id IN ${enLista} GROUP BY user_id`
+    ).bind(session.id, lista).all<{ user_id: string; cents: number }>(),
     c.env.DB.prepare(
-      `SELECT from_user as user_id, COALESCE(SUM(amount_cents), 0) as cents FROM tips WHERE session_id = ? AND from_user IN (${placeholders}) GROUP BY from_user`
-    ).bind(session.id, ...uids).all<{ user_id: string; cents: number }>(),
-    c.env.DB.prepare(`SELECT user_id FROM bloqueos WHERE owner_id = ? AND quitado_at IS NULL AND user_id IN (${placeholders})`)
-      .bind(room.owner_id, ...uids).all<{ user_id: string }>(),
-    c.env.DB.prepare(`SELECT user_id FROM muted_viewers WHERE room_id = ? AND user_id IN (${placeholders})`)
-      .bind(room.id, ...uids).all<{ user_id: string }>(),
+      `SELECT from_user as user_id, COALESCE(SUM(amount_cents), 0) as cents FROM tips WHERE session_id = ? AND from_user IN ${enLista} GROUP BY from_user`
+    ).bind(session.id, lista).all<{ user_id: string; cents: number }>(),
+    c.env.DB.prepare(`SELECT user_id FROM bloqueos WHERE owner_id = ? AND quitado_at IS NULL AND user_id IN ${enLista}`)
+      .bind(room.owner_id, lista).all<{ user_id: string }>(),
+    c.env.DB.prepare(`SELECT user_id FROM muted_viewers WHERE room_id = ? AND user_id IN ${enLista}`)
+      .bind(room.id, lista).all<{ user_id: string }>(),
   ]);
 
   const centsByUser = new Map<string, number>();

@@ -78,12 +78,22 @@ export async function bloquear(
   ]);
   // Cortar lo que esté viendo ahora mismo, en cualquiera de sus salas: el
   // WebSocket y, sobre todo, el video y el audio en el SFU.
+  // Si la sala no confirma, se intenta una vez más y queda en el registro.
+  // El bloqueo y el pase vencido ya están en la base: volver a suscribirse
+  // no procede, y la revisión de cada minuto corta a quien no tiene hora.
+  const alDO = async (stub: DurableObjectStub, ruta: string, cuerpo: unknown) => {
+    for (let intento = 1; intento <= 2; intento++) {
+      const r = await stub.fetch(`https://do/${ruta}`, { method: "POST", body: JSON.stringify(cuerpo) }).catch(() => null);
+      if (r?.ok) return;
+    }
+    console.error("bloqueo sin confirmar", ruta, ownerId, userId);
+  };
   await Promise.all(vivas.results.map(async (v) => {
     const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(v.room_id));
     await Promise.all([
-      stub.fetch("https://do/kick-user", { method: "POST", body: JSON.stringify({ user_id: userId, reason: "blocked" }) }).catch(() => null),
-      stub.fetch("https://do/vista-cortar", { method: "POST", body: JSON.stringify({ uid: userId }) }).catch(() => null),
-      stub.fetch("https://do/espera-quitar", { method: "POST", body: JSON.stringify({ uid: userId }) }).catch(() => null),
+      alDO(stub, "kick-user", { user_id: userId, reason: "blocked" }),
+      alDO(stub, "vista-cortar", { uid: userId }),
+      alDO(stub, "espera-quitar", { uid: userId }),
     ]);
   }));
   const fila = await env.DB.prepare("SELECT * FROM bloqueos WHERE id = ?").bind(id).first<Bloqueo>();
@@ -122,11 +132,12 @@ export async function anotarEntrada(
   const r = await env.DB.prepare(
     `INSERT INTO asistencia (session_id, user_id, room_id, owner_id, como, paso, entro_at, ultimo_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(session_id, user_id) DO UPDATE SET ultimo_at = excluded.ultimo_at
-     RETURNING entro_at, segundos`
-  ).bind(e.session_id, e.user_id, e.room_id, e.owner_id, e.como, e.paso, now, now).first<{ entro_at: number; segundos: number }>();
+     RETURNING entro_at, segundos, como, paso`
+  ).bind(e.session_id, e.user_id, e.room_id, e.owner_id, e.como, e.paso, now, now).first<{ entro_at: number; segundos: number; como: FilaAsistencia["como"]; paso: FilaAsistencia["paso"] }>();
+  // Al volver a entrar, cuenta la primera entrada (lo que quedó guardado).
   const fila: FilaAsistencia = {
     session_id: e.session_id, user_id: e.user_id, room_id: e.room_id, room_slug: e.room_slug, owner_id: e.owner_id,
-    como: e.como, paso: e.paso, entro_at: r?.entro_at ?? now, ultimo_at: now, segundos: r?.segundos ?? 0, medido: 1,
+    como: r?.como ?? e.como, paso: r?.paso ?? e.paso, entro_at: r?.entro_at ?? now, ultimo_at: now, segundos: r?.segundos ?? 0, medido: 1,
     nombre: e.nombre, email: e.email, avatar_url: e.avatar_url, pagado_cents: e.pagado_cents, transmision_at: e.transmision_at ?? null,
   };
   return fila;

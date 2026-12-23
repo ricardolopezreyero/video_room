@@ -179,6 +179,21 @@ describe("pagar", () => {
     expect(apunte?.ref_id).toBe("tr_si_salio");
   });
 
+  it("retiro: si Stripe no contesta y tampoco aparece, el dinero se queda apartado (nunca sale dos veces)", async () => {
+    const creador = await createUser({ creatorBalanceCents: 30000 });
+    await connectUser(creador);
+    const ll = stripeFalso((l) => (l.ruta === "/transfers" ? Promise.reject(new Error("se cortó la red")) : resp({ data: [] })));
+    const r = await post("/api/wallet/retiro", creador);
+    expect(r.status).toBe(202);
+    expect(((await r.json()) as { error: string }).error).toBe("retiro_en_revision");
+    expect((await fila(creador)).creator_balance_cents).toBe(0);
+    // Los dos intentos llevaron la misma llave: para Stripe es una sola transferencia.
+    expect(new Set(ll.filter((l) => l.ruta === "/transfers").map((l) => l.llave)).size).toBe(1);
+    const apunte = await env.DB.prepare("SELECT amount_cents, ref_id FROM ledger WHERE user_id = ? AND type = 'retiro'").bind(creador).first<{ amount_cents: number; ref_id: string }>();
+    expect(apunte?.amount_cents).toBe(-30000);
+    expect(apunte?.ref_id).toMatch(/^retiro_/);
+  });
+
   it("retiro: si de verdad no salió, el dinero regresa", async () => {
     const creador = await createUser({ creatorBalanceCents: 30000 });
     await connectUser(creador);

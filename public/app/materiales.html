@@ -39,7 +39,7 @@
       <label><span>Tema <i>opcional</i></span><input id="mat-tema" maxlength="48" autocomplete="off" placeholder="Ej. Clase de guitarra"></label>
       <div class="mat-campo">
         <span class="mat-campo-tit">Cuándo <i>opcional</i>
-          <span class="mat-modo" id="mat-modo" role="radiogroup" aria-label="Cómo poner la fecha"><button type="button" data-m="fecha">Calendario</button><button type="button" data-m="texto">Texto</button></span>
+          <span class="mat-modo" id="mat-modo" role="group" aria-label="Cómo poner la fecha"><button type="button" data-m="fecha">Calendario</button><button type="button" data-m="texto">Texto</button></span>
         </span>
         <!-- Año, mes, día, hora y minuto, en la hora del país principal. -->
         <div class="mat-fecha-fila" id="mat-fecha-fila"><input type="datetime-local" id="mat-fecha" aria-label="Fecha y hora de la sesión"><button type="button" class="mat-x" id="mat-fecha-x" title="Quitar la fecha" aria-label="Quitar la fecha" hidden>✕</button></div>
@@ -62,7 +62,7 @@
         <label title="Color secundario"><input type="color" id="mat-c2" aria-label="Color secundario"><span>Secundario</span></label>
         <button type="button" class="mat-x" id="mat-c-reset" title="Volver a los colores de veme.la" aria-label="Volver a los colores de veme.la" hidden>↺</button>
       </div>
-      <div class="mat-estilos" id="mat-estilos" role="radiogroup" aria-label="Estilo de color">
+      <div class="mat-estilos" id="mat-estilos" role="group" aria-label="Estilo de color">
         <button type="button" data-e="original" class="on">Original</button><button type="button" data-e="noche">Noche</button><button type="button" data-e="claro">Claro</button><button type="button" data-e="verde">Color</button>
       </div>
     </div>

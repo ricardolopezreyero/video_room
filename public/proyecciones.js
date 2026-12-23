@@ -29,7 +29,9 @@
   const S = Object.assign({ escenario: "base", vista: "anio", escala: "real", sup: {} }, (() => { try { return JSON.parse(localStorage.getItem(LLAVE) || "{}"); } catch { return {}; } })());
   if (!Mo.escenarios[S.escenario]) S.escenario = "base";
   const guardar = () => { try { localStorage.setItem(LLAVE, JSON.stringify(S)); } catch {} };
-  const sup = (k) => (S.sup[k] != null && isFinite(S.sup[k]) ? +S.sup[k] : BASE[k]);
+  // Los que dividen (por creador, por persona) no pueden ser cero: ahí manda el supuesto base.
+  const DIVISORES = { porCreador: 1, porPersona: 1 };
+  const sup = (k) => (S.sup[k] != null && isFinite(S.sup[k]) && !(DIVISORES[k] && +S.sup[k] <= 0) ? +S.sup[k] : BASE[k]);
 
   // La ruta: una etapa por año, agrupadas en tramos (ciudades, países, continentes, a fondo).
   const ETAPAS = Mo.etapas || [], TRAMOS = Mo.tramos || [];
@@ -64,19 +66,21 @@
     for (let y = 0; y < Mo.anios; y++) {
       const ms = meses.slice(y * 12, y * 12 + 12), s = (k) => ms.reduce((n, m) => n + m[k], 0), ult = ms[ms.length - 1];
       const reales = ms.filter((m) => m.real != null);
-      out.push({ i: y, anio: y, puerta: s("puerta"), ingreso: s("ingreso"), tarjeta: s("tarjeta"), video: s("video"), equipo: s("equipo"), marketing: s("marketing"), soporte: s("soporte"), expansion: s("expansion"), gastos: s("gastos"), utilidad: s("utilidad"), acum: ult.acum, creadores: ult.creadores, personas: ult.personas, real: reales.length ? reales.reduce((n, m) => n + m.real, 0) : null, realPuerta: reales.length ? reales.reduce((n, m) => n + m.realPuerta, 0) : null });
+      out.push({ i: y, anio: y, puerta: s("puerta"), ingreso: s("ingreso"), tarjeta: s("tarjeta"), video: s("video"), equipo: s("equipo"), marketing: s("marketing"), soporte: s("soporte"), expansion: s("expansion"), gastos: s("gastos"), utilidad: s("utilidad"), acum: ult.acum, creadores: ult.creadores, personas: ult.personas, real: reales.length ? reales.reduce((n, m) => n + m.real, 0) : null, realMeses: reales.length, realPuerta: reales.length ? reales.reduce((n, m) => n + m.realPuerta, 0) : null });
     }
     return out;
   }
 
   /* ── controles ──────────────────────────────────────────────────────── */
   function pintarControles() {
-    $("proy-escenarios").innerHTML = Object.entries(Mo.escenarios).map(([k, e]) => `<button type="button" data-esc="${k}" class="${S.escenario === k ? "on" : ""}">${esc(e.nombre)}</button>`).join("");
-    $("proy-vistas").innerHTML = `<button type="button" data-vista="anio" class="${S.vista === "anio" ? "on" : ""}">Año por año</button><button type="button" data-vista="mes" class="${S.vista === "mes" ? "on" : ""}">Mes por mes</button><button type="button" data-escala class="${S.escala === "log" ? "on" : ""}" title="Con la escala real, los primeros años casi no se ven junto a los últimos. Esta los deja ver.">Ver el arranque de cerca</button>`;
+    $("proy-escenarios").innerHTML = Object.entries(Mo.escenarios).map(([k, e]) => `<button type="button" data-esc="${esc(k)}" class="${S.escenario === k ? "on" : ""}" aria-pressed="${S.escenario === k}">${esc(e.nombre)}</button>`).join("");
+    $("proy-vistas").innerHTML = `<button type="button" data-vista="anio" class="${S.vista === "anio" ? "on" : ""}" aria-pressed="${S.vista === "anio"}">Año por año</button><button type="button" data-vista="mes" class="${S.vista === "mes" ? "on" : ""}" aria-pressed="${S.vista === "mes"}">Mes por mes</button><button type="button" data-escala class="${S.escala === "log" ? "on" : ""}" aria-pressed="${S.escala === "log"}" title="Con la escala real, los primeros años casi no se ven junto a los últimos. Esta los deja ver.">Ver el arranque de cerca</button>`;
     $("proy-nota-escenario").textContent = Mo.escenarios[S.escenario].nota;
-    document.querySelectorAll("[data-esc]").forEach((b) => (b.onclick = () => { S.escenario = b.dataset.esc; guardar(); pintar(); }));
-    document.querySelectorAll("[data-vista]").forEach((b) => (b.onclick = () => { S.vista = b.dataset.vista; guardar(); pintar(true); }));
-    document.querySelector("[data-escala]").onclick = () => { S.escala = S.escala === "log" ? "real" : "log"; guardar(); pintar(); };
+    // Al repintar, los botones se rehacen: el foco vuelve al equivalente para no perderse con el teclado.
+    const enfocar = (sel) => { const b = document.querySelector(sel); if (b) b.focus(); };
+    document.querySelectorAll("[data-esc]").forEach((b) => (b.onclick = () => { S.escenario = b.dataset.esc; guardar(); pintar(); enfocar(`[data-esc="${CSS.escape(S.escenario)}"]`); }));
+    document.querySelectorAll("[data-vista]").forEach((b) => (b.onclick = () => { S.vista = b.dataset.vista; guardar(); pintar(true); enfocar(`[data-vista="${S.vista}"]`); }));
+    document.querySelector("[data-escala]").onclick = () => { S.escala = S.escala === "log" ? "real" : "log"; guardar(); pintar(); enfocar("[data-escala]"); };
   }
   function pintarSupuestos() {
     $("proy-supuestos").innerHTML = Mo.supuestos.map((s) => `<label title="${esc(s[5])}"><span>${esc(s[1])}<small>${esc(s[5])}</small></span><div>${s[3] === "$" ? "<i>$</i>" : ""}<input type="number" inputmode="decimal" data-sup="${s[0]}" value="${sup(s[0])}" step="${s[4]}" min="0">${s[3] === "%" ? "<i>%</i>" : ""}</div></label>`).join("");
@@ -118,20 +122,21 @@
     const cont = $("proy-scroll"); ETQ = cont.clientWidth < 520 ? 124 : 212;
     const ANCHO = porMes ? 84 : Math.max(cont.clientWidth < 520 ? 108 : 128, Math.floor((cont.clientWidth - ETQ) / 9));
     const W = n * ANCHO, H = ALTO - ARRIBA - ABAJO;
-    const max = Math.max(1, ...cols.map((c) => Math.max(c.ingreso, c.gastos, c.real || 0)));
+    // Con supuestos absurdos (o guardados así) la cuenta puede desbordarse: el tope evita colgar la pestaña.
+    const max = Math.min(1e15, Math.max(1, ...cols.map((c) => Math.max(c.ingreso, c.gastos, c.real || 0)).filter((v) => isFinite(v))) || 1);
     const LOG = S.escala === "log", PISO = porMes ? 1000 : 10000;
     const yDe = (v) => { if (!LOG) return ARRIBA + H - (Math.max(v, 0) / max) * H; const a = Math.log10(PISO), b = Math.log10(Math.max(max, PISO * 10)); return ARRIBA + H - ((Math.log10(Math.max(v, PISO)) - a) / (b - a)) * H; };
     const xDe = (i) => i * ANCHO + ANCHO / 2;
     const linea = (k) => cols.map((c, i) => `${i ? "L" : "M"}${xDe(i).toFixed(1)},${yDe(c[k]).toFixed(1)}`).join(" ");
     // Marcas del eje: cuatro en escala real; potencias de diez en la otra.
-    const marcas = []; if (LOG) { for (let p = Math.ceil(Math.log10(PISO)); Math.pow(10, p) <= max * 1.01; p++) marcas.push(Math.pow(10, p)); } else { const paso = (() => { const b = max / 4, m = Math.pow(10, Math.floor(Math.log10(b))), r = b / m; return (r >= 5 ? 5 : r >= 2 ? 2 : 1) * m; })(); for (let v = paso; v <= max * 1.001; v += paso) marcas.push(v); }
+    const marcas = []; if (LOG) { for (let p = Math.ceil(Math.log10(PISO)); Math.pow(10, p) <= max * 1.01 && marcas.length < 20; p++) marcas.push(Math.pow(10, p)); } else { const paso = (() => { const b = max / 4, m = Math.pow(10, Math.floor(Math.log10(b))), r = b / m; return (r >= 5 ? 5 : r >= 2 ? 2 : 1) * m; })(); for (let v = paso; v <= max * 1.001 && marcas.length < 20; v += paso) marcas.push(v); }
     const iEq = eq < 0 ? -1 : porMes ? eq : Math.floor(eq / 12), iAhora = porMes ? iHoy : Math.floor(iHoy / 12);
     const bandas = porMes ? Array.from({ length: Mo.anios }, (_, y) => `<rect x="${y * 12 * ANCHO}" y="0" width="${12 * ANCHO}" height="${ALTO}" class="proy-banda${y % 2 ? " par" : ""}"/><text x="${y * 12 * ANCHO + 10}" y="24" class="proy-anio">Año ${y + 1} · ${fechaDe(y * 12).a}${fechaDe(y * 12 + 11).a !== fechaDe(y * 12).a ? "–" + String(fechaDe(y * 12 + 11).a).slice(2) : ""} · ${esc(etapaDe(y).lugar)}</text>`).join("") : cols.map((c, i) => `<rect x="${i * ANCHO}" y="0" width="${ANCHO}" height="${ALTO}" class="proy-banda${i % 2 ? " par" : ""}"/>`).join("");
     // La franja de arriba: en qué tramo de la ruta cae cada columna.
     const CPA = porMes ? 12 : 1;
     const franja = RANGOS.map((r) => `<rect x="${r.desde * CPA * ANCHO}" y="0" width="${(r.hasta - r.desde + 1) * CPA * ANCHO}" height="6" class="proy-franja t-${esc(r.clave)}"/>${porMes ? "" : `<text x="${r.desde * ANCHO + 10}" y="24" class="proy-anio t-${esc(r.clave)}">${esc(nombreTramo(r.clave))}</text>`}`).join("");
     const area = `M${xDe(0).toFixed(1)},${(ARRIBA + H).toFixed(1)} ` + cols.map((c, i) => `L${xDe(i).toFixed(1)},${yDe(c.ingreso).toFixed(1)}`).join(" ") + ` L${xDe(n - 1).toFixed(1)},${(ARRIBA + H).toFixed(1)} Z`;
-    const reales = cols.map((c, i) => (c.real == null ? "" : `<circle cx="${xDe(i).toFixed(1)}" cy="${yDe(c.real).toFixed(1)}" r="5" class="proy-real"><title>Ingreso real: ${pesos(c.real)}</title></circle>`)).join("");
+    const reales = cols.map((c, i) => (c.real == null ? "" : `<circle cx="${xDe(i).toFixed(1)}" cy="${yDe(c.real).toFixed(1)}" r="5" class="proy-real"><title>Ingreso real: ${pesos(c.real)}${c.realMeses && c.realMeses < 12 ? ` (${c.realMeses} de 12 meses)` : ""}</title></circle>`)).join("");
     const svg = `<svg class="proy-svg" width="${W}" height="${ALTO}" viewBox="0 0 ${W} ${ALTO}" role="img" aria-label="Curva de ingresos y curva de gastos">
       ${bandas}
       ${franja}
@@ -151,7 +156,7 @@
       ["sep", "Usuarios" + (porMes ? "" : " al cierre del año")],
       ["creadores", "Creadores que cobran", cortoN, num], ["personas", "Personas que pagan", cortoN, num],
       ["sep", "Ingresos"],
-      ["puerta", "Puerta (entradas y membresías)", corto, pesos], ["ingreso", "Ingreso de la casa", corto, pesos, "fuerte verde"], ["real", "Ingreso real, de la aplicación", (v) => (v == null ? "" : corto(v)), (v) => (v == null ? "" : pesos(v)), "oro"],
+      ["puerta", "Puerta (entradas y membresías)", corto, pesos], ["ingreso", "Ingreso de la casa", corto, pesos, "fuerte verde"], ["real", "Ingreso real, de la aplicación", (v) => (v == null ? "" : corto(v)), (v, c) => (v == null ? "" : pesos(v) + (c.realMeses && c.realMeses < 12 ? ` · ${c.realMeses} de 12 meses con dato real` : "")), "oro"],
       ["sep", "Gastos"],
       ["tarjeta", "Cobro con tarjeta", corto, pesos], ["video", "Video e infraestructura", corto, pesos], ["equipo", "Equipo", corto, pesos], ["marketing", "Marketing", corto, pesos], ["expansion", "Abrir lugares nuevos", corto, pesos], ["soporte", "Soporte, legal y contabilidad", corto, pesos], ["gastos", "Gastos totales", corto, pesos, "fuerte rojo"],
       ["sep", "Resultado"],

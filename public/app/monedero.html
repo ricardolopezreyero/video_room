@@ -96,7 +96,7 @@ function animateBalance(el, fromCents, toCents, duration) {
     const val = Math.round((fromCents + (toCents - fromCents) * eased) / 100);
     el.textContent = '$' + val.toLocaleString('es-MX');
     if (t < 1) requestAnimationFrame(tick);
-    else el.textContent = '$' + Math.round(toCents / 100).toLocaleString('es-MX');
+    else el.textContent = pesosM(toCents); // al final, la cifra exacta con centavos
   }
   requestAnimationFrame(tick);
 }
@@ -125,7 +125,13 @@ async function main() {
   // esperar el webhook), así el saldo nuevo ya viene en /me.
   const pagado = params.get('pagado');
   if (recarga || volver || pagado) history.replaceState(null, '', '/app/monedero');
-  if (pagado) await fetch('/api/wallet/confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: pagado }) }).catch(() => {});
+  // Solo se anuncia «recarga exitosa» si el servidor confirmó el pago.
+  let recargaConfirmada = false;
+  if (pagado) {
+    const rc = await fetch('/api/wallet/confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: pagado }) })
+      .then(async (x) => (x.ok ? x.json() : {})).catch(() => ({}));
+    recargaConfirmada = !!rc.ok;
+  }
 
   const res = await fetch('/api/wallet/me');
   const content = document.getElementById('content');
@@ -148,8 +154,8 @@ async function main() {
     <div class="balance-box net-tarjeta" id="net"></div>
     <div class="balance-box">
       <div class="label">Tu dinero para gastar</div>
-      <div class="amount" id="balance-amount">$${(me.balance_cents/100).toFixed(0)}</div>
-      <p class="muted">${me.creator_balance_cents > 0 ? `Más lo que has ganado ($${Math.round(me.creator_balance_cents/100).toLocaleString('es-MX')}), que también puedes gastar adentro sin retirarlo: en total <strong>$${Math.round((me.gastable_cents ?? (me.balance_cents + me.creator_balance_cents))/100).toLocaleString('es-MX')}</strong>. ` : ''}Sirve para entrar a salas, mandar dinero y membresías. No caduca.</p>
+      <div class="amount" id="balance-amount">${pesosM(me.balance_cents)}</div>
+      <p class="muted">${me.creator_balance_cents > 0 ? `Más lo que has ganado (<span id="ganado-gastable">${pesosM(me.creator_balance_cents)}</span>), que también puedes gastar adentro sin retirarlo: en total <strong id="gastable-total">${pesosM(me.gastable_cents ?? (me.balance_cents + me.creator_balance_cents))}</strong>. ` : ''}Sirve para entrar a salas, mandar dinero y membresías. No caduca.</p>
       <div id="volver-aviso" class="volver-aviso" style="display:none"></div>
       <div class="amount-grid">
         ${(me.recarga_options_cents || [5000, 10000, 20000, 50000, 100000]).map((a, i) => `<button data-amt="${a}" class="${i === 1 ? 'featured' : ''}">$${(a / 100).toLocaleString('es-MX')}</button>`).join('')}
@@ -167,9 +173,9 @@ async function main() {
     </div>
     <div class="balance-box">
       <div class="label ganado-cab">Lo que has ganado <span class="vivo-punto apagado" id="vivo-punto"><i></i><span>Conectando…</span></span></div>
-      <div class="amount green" id="creator-balance-amount">$${Math.round(me.creator_balance_cents/100).toLocaleString('es-MX')}</div>
+      <div class="amount green" id="creator-balance-amount">${pesosM(me.creator_balance_cents)}</div>
       <div class="vivo-ultimo" id="vivo-ultimo"></div>
-      ${me.total_retirado_cents > 0 ? `<p class="muted" id="total-retirado" style="margin-top:2px;">💸 Ya has retirado $${Math.round(me.total_retirado_cents/100).toLocaleString('es-MX')} en total</p>` : ''}
+      ${me.total_retirado_cents > 0 ? `<p class="muted" id="total-retirado" style="margin-top:2px;">💸 Ya has retirado ${pesosM(me.total_retirado_cents)} en total</p>` : ''}
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
         ${me.stripe_connect_payouts_enabled
           ? `<button class="btn-navy${me.creator_balance_cents >= me.min_retiro_cents ? ' ready-to-withdraw' : ''}" id="btn-retiro">Retirar a mi banco</button>`
@@ -180,8 +186,8 @@ async function main() {
       </div>
       <p class="muted" style="margin-top:12px;">
         ${me.stripe_connect_payouts_enabled
-          ? `Retíralo a tu banco desde $${Math.round(me.min_retiro_cents/100)} (Stripe, sin comisión nuestra) o gástalo adentro: entra a otras salas o manda dinero sin retirar. Cada movimiento queda guardado con su recibo.`
-          : 'También lo puedes gastar adentro sin retirar. Para mandarlo a tu banco, conecta tu cuenta una sola vez (lo hace Stripe, nunca vemos tus datos); desde $' + Math.round(me.min_retiro_cents/100) + ' MXN, sin comisión nuestra.'}
+          ? `Retíralo a tu banco desde ${pesosM(me.min_retiro_cents)} (Stripe, sin comisión nuestra) o gástalo adentro: entra a otras salas o manda dinero sin retirar. Cada movimiento queda guardado con su recibo.`
+          : 'También lo puedes gastar adentro sin retirar. Para mandarlo a tu banco, conecta tu cuenta una sola vez (lo hace Stripe, nunca vemos tus datos); desde ' + pesosM(me.min_retiro_cents) + ' MXN, sin comisión nuestra.'}
       </p>
     </div>
     <div class="balance-box">
@@ -227,8 +233,14 @@ async function main() {
   if (recarga === 'ok') {
     const before = Number(localStorage.getItem('vr_balance_before') || me.balance_cents);
     localStorage.removeItem('vr_balance_before');
-    animateBalance(document.getElementById('balance-amount'), before, me.balance_cents);
-    showToast('✅ Recarga exitosa.');
+    // Sin sesión de Stripe en la liga (ligas viejas): cuenta como confirmada solo si el saldo ya subió.
+    if (!pagado) recargaConfirmada = me.balance_cents > before;
+    if (recargaConfirmada) {
+      animateBalance(document.getElementById('balance-amount'), Math.min(before, me.balance_cents), me.balance_cents);
+      showToast('✅ Recarga exitosa.');
+    } else {
+      showToast('Tu pago se está confirmando con Stripe. Tu saldo se actualiza en cuanto llegue; no lo pagues otra vez.', 6000);
+    }
   } else if (recarga === 'cancelada') {
     localStorage.removeItem('vr_balance_before');
     showToast('Recarga cancelada.');
@@ -238,8 +250,8 @@ async function main() {
   const connect = params.get('connect');
   if (connect) {
     history.replaceState(null, '', '/app/monedero');
-    if (connect === 'ok') showToast('✅ Cuenta bancaria conectada. Ya puedes retirar.', 4500);
-    else if (connect === 'pendiente') showToast('Casi listo — a Stripe todavía le falta un dato tuyo. Vuelve a intentar "Conectar cuenta".', 5500);
+    if (connect === 'ok' && me.stripe_connect_payouts_enabled) showToast('✅ Cuenta bancaria conectada. Ya puedes retirar.', 4500);
+    else if (connect === 'ok' || connect === 'pendiente') showToast('Casi listo — a Stripe todavía le falta un dato tuyo. Vuelve a intentar "Conectar cuenta".', 5500);
     else if (connect === 'error') showToast('No se pudo conectar tu cuenta. Intenta de nuevo.');
   }
 
@@ -291,19 +303,33 @@ async function main() {
           setTimeout(() => { if (btn.dataset.confirmar === '1') { btn.dataset.confirmar = ''; btn.textContent = etiquetaMonto(amt); } }, 6000);
           return;
         }
-        btn.dataset.confirmar = ''; btn.disabled = true; btn.textContent = 'Cobrando…';
+        // Un cobro a la vez: mientras se cobra, ningún otro monto ni «Quitar» la tarjeta.
+        const todos = Array.from(content.querySelectorAll('[data-amt]'));
+        const quitar = document.getElementById('btn-quitar-tarjeta');
+        todos.forEach((b) => { b.disabled = true; });
+        if (quitar) quitar.disabled = true;
+        btn.dataset.confirmar = ''; btn.textContent = 'Cobrando…';
+        const tarjeta = me.tarjeta; // la que se mostró al confirmar
         btn.dataset.llave = btn.dataset.llave || String((crypto.randomUUID && crypto.randomUUID()) || Date.now() + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
-        const antes = me.balance_cents;
         const j = await fetch('/api/wallet/un-toque', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ amount_cents: amt, llave: btn.dataset.llave }) }).then((x) => x.json()).catch(() => ({ error: 'red' }));
-        btn.disabled = false; btn.textContent = etiquetaMonto(amt);
+        todos.forEach((b) => { b.disabled = false; });
+        if (quitar) quitar.disabled = false;
+        btn.textContent = etiquetaMonto(amt);
         if (j.ok) {
           btn.dataset.llave = '';
+          const antes = me.balance_cents;
           me.balance_cents = antes + (j.cents || amt);
           animateBalance(document.getElementById('balance-amount'), antes, me.balance_cents);
-          showToast(`✅ ${etiquetaMonto(j.cents || amt)} cargados a tu ${me.tarjeta.marca} •••• ${me.tarjeta.ultimos4}.`);
+          const tot = document.getElementById('gastable-total');
+          if (tot && typeof j.gastable_cents === 'number') tot.textContent = pesosM(j.gastable_cents);
+          showToast(`✅ ${etiquetaMonto(j.cents || amt)} cargados a tu ${tarjeta.marca} •••• ${tarjeta.ultimos4}.`);
+          refrescarSaldos();
           return;
         }
         if (j.error === 'red') return showToast('Se cortó la conexión. Toca otra vez: si ya se cobró, no se cobra dos veces.');
+        // Sin respuesta clara del banco: la llave se conserva y reintentar es seguro.
+        if (j.error === 'stripe_no_disponible') return showToast('No pudimos confirmar el cobro con el banco. Toca otra vez: si ya se cobró, no se cobra dos veces.', 5000);
+        if (j.error === 'en_proceso') { btn.disabled = true; return showToast('Tu banco está confirmando el pago. En cuanto lo apruebe aparece en tu saldo; no hace falta pagar otra vez.', 6000); }
         btn.dataset.llave = '';
         if (j.error === 'tarjeta_vencida') { me.tarjeta = null; pintarTarjeta(); }
         showToast({ requiere_verificacion: 'Tu banco pide confirmar este pago: te llevamos a Stripe.', rechazada: 'Tu banco no aprobó el cargo. No se te cobró nada: te llevamos a Stripe para usar otra.', tarjeta_vencida: 'Tu tarjeta venció: te llevamos a Stripe para usar otra.', tope_del_dia: 'Más de $5,000 en un día se pagan en Stripe: te llevamos.' }[j.error] || 'No se pudo cobrar. No se te cobró nada.', 4000);
@@ -338,7 +364,10 @@ async function main() {
     fetch(`/api/rooms/${encodeURIComponent(nombreSala)}/status`).then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (j && j.room && j.room.title) aviso.querySelectorAll('strong').forEach((el) => { if (el.textContent === nombreSala) el.textContent = j.room.title; });
     }).catch(() => {});
-    if (recarga === 'ok') {
+    if (recarga === 'ok' && !recargaConfirmada) {
+      aviso.innerHTML = `Tu pago se está confirmando. En cuanto tu saldo suba, vuelve a la sala de <strong>${escapeHtmlM(nombreSala)}</strong>. <a href="${escapeHtmlM(volverA)}"><button class="btn-ghost" style="margin-top:8px">Volver a la sala</button></a>`;
+      aviso.style.display = 'block';
+    } else if (recarga === 'ok') {
       sessionStorage.removeItem('vr_volver'); sessionStorage.removeItem('vr_falta');
       aviso.innerHTML = `<strong>Listo, ya tienes saldo.</strong> Te regresamos a la sala de <strong>${escapeHtmlM(nombreSala)}</strong> en <span id="volver-cuenta">5</span> s… <a href="${escapeHtmlM(volverA)}"><button class="btn-primary" style="margin-top:8px">Volver a la sala ahora</button></a>`;
       aviso.style.display = 'block';
@@ -363,10 +392,24 @@ async function main() {
     btnRetiro.onclick = async () => {
       if (btnRetiro.disabled) return;
       btnRetiro.disabled = true;
-      const r = await fetch('/api/wallet/retiro', { method: 'POST' });
-      const j = await r.json();
-      if (j.error === 'bajo_minimo') alert(`Necesitas al menos $${Math.round((j.minimo_cents ?? me.min_retiro_cents)/100)} en tu balance de creador.`);
+      let j;
+      try {
+        const r = await fetch('/api/wallet/retiro', { method: 'POST' });
+        j = await r.json();
+      } catch {
+        // No sabemos si la transferencia salió: no se ofrece otro retiro sin
+        // antes releer el saldo (main vuelve a pintar todo desde el servidor).
+        alert('No pudimos confirmar si tu retiro salió. Revisa tu saldo y tus transacciones antes de intentarlo otra vez.');
+        setTimeout(main, 800);
+        return;
+      }
+      if (j.error === 'bajo_minimo') alert(`Necesitas al menos ${pesosM(j.minimo_cents ?? me.min_retiro_cents)} en tu balance de creador.`);
       else if (j.error === 'cuenta_no_conectada') alert('Primero conecta tu cuenta bancaria.');
+      else if (j.error === 'retiro_en_revision') {
+        alert(`Tu retiro de ${pesosM(j.monto_cents)} está en revisión: el banco todavía no nos confirma. Tu dinero está apartado y seguro; no hace falta que hagas nada.`);
+        setTimeout(main, 300);
+        return;
+      }
       else if (j.error === 'transferencia_fallida') alert('No se pudo completar la transferencia. Tu saldo sigue intacto — intenta de nuevo en un momento.');
       else if (j.ok) {
         // El momento de cobrar de verdad es una recompensa, no un aviso más:
@@ -374,7 +417,7 @@ async function main() {
         // pantalla, vibra en celular, y el mensaje cambia si es su primer
         // retiro de la vida — un hito memorable en vez de un trámite más.
         const esPrimerRetiro = (me.total_retirado_cents || 0) === 0;
-        const montoTexto = '$' + Math.round(j.monto_cents / 100).toLocaleString('es-MX');
+        const montoTexto = pesosM(j.monto_cents);
         animateBalance(document.getElementById('creator-balance-amount'), me.creator_balance_cents, 0, 900);
         for (let i = 0; i < 5; i++) setTimeout(spawnFloatingCash, i * 110);
         if (navigator.vibrate) navigator.vibrate([15, 40, 15]);
@@ -464,6 +507,13 @@ function pintarCorreos(lista) {
 function renderRoom(room) {
   const el = document.getElementById('room-info');
   const url = 'veme.la/' + room.slug;
+  // El reparto lo dice el servidor (src/lib/pricing.ts, por tramos): la casa
+  // se queda 1 de cada N pesos de la puerta. N sale del reparto que el
+  // servidor ya calculó para el precio actual; si no viene, el de hoy (5).
+  const cada = (room.split && room.split.platform > 0 && room.price_cents)
+    ? Math.max(5, Math.min(8, Math.round(room.price_cents / room.split.platform)))
+    : 5;
+  const tuParte = (p) => p - Math.round(p / cada);
   setupNavShortcuts(room.slug);
   const ageMsg = room.age_days <= 0
     ? 'La acabas de recibir.'
@@ -492,15 +542,15 @@ function renderRoom(room) {
     </div>
     <div style="margin-top:22px; padding-top:20px; border-top:.5px solid color-mix(in srgb, var(--tinta) 8%, transparent);">
       <div class="label">Cuánto cobras</div>
-      <p class="muted" style="margin:4px 0 12px;">Tú decides el precio de tu hora. De cada entrada, 1 de cada 5 pesos sostiene veme.la; lo demás es tuyo al instante. Lo que te manden adentro te llega completo.</p>
+      <p class="muted" style="margin:4px 0 12px;">Tú decides el precio de tu hora. De cada entrada, 1 de cada ${cada} pesos sostiene veme.la; lo demás es tuyo al instante. Lo que te manden adentro te llega completo.</p>
       <div class="price-grid" id="price-grid">
-        ${(room.price_options_cents || [2000]).map((p) => `<button data-price="${p}" class="${p === room.price_cents ? 'active' : ''}"><strong>$${Math.round(p / 100).toLocaleString('es-MX')}</strong><span>te quedas ${pesosM(p - Math.round(p * 0.2))}</span></button>`).join('')}
+        ${(room.price_options_cents || [2000]).map((p) => `<button data-price="${p}" class="${p === room.price_cents ? 'active' : ''}"><strong>$${Math.round(p / 100).toLocaleString('es-MX')}</strong><span>te quedas ${pesosM(tuParte(p))}</span></button>`).join('')}
       </div>
       <div class="label" style="margin-top:18px;">Membresía mensual <span class="muted" style="font-weight:400">(opcional)</span></div>
-      <p class="muted" style="margin:4px 0 12px;">Quien la compre entra todas las veces que quiera durante 30 días sin pagar la hora. Misma regla que la puerta: 1 de cada 5 pesos para la casa.</p>
+      <p class="muted" style="margin:4px 0 12px;">Quien la compre entra todas las veces que quiera durante 30 días sin pagar la hora. Misma regla que la puerta: 1 de cada ${cada} pesos para la casa.</p>
       <div class="price-grid" id="membership-grid">
         <button data-membership="0" class="${!room.membership_cents ? 'active' : ''}"><strong>Sin membresía</strong><span>solo por hora</span></button>
-        ${(room.membership_options_cents || []).map((p) => `<button data-membership="${p}" class="${p === room.membership_cents ? 'active' : ''}"><strong>$${Math.round(p / 100).toLocaleString('es-MX')}</strong><span>te quedas ${pesosM(p - Math.round(p * 0.2))}</span></button>`).join('')}
+        ${(room.membership_options_cents || []).map((p) => `<button data-membership="${p}" class="${p === room.membership_cents ? 'active' : ''}"><strong>$${Math.round(p / 100).toLocaleString('es-MX')}</strong><span>te quedas ${pesosM(tuParte(p))}</span></button>`).join('')}
       </div>
     </div>
     <div style="margin-top:22px; padding-top:20px; border-top:.5px solid color-mix(in srgb, var(--tinta) 8%, transparent);">
@@ -597,14 +647,18 @@ function renderRoom(room) {
   const escCo = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   async function cargarConocidos() {
     const ul = document.getElementById('conocidos-lista');
-    const r = await fetch('/api/cuenta/conocidos').then((x) => x.json()).catch(() => ({ conocidos: [] }));
-    const lista = r.conocidos || [];
+    const r = await fetch('/api/cuenta/conocidos').then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    // Si la consulta falla no se dice «no tienes conocidos»: se queda la lista que había.
+    if (!r || !Array.isArray(r.conocidos)) { showToast('No se pudo cargar tu lista de conocidos. Intenta de nuevo.'); return; }
+    const lista = r.conocidos;
     ul.innerHTML = lista.length
       ? lista.map((c) => `<li><span>${escCo(c.email)}</span><button type="button" aria-label="Quitar ${escCo(c.email)}" data-email="${escCo(c.email)}">×</button></li>`).join('')
       : '<li class="vacio">Todavía no tienes conocidos. Los que agregues no esperan en la puerta.</li>';
     ul.querySelectorAll('button[data-email]').forEach((x) => {
       x.onclick = async () => {
-        await fetch('/api/cuenta/conocidos?email=' + encodeURIComponent(x.dataset.email), { method: 'DELETE' });
+        x.disabled = true;
+        const ok = await fetch('/api/cuenta/conocidos?email=' + encodeURIComponent(x.dataset.email), { method: 'DELETE' }).then((y) => y.ok).catch(() => false);
+        if (!ok) { x.disabled = false; return showToast('No se pudo quitar. Intenta de nuevo.'); }
         cargarConocidos();
       };
     });
@@ -630,22 +684,33 @@ function renderRoom(room) {
   if (room.puerta === 'espera') cargarConocidos();
 
   // Precio, membresía y meta: un toque y queda guardado.
+  // Devuelve la respuesta del servidor (con su reparto confirmado) o null.
   async function saveSettings(patch, okMsg) {
-    const r = await fetch(`/api/rooms/${room.slug}/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
-    const j = await r.json();
-    if (!j.ok) { alert(j.hint || 'No se pudo guardar.'); return false; }
-    showToast(okMsg, 3500);
-    return true;
+    let j = {};
+    try {
+      const r = await fetch(`/api/rooms/${room.slug}/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+      j = await r.json();
+    } catch { j = {}; }
+    if (!j.ok) { alert(j.hint || 'No se pudo guardar.'); return null; }
+    showToast(typeof okMsg === 'function' ? okMsg(j) : okMsg, 3500);
+    return j;
+  }
+  // Mientras se guarda, la cuadrícula entera queda en pausa: dos toques
+  // rápidos no se pisan y la que queda marcada es la que el servidor guardó.
+  async function guardarEnGrilla(gridId, patch, okMsg) {
+    const botones = document.querySelectorAll(`#${gridId} button`);
+    botones.forEach((x) => { x.disabled = true; });
+    try { return await saveSettings(patch, okMsg); } finally { botones.forEach((x) => { x.disabled = false; }); }
   }
   document.querySelectorAll('#price-grid button').forEach((b) => b.onclick = async () => {
     const price = Number(b.dataset.price);
-    if (await saveSettings({ price_cents: price }, `✅ Tu hora ahora cuesta $${Math.round(price / 100)}. Te quedas con $${Math.round((price - Math.max(1000, Math.round(price * 0.25))) / 100)}.`)) {
+    if (await guardarEnGrilla('price-grid', { price_cents: price }, (j) => `✅ Tu hora ahora cuesta ${pesosM(price)}. Te quedas con ${pesosM(j.split && typeof j.split.creator === 'number' ? j.split.creator : tuParte(price))}.`)) {
       document.querySelectorAll('#price-grid button').forEach((x) => x.classList.toggle('active', x === b)); room.price_cents = price;
     }
   });
   document.querySelectorAll('#membership-grid button').forEach((b) => b.onclick = async () => {
     const m = Number(b.dataset.membership) || null;
-    if (await saveSettings({ membership_cents: m }, m ? `✅ Membresía mensual a ${pesosM(m)}. Te quedas con ${pesosM(m - Math.round(m * 0.2))} por cada una.` : 'Membresía desactivada.')) {
+    if (await guardarEnGrilla('membership-grid', { membership_cents: m }, (j) => m ? `✅ Membresía mensual a ${pesosM(m)}. Te quedas con ${pesosM(j.membership_split && typeof j.membership_split.creator === 'number' ? j.membership_split.creator : tuParte(m))} por cada una.` : 'Membresía desactivada.')) {
       document.querySelectorAll('#membership-grid button').forEach((x) => x.classList.toggle('active', x === b)); room.membership_cents = m;
     }
   });
@@ -795,7 +860,7 @@ async function loadIntegrations() {
         <div class="code-box"><code>${escapeHtml(j.key)}</code><button class="btn-ghost small" id="btn-copy-key">Copiar</button></div>
         <p class="muted">Úsala como <span class="mono">Authorization: Bearer ${escapeHtml(j.prefix)}…</span></p>
       </div>`;
-    document.getElementById('btn-copy-key').onclick = () => { navigator.clipboard.writeText(j.key); showToast('Llave copiada.'); };
+    document.getElementById('btn-copy-key').onclick = () => copiarSecreto(j.key, 'Llave copiada.');
     const list = document.getElementById('keys-list');
     if (list.querySelector('p')) list.innerHTML = '';
     list.insertAdjacentHTML('afterbegin', `<div class="int-row"><div class="int-row-main"><strong>${escapeHtml(name || 'Mi integración')}</strong><span class="muted mono">${escapeHtml(j.prefix)}…</span></div><span class="muted">recién creada</span><button class="btn-ghost small danger" data-revoke="${escapeHtml(j.id)}">Revocar</button></div>`);
@@ -816,29 +881,46 @@ async function loadIntegrations() {
         <div class="code-box"><code>${escapeHtml(j.secret)}</code><button class="btn-ghost small" id="btn-copy-whsec">Copiar</button></div>
         <p class="muted">Cada aviso trae <span class="mono">X-VideoRoom-Signature: t=…,v1=HMAC-SHA256(secreto, t + "." + cuerpo)</span>. Cómo verificarla está en la documentación.</p>
       </div>`;
-    document.getElementById('btn-copy-whsec').onclick = () => { navigator.clipboard.writeText(j.secret); showToast('Secreto copiado.'); };
+    document.getElementById('btn-copy-whsec').onclick = () => copiarSecreto(j.secret, 'Secreto copiado.');
     showToast('✅ Webhook agregado. Tócale «Probar» para mandar un ping.', 4500);
-    setTimeout(loadIntegrations, 1200);
+    // Se agrega a la lista sin volver a pintar todo: el secreto se queda a la vista.
+    const hl = document.getElementById('hooks-list');
+    if (hl.querySelector('p')) hl.innerHTML = '';
+    hl.insertAdjacentHTML('afterbegin', `<div class="int-row"><div class="int-row-main"><span class="mono">${escapeHtml(url)}</span><span class="muted">${escapeHtml((Array.isArray(j.events) ? j.events : events).join(', '))}</span></div><span class="muted">sin entregas</span>${j.id ? `<button class="btn-ghost small" data-test="${escapeHtml(j.id)}">Probar</button><button class="btn-ghost small danger" data-del="${escapeHtml(j.id)}">Quitar</button>` : ''}</div>`);
+    document.getElementById('hook-url').value = '';
   };
 
-  el.querySelectorAll('[data-revoke]').forEach((b) => b.onclick = async () => {
-    if (!confirm('¿Revocar esta llave? Lo que la use dejará de funcionar al instante.')) return;
-    await fetch(`/api/integrations/keys/${b.dataset.revoke}`, { method: 'DELETE' });
-    loadIntegrations();
-  });
-  el.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
-    if (!confirm('¿Quitar este webhook?')) return;
-    await fetch(`/api/v1/webhooks/${b.dataset.del}`, { method: 'DELETE' });
-    loadIntegrations();
-  });
-  el.querySelectorAll('[data-test]').forEach((b) => b.onclick = async () => {
-    b.disabled = true;
-    const r = await fetch(`/api/v1/webhooks/${b.dataset.test}/test`, { method: 'POST' });
-    const j = await r.json();
-    showToast(j.ok ? `✅ Tu servidor respondió ${j.status}.` : `⚠️ Falló: ${j.error || 'sin respuesta'}`, 5000);
-    b.disabled = false;
-    loadIntegrations();
-  });
+  // Un solo manejador para Revocar, Quitar y Probar: también sirve para las
+  // filas que se agregan después (una llave o un webhook recién creados).
+  el.onclick = async (e) => {
+    const rev = e.target.closest('[data-revoke]'), del = e.target.closest('[data-del]'), test = e.target.closest('[data-test]');
+    if (rev) {
+      if (!confirm('¿Revocar esta llave? Lo que la use dejará de funcionar al instante.')) return;
+      await fetch(`/api/integrations/keys/${rev.dataset.revoke}`, { method: 'DELETE' });
+      loadIntegrations();
+    } else if (del) {
+      if (!confirm('¿Quitar este webhook?')) return;
+      await fetch(`/api/v1/webhooks/${del.dataset.del}`, { method: 'DELETE' });
+      loadIntegrations();
+    } else if (test) {
+      if (test.disabled) return;
+      test.disabled = true;
+      const j = await fetch(`/api/v1/webhooks/${test.dataset.test}/test`, { method: 'POST' }).then((x) => x.json()).catch(() => ({}));
+      showToast(j.ok ? `✅ Tu servidor respondió ${j.status}.` : `⚠️ Falló: ${j.error || 'sin respuesta'}`, 5000);
+      test.disabled = false;
+      if (!document.querySelector('#new-hook-out .secret-box, #new-key-out .secret-box')) loadIntegrations();
+    }
+  };
+}
+// Copiar una llave o un secreto que no se vuelve a mostrar: solo se dice
+// «copiado» si el navegador de verdad lo copió.
+async function copiarSecreto(valor, okMsg) {
+  try {
+    await navigator.clipboard.writeText(valor);
+    showToast(okMsg);
+  } catch {
+    showToast('No se pudo copiar solo. Selecciónalo y cópialo a mano: sigue aquí.', 5000);
+  }
 }
 
 let notifData = { unread_count: 0, items: [] };
@@ -942,9 +1024,13 @@ async function refrescarSaldos() {
   if (!r.ok) return;
   const me = await r.json();
   const b = document.getElementById('balance-amount');
-  if (b) b.textContent = '$' + (me.balance_cents / 100).toFixed(0);
+  if (b) b.textContent = pesosM(me.balance_cents);
+  const tot = document.getElementById('gastable-total');
+  if (tot) tot.textContent = pesosM(me.gastable_cents ?? (me.balance_cents + me.creator_balance_cents));
+  const gg = document.getElementById('ganado-gastable');
+  if (gg) gg.textContent = pesosM(me.creator_balance_cents);
   const cb = document.getElementById('creator-balance-amount');
-  if (cb && !cb.classList.contains('sube')) cb.textContent = '$' + Math.round(me.creator_balance_cents / 100).toLocaleString('es-MX');
+  if (cb && !cb.classList.contains('sube')) cb.textContent = pesosM(me.creator_balance_cents);
   document.getElementById('user-name').textContent = me.name || '';
   document.getElementById('user-avatar').src = me.avatar_url || '';
 }

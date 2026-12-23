@@ -39,8 +39,12 @@ export function etiquetaSemana(hasta: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Inicio de la ventana: 7 días exactos que terminan en `hasta` (los dos
+ *  extremos cuentan), y la semana anterior termina un segundo antes. */
+const inicioSemana = (hasta: number) => hasta - 7 * DIA + 1;
+
 export async function calcularCorte(env: Env, user: User, room: Room, hasta: number): Promise<Corte> {
-  const desde = hasta - 7 * DIA;
+  const desde = inicioSemana(hasta);
   const [semana, anterior] = await Promise.all([
     computeDeepStats(env, user, room, desde, hasta),
     computeDeepStats(env, user, room, desde - 7 * DIA, desde - 1),
@@ -87,7 +91,7 @@ async function creadoresConMovimiento(env: Env, desde: number, hasta: number): P
 
 /** Manda los cortes de la semana que termina en `hasta`. Devuelve cuántos salieron. */
 export async function enviarCortesSemanales(env: Env, hasta = Math.floor(Date.now() / 1000)): Promise<{ enviados: number; omitidos: number }> {
-  const desde = hasta - 7 * DIA;
+  const desde = inicioSemana(hasta);
   const semana = etiquetaSemana(hasta);
   let enviados = 0, omitidos = 0;
   for (const uid of await creadoresConMovimiento(env, desde, hasta)) {

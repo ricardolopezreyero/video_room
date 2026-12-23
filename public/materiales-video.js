@@ -33,7 +33,9 @@
     return TONADAS.get(id);
   }
   /** Un audio de la persona (su voz, su canción). Se queda en este aparato. */
-  async function ponerPropia(archivo) { const buffer = await decodificar(await archivo.arrayBuffer()); propia = { nombre: archivo.name, buffer }; return propia; }
+  // Tope de 100 MB: un archivo enorme se decodifica entero en memoria y puede tumbar la pestaña.
+  const AUDIO_MAX = 100 * 1024 * 1024;
+  async function ponerPropia(archivo) { if (archivo.size > AUDIO_MAX) throw new Error("audio_grande"); const buffer = await decodificar(await archivo.arrayBuffer()); propia = { nombre: archivo.name, buffer }; return propia; }
   const audioPropio = () => propia;
 
   /** Pone a sonar un fondo durante `segundos`, con entrada y salida suaves. Devuelve cómo callarlo. `destino` es para grabarlo. */
@@ -58,18 +60,35 @@
     await M.listo();
     const F = C.FORMATOS[pieza.f], plan = M.planDe(pieza, d, F.w), dd = Object.assign({}, d, { plan });
     M.pintarEn(lienzo, pieza, Object.assign({}, dd, { m: 0 }), F.w);
-    const flujo = lienzo.captureStream(30); let pistas = flujo.getVideoTracks(), salida = null;
-    if (musica) { await cargarMusica(musica); salida = contexto().createMediaStreamDestination(); pistas = pistas.concat(salida.stream.getAudioTracks()); }
-    const grabadora = new MediaRecorder(new MediaStream(pistas), { mimeType: tipo, videoBitsPerSecond: 8e6, audioBitsPerSecond: 160000 }), trozos = [];
-    grabadora.ondataavailable = (e) => { if (e.data && e.data.size) trozos.push(e.data); };
-    const listo = new Promise((ok, mal) => { grabadora.onstop = ok; grabadora.onerror = (e) => mal(e.error || new Error("no_se_pudo_grabar")); });
-    let callar = null; if (musica) callar = await sonar(musica, plan.D, salida);
-    grabadora.start(); const t0 = performance.now();
-    await new Promise((ok) => {
-      const cuadro = () => { const t = (performance.now() - t0) / 1000; M.pintarEn(lienzo, pieza, Object.assign({}, dd, { m: Math.min(t, plan.D) }), F.w); alAvance(Math.min(1, t / plan.D)); if (t >= plan.D + 0.12) ok(); else if (document.hidden) setTimeout(cuadro, 33); else requestAnimationFrame(cuadro); };
-      cuadro();
-    });
-    grabadora.stop(); await listo; if (callar) callar(); flujo.getTracks().forEach((p) => p.stop());
+    const flujo = lienzo.captureStream(30); let pistas = flujo.getVideoTracks(), salida = null, grabadora = null, callar = null;
+    const trozos = [];
+    // Pase lo que pase (un cuadro que truena, la grabadora que falla), se para todo y se sueltan las pistas.
+    try {
+      if (musica) { await cargarMusica(musica); salida = contexto().createMediaStreamDestination(); pistas = pistas.concat(salida.stream.getAudioTracks()); }
+      grabadora = new MediaRecorder(new MediaStream(pistas), { mimeType: tipo, videoBitsPerSecond: 8e6, audioBitsPerSecond: 160000 });
+      grabadora.ondataavailable = (e) => { if (e.data && e.data.size) trozos.push(e.data); };
+      let fallo = null;
+      const listo = new Promise((ok, mal) => { grabadora.onstop = ok; grabadora.onerror = (e) => { fallo = e.error || new Error("no_se_pudo_grabar"); mal(fallo); }; });
+      listo.catch(() => {}); // el error se atiende abajo, en el bucle o al esperar
+      if (musica) callar = await sonar(musica, plan.D, salida);
+      grabadora.start(); const t0 = performance.now();
+      await new Promise((ok, mal) => {
+        const cuadro = () => {
+          try {
+            if (fallo) return mal(fallo);
+            const t = (performance.now() - t0) / 1000; M.pintarEn(lienzo, pieza, Object.assign({}, dd, { m: Math.min(t, plan.D) }), F.w); alAvance(Math.min(1, t / plan.D));
+            if (t >= plan.D + 0.12) ok(); else if (document.hidden) setTimeout(cuadro, 33); else requestAnimationFrame(cuadro);
+          } catch (e) { mal(e); }
+        };
+        cuadro();
+      });
+      if (grabadora.state !== "inactive") grabadora.stop();
+      await listo;
+    } finally {
+      if (grabadora && grabadora.state !== "inactive") { try { grabadora.stop(); } catch (e) { /* ya estaba parada */ } }
+      if (callar) callar();
+      flujo.getTracks().forEach((p) => p.stop()); pistas.forEach((p) => p.stop());
+    }
     const mp4 = tipo.indexOf("video/mp4") === 0;
     return { blob: new Blob(trozos, { type: mp4 ? "video/mp4" : "video/webm" }), ext: mp4 ? "mp4" : "webm", segundos: plan.D };
   }
@@ -92,7 +111,7 @@
     return audioCfg;
   }
   /** ¿Se puede armar el MP4 cuadro por cuadro en este navegador? (con audio pide además el codificador AAC) */
-  async function puedeCodificar(conAudio) { return !!(await configVideo(1080, 1920)) && (!conAudio || !!(await configAudio())); }
+  async function puedeCodificar(conAudio, w, h) { return !!(await configVideo(w || 1080, h || 1920)) && (!conAudio || !!(await configAudio())); }
 
   // La música del video, ya mezclada: entra suave, se sostiene y se va antes del final.
   async function mezclar(id, segundos) {
@@ -115,32 +134,36 @@
     const pista = musica ? await mezclar(musica, total / FPS) : null;
     const { Muxer, ArrayBufferTarget } = window.Mp4Muxer;
     const mux = new Muxer({ target: new ArrayBufferTarget(), fastStart: "in-memory", firstTimestampBehavior: "offset", video: { codec: "avc", width: W, height: H, frameRate: FPS }, audio: pista ? { codec: "aac", numberOfChannels: 2, sampleRate: SR } : undefined });
-    let falla = null;
-    const ve = new VideoEncoder({ output: (trozo, meta) => mux.addVideoChunk(trozo, meta), error: (e) => (falla = e) });
-    ve.configure(cfgV);
-    const lienzo = document.createElement("canvas"), us = 1e6 / FPS;
-    for (let i = 0; i < total; i++) {
-      if (falla) throw falla;
-      M.pintarEn(lienzo, pieza, Object.assign({}, dd, { m: Math.min(i / FPS, plan.D) }), F.w);
-      const cuadro = new VideoFrame(lienzo, { timestamp: Math.round(i * us), duration: Math.round(us) });
-      ve.encode(cuadro, { keyFrame: i % (FPS * 2) === 0 }); cuadro.close();
-      if (i % 3 === 0) { alAvance((i / total) * (pista ? 0.92 : 1)); await ceder(); }
-      while (ve.encodeQueueSize > 6) await ceder(); // que el codificador no se atragante
-    }
-    await ve.flush(); ve.close(); if (falla) throw falla;
-    if (pista) {
-      const ae = new AudioEncoder({ output: (trozo, meta) => mux.addAudioChunk(trozo, meta), error: (e) => (falla = e) });
-      ae.configure(cfgA);
-      const izq = pista.getChannelData(0), der = pista.numberOfChannels > 1 ? pista.getChannelData(1) : izq, PASO = 4410;
-      for (let p = 0; p < pista.length; p += PASO) {
-        const n = Math.min(PASO, pista.length - p), datos = new Float32Array(n * 2);
-        datos.set(izq.subarray(p, p + n), 0); datos.set(der.subarray(p, p + n), n);
-        const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((p / SR) * 1e6), data: datos });
-        ae.encode(ad); ad.close();
-        if ((p / PASO) % 20 === 0) await ceder();
+    let falla = null, ve = null, ae = null;
+    const cerrar = (x) => { if (x && x.state !== "closed") { try { x.close(); } catch (e) { /* ya cerrado */ } } };
+    // Si algo truena a medio camino, los codificadores y cada cuadro se cierran igual (finally).
+    try {
+      ve = new VideoEncoder({ output: (trozo, meta) => mux.addVideoChunk(trozo, meta), error: (e) => (falla = e) });
+      ve.configure(cfgV);
+      const lienzo = document.createElement("canvas"), us = 1e6 / FPS;
+      for (let i = 0; i < total; i++) {
+        if (falla) throw falla;
+        M.pintarEn(lienzo, pieza, Object.assign({}, dd, { m: Math.min(i / FPS, plan.D) }), F.w);
+        const cuadro = new VideoFrame(lienzo, { timestamp: Math.round(i * us), duration: Math.round(us) });
+        try { ve.encode(cuadro, { keyFrame: i % (FPS * 2) === 0 }); } finally { cuadro.close(); }
+        if (i % 3 === 0) { alAvance((i / total) * (pista ? 0.92 : 1)); await ceder(); }
+        while (ve.encodeQueueSize > 6) await ceder(); // que el codificador no se atragante
       }
-      await ae.flush(); ae.close(); if (falla) throw falla;
-    }
+      await ve.flush(); cerrar(ve); if (falla) throw falla;
+      if (pista) {
+        ae = new AudioEncoder({ output: (trozo, meta) => mux.addAudioChunk(trozo, meta), error: (e) => (falla = e) });
+        ae.configure(cfgA);
+        const izq = pista.getChannelData(0), der = pista.numberOfChannels > 1 ? pista.getChannelData(1) : izq, PASO = 4410;
+        for (let p = 0; p < pista.length; p += PASO) {
+          const n = Math.min(PASO, pista.length - p), datos = new Float32Array(n * 2);
+          datos.set(izq.subarray(p, p + n), 0); datos.set(der.subarray(p, p + n), n);
+          const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((p / SR) * 1e6), data: datos });
+          try { ae.encode(ad); } finally { ad.close(); }
+          if ((p / PASO) % 20 === 0) await ceder();
+        }
+        await ae.flush(); cerrar(ae); if (falla) throw falla;
+      }
+    } finally { cerrar(ve); cerrar(ae); }
     mux.finalize(); alAvance(1);
     return { blob: new Blob([mux.target.buffer], { type: "video/mp4" }), ext: "mp4", segundos: total / FPS, conAudio: !!pista, exacto: true };
   }
@@ -148,7 +171,8 @@
   /** Convierte la pieza en video. Primero cuadro por cuadro; si el navegador no puede, graba el lienzo en vivo. */
   async function hacer(lienzoDeRespaldo, pieza, d, o) {
     o = o || {};
-    if (await puedeCodificar(!!o.musica)) { try { return await codificar(pieza, d, o); } catch (e) { if (e && e.message === "no_bajo_la_musica") throw e; console.warn("codificar falló, se graba en vivo", e); soporte.clear(); } }
+    const F = C.FORMATOS[pieza.f];
+    if (await puedeCodificar(!!o.musica, F.w - (F.w % 2), F.h - (F.h % 2))) { try { return await codificar(pieza, d, o); } catch (e) { if (e && e.message === "no_bajo_la_musica") throw e; console.warn("codificar falló, se graba en vivo", e); soporte.clear(); } }
     const r = await grabar(lienzoDeRespaldo || document.createElement("canvas"), pieza, d, o);
     return Object.assign(r, { conAudio: !!o.musica, exacto: false });
   }
@@ -156,20 +180,23 @@
   /** La reproduce en bucle sobre el lienzo (para verla antes de bajarla). Devuelve cómo pararla. */
   function reproducir(lienzo, pieza, d, o) {
     o = o || {}; const ancho = o.anchoPx, musica = o.musica || "";
-    let vivo = true, callar = null, plan = null, t0 = 0, raf = 0;
+    let vivo = true, callar = null, plan = null, t0 = 0, raf = 0, espera = 0;
     const arrancar = async () => {
       if (!vivo) return; plan = M.planDe(pieza, d, ancho); t0 = performance.now();
       if (callar) { callar(); callar = null; }
-      if (musica) { try { callar = await sonar(musica, plan.D, null); } catch (e) { if (o.sinSonido) o.sinSonido(e); } t0 = performance.now(); }
+      if (musica) {
+        try { const c = await sonar(musica, plan.D, null); if (!vivo) { c(); return; } callar = c; } catch (e) { if (!vivo) return; if (o.sinSonido) o.sinSonido(e); }
+        t0 = performance.now();
+      }
       cuadro();
     };
     const cuadro = () => {
       if (!vivo) return; const t = (performance.now() - t0) / 1000;
       M.pintarEn(lienzo, pieza, Object.assign({}, d, { plan, m: Math.min(t, plan.D) }), ancho);
-      if (t >= plan.D + 0.9) arrancar(); else raf = document.hidden ? setTimeout(cuadro, 200) : requestAnimationFrame(cuadro);
+      if (t >= plan.D + 0.9) arrancar(); else if (document.hidden) espera = setTimeout(cuadro, 200); else raf = requestAnimationFrame(cuadro);
     };
     M.listo().then(arrancar);
-    return () => { vivo = false; cancelAnimationFrame(raf); clearTimeout(raf); if (callar) callar(); };
+    return () => { vivo = false; cancelAnimationFrame(raf); clearTimeout(espera); if (callar) callar(); };
   }
 
   /** ¿Este navegador puede hacer videos, de una forma o de la otra? */

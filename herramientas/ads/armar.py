@@ -170,11 +170,15 @@ def main():
     solo = set(sys.argv[1:])
     SALIDA.mkdir(parents=True, exist_ok=True)
     hechos = []
+    # Los que se pidieron y no se pudieron armar: sus JPG de antes llevan los
+    # textos viejos, así que no entran al paquete ni a la página.
+    fallidos = set()
     for a in datos["anuncios"]:
         if solo and a["id"] not in solo:
             continue
         if not (MJ / f"{a['imagen']}.png").exists():
-            print(f"falta mj/{a['imagen']}.png → {a['id']} se salta")
+            print(f"falta mj/{a['imagen']}.png → {a['id']} se salta (y no entra al paquete)")
+            fallidos.add(a["id"])
             continue
         for nombre, (w, h) in {"4x5": (1080, 1350), "9x16": (1080, 1920)}.items():
             img = armar(a, w, h)
@@ -183,8 +187,17 @@ def main():
                 img.resize((540, 675), Image.LANCZOS).save(SALIDA / f"{a['id']}-mini.webp", "WEBP", quality=82)
         hechos.append(a["id"])
         print("listo", a["id"])
+    # Listo = los dos JPG y la miniatura; si falta alguno, se avisa y no entra.
+    def completo(a):
+        if a["id"] in fallidos:
+            return False
+        faltan = [n for n in (f"{a['id']}-4x5.jpg", f"{a['id']}-9x16.jpg", f"{a['id']}-mini.webp") if not (SALIDA / n).exists()]
+        if faltan and (SALIDA / f"{a['id']}-4x5.jpg").exists():
+            print(f"{a['id']} incompleto, falta: {', '.join(faltan)}")
+        return not faltan
+    listos = [a for a in datos["anuncios"] if completo(a)]
     # El paquete: lo que sale (4:5 y 9:16) + los textos para Meta.
-    salen = [a for a in datos["anuncios"] if a["sale"] and (SALIDA / f"{a['id']}-4x5.jpg").exists()]
+    salen = [a for a in listos if a["sale"]]
     with zipfile.ZipFile(SALIDA / "veme-la-anuncios.zip", "w", zipfile.ZIP_STORED) as z:
         textos = []
         for i, a in enumerate(salen, 1):
@@ -195,7 +208,6 @@ def main():
         z.writestr("veme-la-anuncios/textos-para-meta.txt", "\n".join(textos))
     print(f"zip con {len(salen)} anuncios")
     # Lo que lee veme.la/ads.
-    listos = [a for a in datos["anuncios"] if (SALIDA / f"{a['id']}-4x5.jpg").exists()]
     pagina = {"link": datos["link"], "anuncios": [{k: a.get(k) for k in ("id", "sale", "porque", "titulo", "sub", "meta")} for a in listos]}
     json.dump(pagina, open(SALIDA / "anuncios.json", "w"), ensure_ascii=False, indent=1)
 

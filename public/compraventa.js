@@ -13,15 +13,21 @@
   var _k = "eye", _rev = 181218;
 
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
-  var pesos = function (c) { return "$" + Math.round((c || 0) / 100).toLocaleString("es-MX"); };
+  var pesos = function (c) { c = Math.round(c || 0); return "$" + (c / 100).toLocaleString("es-MX", c % 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 }); };
+  // Lo que recibe quien vende, con el mismo redondeo que el servidor (ventaSplit).
+  var recibe = function (c) { return c - Math.round(c * 0.1); };
+  // Pesos cerrados de $100 en adelante (montoValido en el servidor); si no, 0.
+  var centavos = function (v) { var n = Number(v); return Number.isInteger(n) && n >= 100 ? n * 100 : 0; };
   var host = location.host;
   var ERR = {
     sin_saldo: "No te alcanza: recarga tu monedero y vuelve a ofrecer.", ya_tienes_sala: "Ya tienes una sala con historia: una persona, una sala.",
     en_vivo: "La sala está en vivo; intenta cuando termine.", no_se_vende: "Ese link no está aceptando ofertas.", no_existe: "Ese link no existe.",
     es_tuyo: "Ese link ya es tuyo.", monto_invalido: "La oferta va de $100 en adelante, en pesos cerrados.", precio_invalido: "El precio va de $100 en adelante, en pesos cerrados.",
-    vencida: "La oferta ya venció.", ya_no_esta_pendiente: "Esa oferta ya no está abierta.",
+    vencida: "La oferta ya venció.", ya_no_esta_pendiente: "Esa oferta ya no está abierta.", ya_cobrada: "Esa oferta ya se cobró; se está terminando de pasar.",
+    no_se_pudo_pasar: "La sala no se pudo pasar. Tu dinero ya regresó a tu monedero.",
   };
-  var ESTADO = { pendiente: "esperando respuesta", aceptada: "aceptada: falta tu pago", pagada: "comprado", rechazada: "rechazada", retirada: "retirada", cancelada: "cancelada", vencida: "vencida" };
+  var ESTADO = { pendiente: "esperando respuesta", aceptada: "aceptada: falta tu pago", cobrando: "en proceso", pagada: "comprado", rechazada: "rechazada", retirada: "retirada", cancelada: "cancelada", vencida: "vencida" };
+  var ESTADO_RECIBIDA = { pendiente: "esperando tu respuesta", aceptada: "aceptada: falta el pago de quien compra", pagada: "vendido" };
 
   function tarjeta(el, avisar, preSlug) {
     if (!el) return;
@@ -45,9 +51,9 @@
         '<span><b>Acepto ofertas por ' + esc(host + "/" + (s.slug || "")) + "</b><small>" + (s.abierta ? "Prendido: quien abra tu sala ve que se vende." : "Apagado: nadie puede ofertar.") + "</small></span></label>" +
         '<div class="cv-precio"' + (s.abierta ? "" : " hidden") + '><span>$</span><input id="cv-precio" type="number" min="100" step="100" inputmode="numeric" placeholder="Tu precio" value="' + (s.precio_cents ? s.precio_cents / 100 : "") + '">' +
         '<button type="button" class="btn-ghost small" id="cv-guardar">Guardar</button></div>' +
-        '<p class="cv-nota" id="cv-recibes">' + (s.abierta && s.precio_cents ? "Si se vende en " + pesos(s.precio_cents) + ", recibes " + pesos(s.precio_cents * 0.9) + ". " : "") + "La casa se queda 1 de cada 10 pesos de la venta. Tu precio también es «cómpralo ya».</p>" +
+        '<p class="cv-nota" id="cv-recibes">' + (s.abierta && s.precio_cents ? "Si se vende en " + pesos(s.precio_cents) + ", recibes " + pesos(recibe(s.precio_cents)) + ". " : "") + "La casa se queda 1 de cada 10 pesos de la venta. Tu precio también es «cómpralo ya».</p>" +
         (recibidas.length ? '<div class="cv-lista">' + recibidas.map(function (o) {
-          return '<div class="cv-fila"><span><b>' + pesos(o.monto_cents) + "</b> · " + esc(o.de) + " <small>" + esc(ESTADO[o.estado] || o.estado) + "</small></span>" +
+          return '<div class="cv-fila"><span><b>' + pesos(o.monto_cents) + "</b> · " + esc(o.de) + " <small>" + esc(ESTADO_RECIBIDA[o.estado] || ESTADO[o.estado] || o.estado) + "</small></span>" +
             (o.estado === "pendiente" ? '<span><button type="button" class="btn-ghost small" data-o="' + esc(o.id) + '" data-a="aceptar">Aceptar</button><button type="button" class="btn-ghost small" data-o="' + esc(o.id) + '" data-a="rechazar">No</button></span>' : "") + "</div>";
         }).join("") + "</div>" : "");
 
@@ -84,16 +90,24 @@
 
       if (pestana === "vender") {
         var sw = el.querySelector("#cv-abierta"), caja = el.querySelector(".cv-precio"), precio = el.querySelector("#cv-precio");
+        var btnGuardar = el.querySelector("#cv-guardar"), guardando = false;
         var guardar = function (abierta) {
-          var c = Math.round(Number(precio.value) || 0) * 100;
-          if (abierta && !c) { caja.hidden = false; precio.focus(); return; }
+          if (guardando) { sw.checked = !!s.abierta; return; }
+          var c = centavos(precio.value);
+          if (abierta && !c) { sw.checked = !!s.abierta; caja.hidden = false; if (precio.value) avisar(ERR.precio_invalido); precio.focus(); return; }
+          // Un cambio a la vez: el interruptor y Guardar esperan la respuesta.
+          guardando = true; sw.disabled = true; btnGuardar.disabled = true;
           pedir("/api/compraventa/venta", json("PUT", { abierta: abierta, precio_cents: c })).then(function () {
             otraVez(abierta ? "Tu link ya acepta ofertas." : "Listo: tu link ya no se vende.");
-          }, function (e) { sw.checked = !abierta; avisar(e.message); });
+          }, function (e) {
+            // Falló: el interruptor vuelve a como está de verdad (si ya se vendía, se sigue vendiendo).
+            guardando = false; sw.disabled = false; btnGuardar.disabled = false;
+            sw.checked = !!s.abierta; avisar(e.message);
+          });
         };
         sw.onchange = function () { if (sw.checked && !precio.value) { caja.hidden = false; precio.focus(); return; } guardar(sw.checked); };
-        el.querySelector("#cv-guardar").onclick = function () { sw.checked = true; guardar(true); };
-        precio.oninput = function () { var c = Math.round(Number(precio.value) || 0) * 100; el.querySelector("#cv-recibes").firstChild.textContent = c ? "Si se vende en " + pesos(c) + ", recibes " + pesos(c * 0.9) + ". La casa se queda 1 de cada 10 pesos de la venta. Tu precio también es «cómpralo ya»." : ""; };
+        btnGuardar.onclick = function () { sw.checked = true; guardar(true); };
+        precio.oninput = function () { var c = centavos(precio.value); el.querySelector("#cv-recibes").firstChild.textContent = c ? "Si se vende en " + pesos(c) + ", recibes " + pesos(recibe(c)) + ". La casa se queda 1 de cada 10 pesos de la venta. Tu precio también es «cómpralo ya»." : ""; };
       } else {
         var ficha = el.querySelector("#cv-ficha");
         var ver = function () {
@@ -107,11 +121,12 @@
               '<button type="button" class="btn-primary small" id="cv-ofrecer">Comprar</button></div><p class="cv-nota" id="cv-que">Con el precio completo se cierra al instante.</p></div>';
             var monto = ficha.querySelector("#cv-monto"), btn = ficha.querySelector("#cv-ofrecer"), que = ficha.querySelector("#cv-que");
             monto.oninput = function () {
-              var c = Math.round(Number(monto.value) || 0) * 100, ya = c >= l.precio_cents;
+              var c = centavos(monto.value), ya = c >= l.precio_cents;
               btn.textContent = ya ? "Comprar" : "Ofrecer"; que.textContent = ya ? "Con el precio completo se cierra al instante." : "Quien vende tiene 7 días para aceptarla o rechazarla.";
             };
             btn.onclick = function () {
-              var c = Math.round(Number(monto.value) || 0) * 100, ya = c >= l.precio_cents;
+              var c = centavos(monto.value), ya = c >= l.precio_cents;
+              if (!c) { avisar(ERR.monto_invalido); monto.focus(); return; }
               if (!confirm((ya ? "¿Comprar " : "¿Ofrecer " + pesos(c) + " por ") + host + "/" + l.slug + (ya ? " en " + pesos(c) + "?" : "?") + "\n\nSale de tu monedero" + (ya ? " ahora." : " solo si la acepta."))) return;
               btn.disabled = true;
               pedir("/api/compraventa/link/" + encodeURIComponent(l.slug) + "/oferta", json("POST", { monto_cents: c })).then(function (j) {

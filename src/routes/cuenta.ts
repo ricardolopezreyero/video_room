@@ -216,11 +216,11 @@ cuenta.get("/api/compraventa", async (c) => {
   const [recibidas, hechas] = await Promise.all([
     sala ? c.env.DB.prepare(
       `SELECT o.id, o.monto_cents, o.estado, o.creado, o.vence, u.name AS de FROM ofertas o JOIN users u ON u.id = o.comprador
-        WHERE o.room_id = ? AND o.vendedor = ? AND o.estado IN ('pendiente', 'aceptada') ORDER BY o.monto_cents DESC LIMIT 20`
+        WHERE o.room_id = ? AND o.vendedor = ? AND o.estado IN ('pendiente', 'aceptada', 'cobrando') ORDER BY o.monto_cents DESC LIMIT 20`
     ).bind(sala.id, user.id).all() : { results: [] },
     c.env.DB.prepare(
       `SELECT o.id, o.monto_cents, o.estado, o.creado, o.vence, r.slug FROM ofertas o JOIN rooms r ON r.id = o.room_id
-        WHERE o.comprador = ? AND (o.estado IN ('pendiente', 'aceptada') OR o.resuelto > unixepoch() - 30 * 86400) ORDER BY o.creado DESC LIMIT 10`
+        WHERE o.comprador = ? AND (o.estado IN ('pendiente', 'aceptada', 'cobrando') OR o.resuelto > unixepoch() - 30 * 86400) ORDER BY o.creado DESC LIMIT 10`
     ).bind(user.id).all(),
   ]);
   return c.json({
@@ -240,16 +240,21 @@ cuenta.put("/api/compraventa/venta", async (c) => {
   const b = await c.req.json<{ abierta?: boolean; precio_cents?: number } | null>().catch(() => null);
   const sala = await c.env.DB.prepare("SELECT id FROM rooms WHERE owner_id = ?").bind(user.id).first<{ id: string }>();
   if (!sala || !b) return c.json({ error: "sin_sala" }, 404);
+  // Cada escritura vuelve a exigir que la sala siga siendo de esta persona:
+  // si cambió de dueño en medio, no se toca nada.
   if (!b.abierta) {
-    await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE rooms SET venta_abierta = 0, venta_desde = NULL WHERE id = ?").bind(sala.id),
-      c.env.DB.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE room_id = ? AND estado = 'pendiente'").bind(sala.id),
+    const [apagada] = await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE rooms SET venta_abierta = 0, venta_desde = NULL WHERE id = ? AND owner_id = ?").bind(sala.id, user.id),
+      c.env.DB.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE room_id = ? AND vendedor = ? AND estado = 'pendiente' AND EXISTS (SELECT 1 FROM rooms WHERE id = ? AND owner_id = ?)")
+        .bind(sala.id, user.id, sala.id, user.id),
     ]);
+    if (!apagada.meta.changes) return c.json({ error: "sin_sala" }, 404);
     return c.json({ ok: true, abierta: false });
   }
   if (!montoValido(b.precio_cents)) return c.json({ error: "precio_invalido", min_cents: LINK_PRECIO_MIN_CENTS }, 400);
-  await c.env.DB.prepare("UPDATE rooms SET venta_abierta = 1, venta_precio_cents = ?, venta_desde = COALESCE(venta_desde, unixepoch()) WHERE id = ?")
-    .bind(b.precio_cents, sala.id).run();
+  const prendida = await c.env.DB.prepare("UPDATE rooms SET venta_abierta = 1, venta_precio_cents = ?, venta_desde = COALESCE(venta_desde, unixepoch()) WHERE id = ? AND owner_id = ?")
+    .bind(b.precio_cents, sala.id, user.id).run();
+  if (!prendida.meta.changes) return c.json({ error: "sin_sala" }, 404);
   return c.json({ ok: true, abierta: true, precio_cents: b.precio_cents, recibes_cents: ventaSplit(b.precio_cents!).seller });
 });
 
@@ -284,7 +289,7 @@ cuenta.post("/api/compraventa/link/:slug/oferta", async (c) => {
   if (monto >= sala.venta_precio_cents) {
     const r = await liquidar(c.env, o);
     if (!r.ok) {
-      await c.env.DB.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE id = ?").bind(o.id).run();
+      await c.env.DB.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE id = ? AND estado = 'pendiente'").bind(o.id).run();
       return c.json({ error: r.error }, (ERROR_OFERTA[r.error] ?? 409) as 409);
     }
     afterResponse(c, avisarVenta(c.env, o, r.slug));
@@ -308,15 +313,19 @@ cuenta.post("/api/ofertas/:id/:accion", async (c) => {
   if (accion === "rechazar" || accion === "aceptar") {
     if (user.id !== o.vendedor) return c.json({ error: "no_es_tuya" }, 403);
     if (o.estado !== "pendiente") return c.json({ error: "ya_no_esta_pendiente" }, 409);
+    // Cada cambio de estado exige el estado que se leyó y que no haya vencido:
+    // si otra operación ya la resolvió (o la está cobrando), 409.
     if (accion === "rechazar") {
-      await c.env.DB.prepare("UPDATE ofertas SET estado = 'rechazada', resuelto = unixepoch() WHERE id = ?").bind(o.id).run();
+      const r = await c.env.DB.prepare("UPDATE ofertas SET estado = 'rechazada', resuelto = unixepoch() WHERE id = ? AND estado = 'pendiente' AND vence > unixepoch()").bind(o.id).run();
+      if (!r.meta.changes) return c.json({ error: "ya_no_esta_pendiente" }, 409);
       return c.json({ ok: true });
     }
     const r = await liquidar(c.env, o);
     if (r.ok) { afterResponse(c, avisarVenta(c.env, o, r.slug)); return c.json({ ok: true, vendido: true }); }
     if (r.error === "sin_saldo") {
       // Aceptada: quien compra tiene unos días para pagarla.
-      await c.env.DB.prepare("UPDATE ofertas SET estado = 'aceptada', vence = ? WHERE id = ?").bind(ahora + DIAS_PARA_PAGAR * 86400, o.id).run();
+      const a = await c.env.DB.prepare("UPDATE ofertas SET estado = 'aceptada', vence = ? WHERE id = ? AND estado = 'pendiente' AND vence > unixepoch()").bind(ahora + DIAS_PARA_PAGAR * 86400, o.id).run();
+      if (!a.meta.changes) return c.json({ error: "ya_no_esta_pendiente" }, 409);
       afterResponse(c, avisarAceptada(c.env, o, slug));
       return c.json({ ok: true, vendido: false, esperando_pago: true });
     }
@@ -327,7 +336,8 @@ cuenta.post("/api/ofertas/:id/:accion", async (c) => {
     if (user.id !== o.comprador) return c.json({ error: "no_es_tuya" }, 403);
     if (accion === "retirar") {
       if (o.estado !== "pendiente" && o.estado !== "aceptada") return c.json({ error: "ya_no_esta_pendiente" }, 409);
-      await c.env.DB.prepare("UPDATE ofertas SET estado = 'retirada', resuelto = unixepoch() WHERE id = ?").bind(o.id).run();
+      const r = await c.env.DB.prepare("UPDATE ofertas SET estado = 'retirada', resuelto = unixepoch() WHERE id = ? AND estado IN ('pendiente', 'aceptada')").bind(o.id).run();
+      if (!r.meta.changes) return c.json({ error: "ya_no_esta_pendiente" }, 409);
       return c.json({ ok: true });
     }
     if (o.estado !== "aceptada") return c.json({ error: "no_esta_aceptada" }, 409);

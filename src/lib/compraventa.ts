@@ -15,8 +15,9 @@
 // Si al aceptar quien compra ya no tiene el dinero, la oferta queda
 // «aceptada» y tiene 3 días para pagarla desde su monedero.
 import type { Env } from "../env";
-import { newId, gastable, debitarGastable, creditLedger } from "./db";
-import { crearTraspaso, ejecutarTraspaso, tieneHistoria, correo } from "./heredable";
+import { newId, gastable } from "./db";
+import { crearTraspaso, ejecutarTraspaso, tieneHistoria, correo, type Resultado } from "./heredable";
+import { cobrarConAsientos, asientosAbono } from "./pagos";
 import { ventaSplit, LINK_PRECIO_MIN_CENTS, LINK_PRECIO_MAX_CENTS } from "./pricing";
 import { sendEmail, escapeHtml, fmtMXN } from "./email";
 
@@ -56,20 +57,51 @@ export async function liquidar(env: Env, o: Oferta): Promise<Cierre> {
   const comprador = await db.prepare("SELECT email, balance_cents, creator_balance_cents FROM users WHERE id = ?").bind(o.comprador).first<{ email: string; balance_cents: number; creator_balance_cents: number }>();
   if (!comprador || gastable(comprador) < o.monto_cents) return { ok: false, error: "sin_saldo" };
 
+  // 0. La oferta se aparta: mientras se cobra queda «cobrando», y ni retirarla,
+  //    ni rechazarla, ni el vencimiento la pueden pisar. Solo si sigue como se
+  //    leyó y no ha vencido.
+  const previo = o.estado;
+  const apartada = await db.prepare("UPDATE ofertas SET estado = 'cobrando' WHERE id = ? AND estado = ? AND vence > unixepoch()").bind(o.id, previo).run();
+  if (!apartada.meta.changes) return { ok: false, error: "ya_no_esta_pendiente" };
+  const soltar = () => db.prepare("UPDATE ofertas SET estado = ? WHERE id = ? AND estado = 'cobrando'").bind(previo, o.id).run();
+
   // 1. Se cobra (idempotente por oferta).
-  if (!(await debitarGastable(db, o.comprador, o.monto_cents, "compra_link", o.id, `compra_link:${o.id}`))) return { ok: false, error: "sin_saldo" };
-  // 2. La sala cambia de dueño.
-  const t = await crearTraspaso(env, { roomId: sala.id, deUser: o.vendedor, paraEmail: comprador.email.toLowerCase(), tipo: "venta", dias: 1 });
-  const r = await ejecutarTraspaso(env, t, o.comprador);
-  if (!r.ok) {
-    // No se pudo pasar (algo cambió en medio): se le regresa todo a quien compra.
-    await creditLedger(db, o.comprador, o.monto_cents, "compra_link_reembolso", o.id, `compra_link_reembolso:${o.id}`, "balance_cents");
-    return { ok: false, error: r.error };
+  const cobro = await cobrarConAsientos(db, { userId: o.comprador, amountCents: o.monto_cents, type: "compra_link", refId: o.id, idemKey: `compra_link:${o.id}` });
+  if (!cobro.ok) {
+    await soltar();
+    return { ok: false, error: cobro.motivo === "duplicado" ? "ya_cobrada" : "sin_saldo" };
   }
-  // 3. A quien vende le llega lo suyo como ganancia.
+  // 2. La sala cambia de dueño. Si algo truena en medio, se mira cómo quedó
+  //    de verdad la sala antes de decidir: nunca se regresa dinero de una
+  //    sala que sí pasó, ni se queda con dinero de una que no pasó.
+  let r: Resultado;
+  try {
+    const t = await crearTraspaso(env, { roomId: sala.id, deUser: o.vendedor, paraEmail: comprador.email.toLowerCase(), tipo: "venta", dias: 1 });
+    r = await ejecutarTraspaso(env, t, o.comprador);
+  } catch (err) {
+    console.error("compraventa traspaso", o.id, err);
+    r = { ok: false, error: "no_se_pudo_pasar" };
+  }
+  const dueno = await db.prepare("SELECT owner_id FROM rooms WHERE id = ?").bind(sala.id).first<{ owner_id: string }>();
+  const paso = dueno?.owner_id === o.comprador;
+  if (!paso) {
+    // No se pudo pasar (algo cambió en medio): se le regresa todo a quien
+    // compra, cada peso a donde estaba (lo recargado a lo recargado, lo ganado
+    // a lo ganado, que se puede retirar), y la oferta se cae.
+    await db.batch([
+      ...(cobro.deRecarga > 0 ? asientosAbono(db, { userId: o.comprador, cents: cobro.deRecarga, type: "compra_link_reembolso", refId: o.id, idemKey: `compra_link_reembolso:${o.id}`, field: "balance_cents" }) : []),
+      ...(cobro.deGanado > 0 ? asientosAbono(db, { userId: o.comprador, cents: cobro.deGanado, type: "compra_link_reembolso_ganado", refId: o.id, idemKey: `compra_link_reembolso_ganado:${o.id}`, field: "creator_balance_cents" }) : []),
+      db.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE id = ? AND estado = 'cobrando'").bind(o.id),
+    ]);
+    return { ok: false, error: r.ok ? "no_se_pudo_pasar" : r.error };
+  }
+  // 3. A quien vende le llega lo suyo como ganancia, y la oferta queda pagada:
+  //    juntos, en una transacción.
   const { seller } = ventaSplit(o.monto_cents);
-  await creditLedger(db, o.vendedor, seller, "venta_link", o.id, `venta_link:${o.id}`, "creator_balance_cents");
-  await db.prepare("UPDATE ofertas SET estado = 'pagada', resuelto = unixepoch() WHERE id = ?").bind(o.id).run();
+  await db.batch([
+    ...asientosAbono(db, { userId: o.vendedor, cents: seller, type: "venta_link", refId: o.id, idemKey: `venta_link:${o.id}`, field: "creator_balance_cents" }),
+    db.prepare("UPDATE ofertas SET estado = 'pagada', resuelto = unixepoch() WHERE id = ?").bind(o.id),
+  ]);
   return { ok: true, slug: sala.slug };
 }
 

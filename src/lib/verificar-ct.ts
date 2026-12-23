@@ -18,10 +18,20 @@ let jwksCache: { keys: JsonWebKey[] } | null = null;
 let jwksT = 0;
 async function jwks(): Promise<{ keys: (JsonWebKey & { kid?: string })[] }> {
   if (!jwksCache || Date.now() - jwksT > 3600000) {
-    jwksCache = await (await fetch(`${EMISOR}/.well-known/jwks.json`)).json();
-    jwksT = Date.now();
+    // Solo se guarda una respuesta buena con su lista de llaves. Si la casa
+    // falla, se sigue con la última buena (o ninguna: ningún pase pasa).
+    try {
+      const res = await fetch(`${EMISOR}/.well-known/jwks.json`);
+      const doc = res.ok ? await res.json<{ keys?: unknown }>() : null;
+      if (doc && Array.isArray(doc.keys)) {
+        jwksCache = doc as { keys: JsonWebKey[] };
+        jwksT = Date.now();
+      }
+    } catch (err) {
+      console.error("jwks", err instanceof Error ? err.message : String(err));
+    }
   }
-  return jwksCache as { keys: (JsonWebKey & { kid?: string })[] };
+  return (jwksCache ?? { keys: [] }) as { keys: (JsonWebKey & { kid?: string })[] };
 }
 
 const de = (x: string) => Uint8Array.from(atob(x.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -39,6 +49,7 @@ export async function verificarPase(pase: unknown, aud: string | string[]): Prom
   } catch {
     return null;
   }
+  if (!cab || typeof cab !== "object" || !cuerpo || typeof cuerpo !== "object") return null;
   if (cab.alg !== "ES256" || cuerpo.iss !== EMISOR || !(cuerpo.exp > Date.now() / 1000) || !auds.includes(cuerpo.aud)) return null;
   if (!/^\d{1,40}$/.test(String(cuerpo.sub || "")) || !/^[^@\s]+@[^@\s]+$/.test(String(cuerpo.email || ""))) return null;
   let jwk = (await jwks()).keys.find((k) => k.kid === cab.kid);
@@ -48,7 +59,11 @@ export async function verificarPase(pase: unknown, aud: string | string[]): Prom
     jwk = (await jwks()).keys.find((k) => k.kid === cab.kid);
     if (!jwk) return null;
   }
-  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
-  const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, de(s), new TextEncoder().encode(`${h}.${p}`));
-  return ok ? cuerpo : null;
+  try {
+    const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, de(s), new TextEncoder().encode(`${h}.${p}`));
+    return ok ? cuerpo : null;
+  } catch {
+    return null; // firma mal codificada o llave inservible: no es un pase válido
+  }
 }

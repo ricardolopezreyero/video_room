@@ -4,12 +4,14 @@
 import type { Env } from "../env";
 import type { EventoMonedero } from "../durable/monedero";
 
-/** Lo que cuenta como ganado: la puerta, lo que mandan adentro y la membresía. */
-export const TIPOS_GANANCIA = ["ganancia_entrada", "propina_recibida", "ganancia_membresia"] as const;
+/** Lo que cuenta como ganado: la puerta, lo que mandan adentro (también los
+ *  mensajes destacados de antes) y la membresía. Igual que en gtm.ts. */
+export const TIPOS_GANANCIA = ["ganancia_entrada", "propina_recibida", "destacado_recibido", "ganancia_membresia"] as const;
 const EN = TIPOS_GANANCIA.map((t) => `'${t}'`).join(",");
 const TIPO_EVENTO: Record<string, EventoMonedero["tipo"]> = {
   ganancia_entrada: "entrada",
   propina_recibida: "propina",
+  destacado_recibido: "propina",
   ganancia_membresia: "membresia",
 };
 /** Medianoche de Ciudad de México (UTC−6 todo el año) en segundos Unix. */
@@ -68,14 +70,17 @@ export async function marcadorDe(env: Env, userId: string, ahora = Math.floor(Da
   ]);
   const enVivo = ses?.status === "live";
   const desde = ses?.started_at ?? ahora + 1;
+  // Los 10 minutos de despedida valen solo para lo que se manda adentro; la
+  // puerta y la membresía cuentan hasta que cerró.
+  const fin = enVivo || !ses?.ended_at ? ahora + 1 : ses.ended_at;
   const hasta = enVivo || !ses?.ended_at ? ahora + 1 : ses.ended_at + DESPEDIDA;
   const [sumas, recientes] = await Promise.all([
     env.DB.prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS siempre,
               COALESCE(SUM(CASE WHEN created_at >= ? THEN amount_cents END), 0) AS hoy,
-              COALESCE(SUM(CASE WHEN created_at >= ? AND created_at <= ? THEN amount_cents END), 0) AS transmision
+              COALESCE(SUM(CASE WHEN created_at >= ? AND (created_at <= ? OR (type IN ('propina_recibida', 'destacado_recibido') AND created_at <= ?)) THEN amount_cents END), 0) AS transmision
          FROM ledger WHERE user_id = ? AND type IN (${EN})`
-    ).bind(hoyDesde, desde, hasta, userId).first<{ siempre: number; hoy: number; transmision: number }>(),
+    ).bind(hoyDesde, desde, fin, hasta, userId).first<{ siempre: number; hoy: number; transmision: number }>(),
     env.DB.prepare(
       `SELECT l.type, l.amount_cents, l.created_at,
               COALESCE(up.name, ut.name, um.name, '') AS nombre,
@@ -84,7 +89,7 @@ export async function marcadorDe(env: Env, userId: string, ahora = Math.floor(Da
               COALESCE(p.amount_cents, t.amount_cents, m.price_cents, l.amount_cents) AS monto
          FROM ledger l
          LEFT JOIN passes p ON l.type = 'ganancia_entrada' AND p.id = l.ref_id LEFT JOIN users up ON up.id = p.user_id
-         LEFT JOIN tips t ON l.type = 'propina_recibida' AND t.id = l.ref_id LEFT JOIN users ut ON ut.id = t.from_user
+         LEFT JOIN tips t ON l.type IN ('propina_recibida', 'destacado_recibido') AND t.id = l.ref_id LEFT JOIN users ut ON ut.id = t.from_user
          LEFT JOIN memberships m ON l.type = 'ganancia_membresia' AND m.id = l.ref_id LEFT JOIN users um ON um.id = m.user_id
         WHERE l.user_id = ? AND l.type IN (${EN})
         ORDER BY l.created_at DESC, l.rowid DESC LIMIT 15`

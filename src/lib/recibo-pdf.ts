@@ -11,9 +11,18 @@ import type { Env } from "../env";
 import type { Session } from "./db";
 import { fmtFechaCompletaCDMX, fmtHoraCDMX, fmtPesos, folioDe } from "./email";
 import { momentoEnTransmision, type EventoDinero, type TipoRecibo } from "./recibos";
+import { entrySplit, tipSplit } from "./pricing";
 export { firmaRecibo, urlRecibo } from "./recibos";
 
 // ---------- datos ----------
+/** Lo que de verdad le llegó al creador por este movimiento: su abono en el
+ *  libro (nunca una tasa supuesta). Null si no hay abono guardado. */
+async function abonoDelCreador(env: Env, creatorId: string, refId: string): Promise<number | null> {
+  const r = await env.DB.prepare("SELECT SUM(amount_cents) AS c FROM ledger WHERE user_id = ? AND ref_id = ? AND amount_cents > 0")
+    .bind(creatorId, refId).first<{ c: number | null }>();
+  return r?.c ?? null;
+}
+
 export interface EventoConPartes extends EventoDinero {
   viewerId: string;
   creatorId: string;
@@ -32,7 +41,10 @@ export async function cargarEvento(env: Env, id: string): Promise<EventoConParte
        FROM passes p JOIN sessions s ON s.id = p.session_id JOIN rooms r ON r.id = s.room_id WHERE p.id = ?`
     ).bind(id).first<{ id: string; user_id: string; purchased_at: number; expires_at: number; amount_cents: number | null; creator_cents: number | null; started_at: number; ended_at: number | null; slug: string; title: string; owner_id: string }>();
     if (!p || !(p.amount_cents ?? 0)) return null;
-    return armar(env, "entrada", p.id, p.purchased_at, p.amount_cents ?? 2000, p.creator_cents ?? 1000, p.user_id, p.owner_id, { slug: p.slug, title: p.title }, { started_at: p.started_at, ended_at: p.ended_at }, null, p.expires_at);
+    const amount = p.amount_cents ?? 0;
+    // Sin desglose guardado en el pase: el abono del libro; si tampoco hay, la regla de la puerta.
+    const creatorCents = p.creator_cents ?? (await abonoDelCreador(env, p.owner_id, p.id)) ?? entrySplit(amount).creator;
+    return armar(env, "entrada", p.id, p.purchased_at, amount, creatorCents, p.user_id, p.owner_id, { slug: p.slug, title: p.title }, { started_at: p.started_at, ended_at: p.ended_at }, null, p.expires_at);
   }
   if (prefijo === "tip") {
     const t = await env.DB.prepare(
@@ -42,7 +54,9 @@ export async function cargarEvento(env: Env, id: string): Promise<EventoConParte
     ).bind(id).first<{ id: string; from_user: string; to_user: string; amount_cents: number; message: string | null; kind: string | null; created_at: number; started_at: number; ended_at: number | null; slug: string; title: string }>();
     if (!t) return null;
     const tipo: TipoRecibo = t.kind === "highlight" ? "destacado" : t.ended_at !== null && t.created_at > t.ended_at ? "despedida" : "propina";
-    return armar(env, tipo, t.id, t.created_at, t.amount_cents, Math.round(t.amount_cents * 0.9), t.from_user, t.to_user, { slug: t.slug, title: t.title }, { started_at: t.started_at, ended_at: t.ended_at }, t.message, tipo === "destacado" ? t.created_at + 180 : null);
+    // Lo que se manda adentro llega completo (pricing.ts); el abono del libro manda.
+    const creatorCents = (await abonoDelCreador(env, t.to_user, t.id)) ?? tipSplit(t.amount_cents).creator;
+    return armar(env, tipo, t.id, t.created_at, t.amount_cents, creatorCents, t.from_user, t.to_user, { slug: t.slug, title: t.title }, { started_at: t.started_at, ended_at: t.ended_at }, t.message, tipo === "destacado" ? t.created_at + 180 : null);
   }
   if (prefijo === "mem") {
     const m = await env.DB.prepare(
@@ -112,13 +126,18 @@ function fuentes(env: Env) {
   return fuentesCache;
 }
 
+const FOTO_MAX_BYTES = 2 * 1024 * 1024;
 async function foto(doc: PDFDocument, url: string | null): Promise<PDFImage | null> {
   if (!url) return null;
   try {
-    const r = await fetch(url, { headers: { Accept: "image/jpeg,image/png;q=0.9,*/*;q=0.1" } });
+    // Con tope de tiempo y de tamaño: una foto lenta o enorme no tumba el
+    // recibo (se dibujan las iniciales).
+    const r = await fetch(url, { headers: { Accept: "image/jpeg,image/png;q=0.9,*/*;q=0.1" }, signal: AbortSignal.timeout(4000) });
     if (!r.ok) return null;
+    if (Number(r.headers.get("content-length") || 0) > FOTO_MAX_BYTES) { await r.body?.cancel().catch(() => {}); return null; }
     const tipo = (r.headers.get("content-type") || "").toLowerCase();
     const bytes = await r.arrayBuffer();
+    if (bytes.byteLength > FOTO_MAX_BYTES) return null;
     if (tipo.includes("png")) return await doc.embedPng(bytes);
     if (tipo.includes("jpeg") || tipo.includes("jpg")) return await doc.embedJpg(bytes);
     // Sin tipo claro: se intenta como JPEG y luego PNG.

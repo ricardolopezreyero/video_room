@@ -201,11 +201,17 @@ export function recibosDe(ev: EventoDinero): { viewer: Mail; creator: Mail } {
   // ---------- quien transmite ----------
   let cBadge: string, cHeadline: string, cBody: string, cSubject: string;
   const mas = `+${fmtPesos(ev.creatorCents)}`;
+  // La parte de la puerta, sacada de los importes reales de este movimiento
+  // (hoy «4 de cada 5 pesos»; si la tarifa baja de tramo, el recibo la sigue).
+  const comision = ev.amountCents - ev.creatorCents;
+  const cada = comision > 0 ? Math.round(ev.amountCents / comision) : 0;
+  const tuParte = cada > 1 ? `Tu parte ya es tuya desde el mismo segundo: ${cada - 1} de cada ${cada} pesos.` : "Tu parte ya es tuya desde el mismo segundo.";
+  const tuParteMembresia = cada > 1 ? `Tu parte ya es tuya: ${cada - 1} de cada ${cada} pesos.` : "Tu parte ya es tuya.";
   switch (ev.tipo) {
     case "entrada":
       cBadge = "💵 Entrada cobrada";
       cHeadline = `${ev.viewer.name} entró a tu sala: ${mas}`;
-      cBody = `Pagó su hora y cruzó la puerta. Tu parte ya es tuya desde el mismo segundo: 4 de cada 5 pesos.`;
+      cBody = `Pagó su hora y cruzó la puerta. ${tuParte}`;
       cSubject = `💵 ${ev.viewer.name} entró a tu sala — ${mas} MXN para ti · ${folio}`;
       break;
     case "propina":
@@ -229,7 +235,7 @@ export function recibosDe(ev: EventoDinero): { viewer: Mail; creator: Mail } {
     case "membresia":
       cBadge = "🪪 Membresía vendida";
       cHeadline = `${ev.viewer.name} compró tu membresía mensual: ${mas} para ti`;
-      cBody = `Entrará a tu sala todas las veces que quiera durante 30 días. Tu parte ya es tuya: 4 de cada 5 pesos.`;
+      cBody = `Entrará a tu sala todas las veces que quiera durante 30 días. ${tuParteMembresia}`;
       cSubject = `🪪 ${ev.viewer.name} compró tu membresía — ${mas} para ti · ${folio}`;
       break;
   }
@@ -324,11 +330,17 @@ export async function enviarRecibos(env: Env, e: EventoDineroRuta): Promise<void
     if (!ok) throw new Error("Resend no aceptó el envío");
   } catch (err) {
     console.error("recibos", folio, err);
+    // Al administrador solo lo necesario para reponerlo (el resto se busca
+    // por el id): ni correos, ni saldos, ni el mensaje de la persona.
+    const diagnostico = JSON.stringify({
+      id: e.id, folio, tipo: e.tipo, at: e.at, amountCents: e.amountCents, creatorCents: e.creatorCents,
+      sala: e.room.slug, error: String((err as Error)?.stack || err),
+    }, null, 2);
     await sendEmail(env.RESEND_API_KEY, {
       to: ADMIN_EMAIL,
       subject: `🔴 No salió el recibo ${folio} (${e.tipo})`,
-      html: `<pre style="white-space:pre-wrap; font-family:monospace;">${escapeHtml(JSON.stringify({ ...e, error: String((err as Error)?.stack || err) }, null, 2))}</pre>`,
-      text: JSON.stringify({ ...e, error: String((err as Error)?.stack || err) }, null, 2),
+      html: `<pre style="white-space:pre-wrap; font-family:monospace;">${escapeHtml(diagnostico)}</pre>`,
+      text: diagnostico,
     }).catch(() => {});
   }
 }

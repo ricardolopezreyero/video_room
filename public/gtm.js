@@ -75,7 +75,7 @@
       ficha(pesos(puerta), "de puerta este mes", (puerta / 5000000) * 100, "meta: $5,000,000") +
       ficha(pesos(casa), "para la casa este mes", (casa / 1000000) * 100, "meta: $1,000,000") +
       ficha(num(real.salas || 0), "salas creadas", null, `${num(real.sesiones_semana || 0)} sesiones esta semana`) +
-      ficha(`${nH} de ${T.length}`, "tareas hechas", (nH / T.length) * 100, "");
+      ficha(`${nH} de ${T.length}`, "tareas hechas", T.length ? (nH / T.length) * 100 : 0, "");
     $("gtm-cuenta-tab").textContent = `${nH}/${T.length}`;
     document.querySelectorAll(".gtm-fases article").forEach((a) => {
       const f = +a.dataset.fase, tot = T.filter((t) => t.fase === f), h = tot.filter((t) => hechas[t.id]).length;
@@ -109,7 +109,7 @@
       <div class="gtm-punto-pie"><h5>Lo que más lo mueve</h5><div class="gtm-punto-emp">${emp}</div><p><u>Si no se llega:</u> ${esc(p.si_no)}</p></div>
     </article>`;
   }
-  const pasaPunto = (p) => (!F.fase || p.fase === F.fase) && (F.estado === "todas" || F.estado === "puntos" || (F.estado === "hechas") === !!hechas[p.id]) && (!F.q || llano(p.titulo + " " + p.detalle + " punto de control " + p.cuando).includes(llano(F.q)));
+  const pasaPunto = (p) => (!F.fase || p.fase === F.fase) && F.estado !== "archivadas" && F.estado !== "editadas" && (F.estado === "todas" || F.estado === "puntos" || (F.estado === "hechas") === !!hechas[p.id]) && (!F.q || llano(p.titulo + " " + p.detalle + " punto de control " + p.cuando).includes(llano(F.q)));
   function enlazarPuntos(raiz) {
     (raiz || document).querySelectorAll("[data-ir-tarea]").forEach((b) => (b.onclick = () => irATarea(b.dataset.irTarea)));
   }
@@ -132,9 +132,9 @@
     const celda = (p, k) => (p.metas[k] == null ? "<td>—</td>" : `<td class="${realDe(k) >= p.metas[k] ? "ok" : ""}">${cifra(k, p.metas[k])}</td>`);
     c.innerHTML = `<div class="gtm-tabla-caja"><table class="gtm-tabla gtm-escalera"><thead><tr><th>#</th><th>Cuándo</th><th>Punto de control</th><th>Creadores que cobran</th><th>Personas que pagan</th><th>Puerta del mes</th><th>Para la casa</th><th>Cómo vamos</th></tr></thead><tbody>
       <tr class="hoy"><td>◆</td><td>Hoy</td><td><b>Este mes, con datos reales</b></td><td>${num(realDe("creadores"))}</td><td>${num(realDe("pagan"))}</td><td>${pesos(realDe("puerta"))}</td><td>${pesos(realDe("casa"))}</td><td></td></tr>
-      ${P.map((p, i) => `<tr data-ir-punto="${p.id}" class="${hechas[p.id] ? "alcanzado" : ""}"><td>${i + 1}</td><td>${esc(p.cuando)}</td><td><b>${esc(p.titulo)}</b><small>Paso ${p.fase} · ${FASES[p.fase]}</small></td>${celda(p, "creadores")}${celda(p, "pagan")}${celda(p, "puerta")}${p.metas.casa3 ? `<td>${pesos(p.metas.casa3)} × 3 meses</td>` : celda(p, "casa")}<td>${hechas[p.id] ? `<i class="ok">Alcanzado · ${fecha(hechas[p.id].at)}</i>` : `<i>${Math.floor(avancePunto(p) * 100)} %</i>`}</td></tr>`).join("")}
+      ${P.map((p, i) => `<tr data-ir-punto="${p.id}" tabindex="0" class="${hechas[p.id] ? "alcanzado" : ""}"><td>${i + 1}</td><td>${esc(p.cuando)}</td><td><b>${esc(p.titulo)}</b><small>Paso ${p.fase} · ${FASES[p.fase]}</small></td>${celda(p, "creadores")}${celda(p, "pagan")}${celda(p, "puerta")}${p.metas.casa3 ? `<td>${pesos(p.metas.casa3)} × 3 meses</td>` : celda(p, "casa")}<td>${hechas[p.id] ? `<i class="ok">Alcanzado · ${fecha(hechas[p.id].at)}</i>` : `<i>${Math.floor(avancePunto(p) * 100)} %</i>`}</td></tr>`).join("")}
     </tbody></table></div>`;
-    c.querySelectorAll("[data-ir-punto]").forEach((tr) => (tr.onclick = () => irAPunto(tr.dataset.irPunto)));
+    c.querySelectorAll("[data-ir-punto]").forEach((tr) => { tr.onclick = () => irAPunto(tr.dataset.irPunto); tr.onkeydown = (e) => { if (e.key === "Enter") irAPunto(tr.dataset.irPunto); }; });
   }
 
   /* ── checklist ──────────────────────────────────────────────────────── */
@@ -260,16 +260,25 @@
   function pintarChecklist() { pintarCarga(); pintarFiltros(); pintarLista(); pintarHoy(); pintarEscalera(); }
   const tarjetaEn = (id) => document.querySelector(`#gtm-lista .gtm-tarea[data-id="${id}"]`);
   const AVISO_CASA = "Solo correos @superleads.mx o @ingenieriadigital.mx pueden palomear, editar, archivar o mover.";
+  // Escrituras en camino: una palomita no se vuelve a tocar hasta que su respuesta llega, y un
+  // refresco que salió antes de una escritura no pisa lo recién guardado (ver refrescar).
+  const enCamino = new Set();
+  let version = 0, escribiendo = 0, otraVez = false;
+  const empiezaEscritura = () => { version++; escribiendo++; };
+  const terminaEscritura = () => { version++; escribiendo = Math.max(0, escribiendo - 1); if (otraVez && !escribiendo && !refrescando) { otraVez = false; setTimeout(() => refrescar(false), 0); } };
   async function palomear(id) {
     if (!PUEDE) return toast(AVISO_CASA);
     const t = TT.find((x) => x.id === id); if (!t || t.archivada) return toast("Está archivada. Regrésala al plan para palomearla.");
+    if (enCamino.has(id)) return;
     const antes = hechas[id], hecha = !antes;
+    enCamino.add(id); empiezaEscritura();
     if (hecha) hechas[id] = { por: YO, nombre: G.yo.nombre, at: Math.floor(Date.now() / 1000) }; else delete hechas[id];
     const repinta = (clase) => { const art = tarjetaEn(id); if (!art) return; art.outerHTML = tarjeta(t); const n = tarjetaEn(id); if (n && clase) n.classList.add(clase); };
     repinta(hecha ? "recien" : ""); pintarCarga(); pintarEstados(); pintarHoy(); actualizarGrupos(); repintarPuntos(); pintarMarcador(); pintarIndicadores();
     try {
       const r = await fetch("/api/gtm/tarea", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, hecha }) });
       const j = await r.json().catch(() => ({}));
+      enCamino.delete(id); terminaEscritura();
       if (!r.ok) throw new Error(j.error || String(r.status));
       bitacora.unshift({ tarea: id, hecha, accion: hecha ? "hecha" : "deshecha", nota: "", por: j.por, nombre: j.nombre, at: j.at }); bitacora = bitacora.slice(0, 80);
       if (hecha) {
@@ -279,8 +288,9 @@
       }
       pintarMarcador();
     } catch (e) {
+      if (enCamino.delete(id)) terminaEscritura();
       if (antes) hechas[id] = antes; else delete hechas[id];
-      pintarChecklist(); toast(String(e.message) === "solo_correos_de_la_casa" ? AVISO_CASA : String(e.message) === "tarea_archivada" ? "Está archivada. Regrésala al plan para palomearla." : "No se guardó. Revisa tu conexión e intenta de nuevo.");
+      pintarChecklist(); pintarIndicadores(); toast(String(e.message) === "solo_correos_de_la_casa" ? AVISO_CASA : String(e.message) === "tarea_archivada" ? "Está archivada. Regrésala al plan para palomearla." : "No se guardó. Revisa tu conexión e intenta de nuevo.");
     }
   }
   function actualizarGrupos() {
@@ -294,16 +304,18 @@
   const ERRORES = { solo_correos_de_la_casa: AVISO_CASA, titulo_corto: "Falta el nombre de la tarea.", detalle_corto: "Falta la descripción.", etiqueta_invalida: "Revisa quién, área, esfuerzo y ritmo.", tarea_archivada: "Está archivada. Regrésala al plan primero." };
   async function accionTarea(id, cual, cuerpo, aviso) {
     if (!PUEDE) { toast(AVISO_CASA); return false; }
+    let abierta = true; empiezaEscritura();
     try {
       const r = await fetch(`/api/gtm/tarea/${encodeURIComponent(id)}/${cual}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo || {}) });
       const j = await r.json().catch(() => ({}));
+      abierta = false; terminaEscritura();
       if (!r.ok) throw new Error(j.error || String(r.status));
       ediciones = j.ediciones || {}; armar(); pintarChecklist(); pintarIndicadores();
       const n = tarjetaEn(id); if (n) { n.classList.add("recien"); n.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
       if (aviso) toast(aviso);
       refrescar(false); // trae la bitácora con lo que acaba de pasar
       return true;
-    } catch (e) { toast(ERRORES[e.message] || "No se guardó. Revisa tu conexión e intenta de nuevo."); return false; }
+    } catch (e) { if (abierta) terminaEscritura(); toast(ERRORES[e.message] || "No se guardó. Revisa tu conexión e intenta de nuevo."); return false; }
   }
   const opciones = (mapa, actual) => Object.keys(mapa).map((k) => `<option value="${k}"${String(k) === String(actual) ? " selected" : ""}>${esc(mapa[k])}</option>`).join("");
   function cerrarPaneles() { document.querySelectorAll("#gtm-lista .gtm-tarea.editando, #gtm-lista .gtm-tarea.preguntando").forEach((a) => { const t = TT.find((x) => x.id === a.dataset.id); if (t) a.outerHTML = tarjeta(t); }); }
@@ -407,24 +419,32 @@
   // Lo que pasa en la aplicación y lo que palomea el equipo llega solo, cada 45 segundos.
   let refrescando = false;
   async function refrescar(aMano) {
-    if (refrescando) return; refrescando = true;
+    if (refrescando) { otraVez = true; return; } refrescando = true;
+    const v0 = version;
     const boton = $("gtm-ind-ya"); if (aMano && boton) boton.disabled = true;
     try {
       const r = await fetch("/api/gtm" + (aMano ? "?fresco=1" : "")); if (!r.ok) throw new Error(String(r.status));
       const j = await r.json();
+      // Si mientras tanto salió o llegó una escritura, esta foto ya es vieja para tareas, palomitas
+      // y bitácora: se deja pasar y se pide otra en cuanto terminen las escrituras.
+      const vieja = version !== v0 || escribiendo > 0; if (vieja) otraVez = true;
+      if (vieja) { delete j.ediciones; delete j.bitacora; j.hechas = hechas; }
       const cambioEd = !!j.ediciones && JSON.stringify(j.ediciones) !== JSON.stringify(ediciones);
       // Con un editor abierto no se repinta la lista: se perdería lo que la persona está escribiendo.
       const ocupado = !!document.querySelector("#gtm-lista .gtm-tarea.editando, #gtm-lista .gtm-tarea.preguntando");
       if (cambioEd && !ocupado) { ediciones = j.ediciones; armar(); }
       const cambio = (JSON.stringify(j.hechas) !== JSON.stringify(hechas) || cambioEd) && !ocupado, cambioReal = JSON.stringify(j.real) !== JSON.stringify(real);
-      if (!ocupado) hechas = j.hechas || {}; real = j.real || real; equipo = j.equipo || equipo;
+      if (!ocupado) hechas = j.hechas || {}; real = j.real || real;
+      // A166: si cambió quién tiene acceso, se repinta la lista sin perder el correo que se está escribiendo.
+      if (j.equipo && JSON.stringify(j.equipo) !== JSON.stringify(equipo)) { const ec = $("gtm-equipo-correo"), escrito = ec ? ec.value : "", foco = ec && document.activeElement === ec; equipo = j.equipo; pintarEquipo(); const nc = $("gtm-equipo-correo"); if (nc) { nc.value = escrito; if (foco) nc.focus(); } }
       if (j.bitacora) { const cb = JSON.stringify(j.bitacora) !== JSON.stringify(bitacora); bitacora = j.bitacora; if (cb && !cambio) pintarMarcador(); }
-      if (j.postulaciones && j.postulaciones.length !== postulaciones.length) { postulaciones = j.postulaciones; pintarPostulaciones(); }
+      if (j.postulaciones && JSON.stringify(j.postulaciones) !== JSON.stringify(postulaciones)) { postulaciones = j.postulaciones; pintarPostulaciones(); }
       if (cambio) pintarChecklist(); else { pintarHoy(); if (cambioReal) repintarPuntos(); }
       if (j.indicadores) { ind = j.indicadores; indAt = Date.now(); pintarIndicadores(); }
       if (aMano) toast("Datos al momento.");
     } catch (e) { if (aMano) toast("No se pudo actualizar. Revisa tu conexión."); }
     refrescando = false; const b2 = $("gtm-ind-ya"); if (b2) b2.disabled = false;
+    if (otraVez && !escribiendo) { otraVez = false; setTimeout(() => refrescar(false), 0); }
   }
   setInterval(() => { if (!document.hidden) refrescar(false); }, 45000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - indAt > 45000) refrescar(false); });
@@ -495,7 +515,7 @@
     const ini = new Date(); ini.setDate(1); ini.setHours(0, 0, 0, 0); const tMes = ini.getTime() / 1000;
     const delMes = T.filter((t) => hechas[t.id] && hechas[t.id].at >= tMes), nH = T.filter((t) => hechas[t.id]).length;
     const porPersona = {}; delMes.forEach((t) => { const k = hechas[t.id].por; porPersona[k] = (porPersona[k] || 0) + 1; });
-    const pasos = [1, 2, 3, 4, 5].map((f) => { const tot = T.filter((t) => t.fase === f), h = tot.filter((t) => hechas[t.id]).length, pf = P.filter((p) => p.fase === f), ph = pf.filter((p) => hechas[p.id]).length; return `<div class="gtm-ind-fase"><span>Paso ${f} · ${FASES[f]}</span><div class="gtm-avance"><div style="width:${((h / tot.length) * 100).toFixed(1)}%"></div></div><small>${h} de ${tot.length} tareas · ◆ ${ph} de ${pf.length}</small></div>`; }).join("");
+    const pasos = [1, 2, 3, 4, 5].map((f) => { const tot = T.filter((t) => t.fase === f), h = tot.filter((t) => hechas[t.id]).length, pf = P.filter((p) => p.fase === f), ph = pf.filter((p) => hechas[p.id]).length; return `<div class="gtm-ind-fase"><span>Paso ${f} · ${FASES[f]}</span><div class="gtm-avance"><div style="width:${(tot.length ? (h / tot.length) * 100 : 0).toFixed(1)}%"></div></div><small>${h} de ${tot.length} tareas · ◆ ${ph} de ${pf.length}</small></div>`; }).join("");
     const listos = P.filter((p) => hechas[p.id]);
 
     c.innerHTML = `
@@ -525,7 +545,7 @@
     </div></section>
     <section class="gtm-sec"><h3>Las tareas</h3>
       <div class="gtm-ind-cuatro tres">
-        ${gordo(`${nH} de ${T.length}`, `${Math.round((nH / T.length) * 100)} % del plan`, "Tareas hechas", "", "", (nH / T.length) * 100)}
+        ${gordo(`${nH} de ${T.length}`, `${T.length ? Math.round((nH / T.length) * 100) : 0} % del plan`, "Tareas hechas", "", "", T.length ? (nH / T.length) * 100 : 0)}
         ${gordo(num(delMes.length), Object.keys(porPersona).length ? Object.entries(porPersona).sort((a, b) => b[1] - a[1]).map((x) => `${esc(corto(x[0]))} ${x[1]}`).join(" · ") : "nadie ha palomeado este mes", "Palomeadas este mes", "", "", null)}
         ${gordo(`${listos.length} de ${P.length}`, listos.length ? `último: ${esc(listos[listos.length - 1].titulo)}` : "ninguno todavía", "Puntos de control alcanzados", "", "", (listos.length / Math.max(1, P.length)) * 100)}
       </div>
@@ -554,16 +574,22 @@
   const V = Object.assign(Object.fromEntries(CALC.map((c) => [c[0], c[2]])), (() => { try { return JSON.parse(localStorage.getItem("vr_gtm_calc") || "{}"); } catch { return {}; } })());
   function pintarCalc() {
     const o = $("gtm-calc-out"); if (!o) return;
-    const com = Math.max(0.1, V.comision) / 100, neto = Math.max(0.1, V.comision - V.tarjeta) / 100;
-    const puerta = V.meta / com, puertaNeta = V.meta / neto, entradas = puerta / Math.max(1, V.ticket), porCreador = Math.max(1, V.ticket * V.personas * V.sesiones);
-    const creadores = puerta / porCreador, embudo = Math.max(0.0001, (V.transmite / 100) * (V.cobra / 100) * (V.repite / 100)), salas = creadores / embudo;
+    // Porcentajes entre 0 y 100, cantidades nunca negativas. Sin un mínimo inventado: si un divisor es cero, no alcanza.
+    const pct = (k) => Math.min(100, Math.max(0, +V[k] || 0)), pos = (k) => Math.max(0, +V[k] || 0);
+    const com = pct("comision") / 100, neto = (pct("comision") - pct("tarjeta")) / 100;
+    const porCreador = pos("ticket") * pos("personas") * pos("sesiones"), embudo = (pct("transmite") / 100) * (pct("cobra") / 100) * (pct("repite") / 100);
     const fila = (v, t, n) => `<div class="gtm-res"><b>${v}</b><span>${t}</span>${n ? `<small>${n}</small>` : ""}</div>`;
-    o.innerHTML = fila(pesos(puerta), "de puerta al mes", "entradas y membresías") + fila(num(entradas), "entradas al mes", `${num(entradas / 30)} al día`) + fila(pesos(porCreador), "de puerta por creador al mes", `la casa recibe ${pesos(porCreador * com)} de cada uno`) + fila(num(creadores), "creadores cobrando cada mes", "") + fila(num(salas), "salas que tienen que existir", `de cada 100 salas, ${(embudo * 100).toFixed(0)} cobran cada mes`) + fila(pesos(puertaNeta), "de puerta si el millón debe quedar limpio de tarjeta", `con ${V.tarjeta} % de costo de tarjeta`);
+    if (!(com > 0) || !(porCreador > 0) || !(embudo > 0)) { o.innerHTML = fila("No alcanza", "con estos supuestos no hay forma de llegar a la meta", "la comisión, el precio, las personas, las sesiones y cada paso del embudo tienen que ser mayores que cero"); return; }
+    const puerta = pos("meta") / com, entradas = puerta / pos("ticket"), creadores = puerta / porCreador, salas = creadores / embudo;
+    // Lo mínimo necesario se redondea hacia arriba: 12.2 creadores son 13.
+    const arriba = (n) => num(Math.ceil(n - 1e-9));
+    o.innerHTML = fila(pesos(puerta), "de puerta al mes", "entradas y membresías") + fila(arriba(entradas), "entradas al mes", `${arriba(entradas / 30)} al día`) + fila(pesos(porCreador), "de puerta por creador al mes", `la casa recibe ${pesos(porCreador * com)} de cada uno`) + fila(arriba(creadores), "creadores cobrando cada mes", "") + fila(arriba(salas), "salas que tienen que existir", `de cada 100 salas, ${(embudo * 100).toFixed(0)} cobran cada mes`) + (neto > 0 ? fila(pesos(pos("meta") / neto), "de puerta si el millón debe quedar limpio de tarjeta", `con ${pct("tarjeta")} % de costo de tarjeta`) : fila("No alcanza", "para que el millón quede limpio de tarjeta", `el ${pct("tarjeta")} % de tarjeta se come toda la comisión`));
   }
   function armarCalc() {
     const c = $("gtm-calc-in"); if (!c) return;
     c.innerHTML = CALC.map((x) => `<label><span>${x[1]}</span><div><i>${x[3] === "$" ? "$" : ""}</i><input type="number" inputmode="decimal" data-k="${x[0]}" value="${V[x[0]]}" step="${x[4]}" min="0"><i>${x[3] === "%" ? "%" : ""}</i></div></label>`).join("") + `<button type="button" class="btn-ghost small" id="gtm-calc-reset">Volver a los supuestos del plan</button>`;
-    c.querySelectorAll("input").forEach((i) => (i.oninput = () => { const v = parseFloat(i.value); V[i.dataset.k] = isFinite(v) ? v : 0; try { localStorage.setItem("vr_gtm_calc", JSON.stringify(V)); } catch {} pintarCalc(); }));
+    const ES_PCT = Object.fromEntries(CALC.map((x) => [x[0], x[3] === "%"]));
+    c.querySelectorAll("input").forEach((i) => (i.oninput = () => { const v = parseFloat(i.value); V[i.dataset.k] = isFinite(v) ? Math.max(0, ES_PCT[i.dataset.k] ? Math.min(100, v) : v) : 0; try { localStorage.setItem("vr_gtm_calc", JSON.stringify(V)); } catch {} pintarCalc(); }));
     $("gtm-calc-reset").onclick = () => { CALC.forEach((x) => (V[x[0]] = x[2])); try { localStorage.removeItem("vr_gtm_calc"); } catch {} armarCalc(); };
     pintarCalc();
   }

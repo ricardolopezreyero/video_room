@@ -161,7 +161,7 @@ export function renderRoomPage(opts: {
       </div>
       <!-- Filtros del chat (con conteos), lupa, chat grande y teclas. chat.js
            los enciende; sin JS no estorban. -->
-      <div id="chat-chips" class="chat-chips" role="tablist" aria-label="Filtros del chat">
+      <div id="chat-chips" class="chat-chips" role="toolbar" aria-label="Filtros del chat">
         <button type="button" data-f="todo" class="on" title="Todo el chat">Todo</button>
         <button type="button" data-f="preguntas" title="Solo preguntas">?<i></i></button>
         <button type="button" data-f="dinero" title="Solo dinero">💵<i></i></button>

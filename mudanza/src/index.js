@@ -28,7 +28,8 @@ self.addEventListener("activate", function (e) {
     try { await self.registration.unregister(); } catch (err) {}
     try {
       var ventanas = await self.clients.matchAll({ type: "window" });
-      ventanas.forEach(function (v) { try { var u = new URL(v.url); v.navigate("${NUEVO}" + u.pathname + u.search + u.hash); } catch (err) {} });
+      // Se espera a que cada ventana empiece a navegar antes de soltar el trabajo.
+      await Promise.all(ventanas.map(function (v) { try { var u = new URL(v.url); return v.navigate("${NUEVO}" + u.pathname + u.search + u.hash).catch(function () {}); } catch (err) { return null; } }));
     } catch (err) {}
   })());
 });

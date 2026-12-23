@@ -1,7 +1,7 @@
 import { quiere, quiereDeFila } from "./correos";
 // RLR
 import { newId, type Room } from "./db";
-import { sendEmail, liveNotificationEmail, startingSoonEmail, creatorNotifyConfirmationEmail } from "./email";
+import { sendEmail, sendEmails, liveNotificationEmail, startingSoonEmail, creatorNotifyConfirmationEmail, type Mail } from "./email";
 import { signUnsubscribeToken } from "./unsubscribe";
 import type { Env } from "../env";
 
@@ -10,6 +10,19 @@ interface Follower {
   email: string;
   /** false si apagó «salas que sigo»: la notificación en la app sí le llega. */
   correo?: boolean;
+}
+
+// Los avisos salen en lotes de 100 (el máximo de Resend por llamada) y las
+// notificaciones en lotes de 50: una sala con miles de seguidores no debe
+// abrir miles de conexiones a la vez ni pasarse del tope de peticiones.
+async function mandarEnLotes(env: Env, followers: Follower[], roomId: string, armar: (unsubscribeUrl: string) => Mail): Promise<void> {
+  const correos = await Promise.all(
+    followers.filter((f) => f.correo !== false).map(async (f) => {
+      const unsubscribeUrl = `${env.APP_URL}/unsubscribe?token=${await signUnsubscribeToken(env.SESSION_SECRET, f.id, roomId)}`;
+      return { to: f.email, ...armar(unsubscribeUrl), unsubscribeUrl };
+    })
+  );
+  for (let i = 0; i < correos.length; i += 100) await sendEmails(env.RESEND_API_KEY, correos.slice(i, i + 100));
 }
 
 async function getFollowers(env: Env, roomId: string): Promise<Follower[]> {
@@ -38,27 +51,23 @@ export async function notifyRoomLive(
     const title = `🔴 ${creatorName} ya está en vivo`;
     const body = `Entra a ${room.title} antes de que se acabe.`;
 
-    const inserts = followers.map((f) =>
-      env.DB.prepare(
-        "INSERT INTO notifications (id, user_id, room_id, session_id, title, body) VALUES (?, ?, ?, ?, ?, ?)"
-      ).bind(newId("ntf"), f.id, room.id, sessionId, title, body)
-    );
-    await env.DB.batch(inserts);
+    for (let i = 0; i < followers.length; i += 50) {
+      await env.DB.batch(followers.slice(i, i + 50).map((f) =>
+        env.DB.prepare(
+          "INSERT INTO notifications (id, user_id, room_id, session_id, title, body) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(newId("ntf"), f.id, room.id, sessionId, title, body)
+      ));
+    }
 
-    await Promise.all(
-      followers.filter((f) => f.correo !== false).map(async (f) => {
-        const unsubscribeUrl = `${env.APP_URL}/unsubscribe?token=${await signUnsubscribeToken(env.SESSION_SECRET, f.id, room.id)}`;
-        const { subject, html, text } = liveNotificationEmail({
-          appUrl: env.APP_URL,
-          creatorName,
-          creatorAvatar,
-          roomTitle: room.title,
-          roomUrl,
-          unsubscribeUrl,
-        });
-        return sendEmail(env.RESEND_API_KEY, { to: f.email, subject, html, text, unsubscribeUrl });
-      })
-    );
+    await mandarEnLotes(env, followers, room.id, (unsubscribeUrl) => liveNotificationEmail({
+      appUrl: env.APP_URL,
+      creatorName,
+      creatorAvatar,
+      roomTitle: room.title,
+      roomUrl,
+      unsubscribeUrl,
+      priceCents: room.price_cents,
+    }));
   }
 
   // Copia de confirmación para el creador — siempre, tenga o no seguidores,
@@ -89,21 +98,16 @@ export async function notifyRoomStartingSoon(
   const roomUrl = `${env.APP_URL}/${room.slug}`;
 
   if (followers.length > 0) {
-    await Promise.all(
-      followers.filter((f) => f.correo !== false).map(async (f) => {
-        const unsubscribeUrl = `${env.APP_URL}/unsubscribe?token=${await signUnsubscribeToken(env.SESSION_SECRET, f.id, room.id)}`;
-        const { subject, html, text } = startingSoonEmail({
-          appUrl: env.APP_URL,
-          creatorName,
-          creatorAvatar,
-          roomTitle: room.title,
-          roomUrl,
-          minutes,
-          unsubscribeUrl,
-        });
-        return sendEmail(env.RESEND_API_KEY, { to: f.email, subject, html, text, unsubscribeUrl });
-      })
-    );
+    await mandarEnLotes(env, followers, room.id, (unsubscribeUrl) => startingSoonEmail({
+      appUrl: env.APP_URL,
+      creatorName,
+      creatorAvatar,
+      roomTitle: room.title,
+      roomUrl,
+      minutes,
+      unsubscribeUrl,
+      priceCents: room.price_cents,
+    }));
   }
 
   // Copia de confirmación para el creador — siempre, tenga o no seguidores,

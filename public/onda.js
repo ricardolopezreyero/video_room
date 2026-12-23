@@ -105,8 +105,11 @@
       const an = ctx.createAnalyser();
       an.fftSize = 256;
       an.smoothingTimeConstant = 0.72;
-      ctx.createMediaStreamSource(new MediaStream([track])).connect(an);
-      return { an, ctx, cerrar() { if (!ctxExistente) try { ctx.close(); } catch {} } };
+      const fuente = ctx.createMediaStreamSource(new MediaStream([track]));
+      fuente.connect(an);
+      // Con un contexto prestado no se cierra (es de alguien más): se sueltan
+      // solo los nodos que se armaron aquí.
+      return { an, ctx, cerrar() { try { fuente.disconnect(); an.disconnect(); } catch {} if (!ctxExistente) try { ctx.close(); } catch {} } };
     } catch { return null; }
   }
 

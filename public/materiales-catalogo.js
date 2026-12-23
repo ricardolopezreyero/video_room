@@ -45,6 +45,7 @@
     { id: "us-e", n: "Estados Unidos (Este · Nueva York, Miami)", c: "EE. UU. Este", tz: "America/New_York", b: "🇺🇸" },
     { id: "us-c", n: "Estados Unidos (Centro · Texas, Chicago)", c: "EE. UU. Centro", tz: "America/Chicago", b: "🇺🇸" },
     { id: "us-m", n: "Estados Unidos (Montaña · Denver)", c: "EE. UU. Montaña", tz: "America/Denver", b: "🇺🇸" },
+    { id: "us-az", n: "Estados Unidos (Arizona · Phoenix)", c: "Arizona", tz: "America/Phoenix", b: "🇺🇸" },
     { id: "us-p", n: "Estados Unidos (Pacífico · Los Ángeles)", c: "EE. UU. Pacífico", tz: "America/Los_Angeles", b: "🇺🇸" },
     { id: "ca-e", n: "Canadá (Este · Toronto)", c: "Canadá Este", tz: "America/Toronto", b: "🇨🇦" },
     { id: "gt", n: "Guatemala", c: "Guatemala", tz: "America/Guatemala", b: "🇬🇹" },
@@ -72,7 +73,7 @@
     { id: "eu", n: "Europa central (Francia, Alemania, Italia)", c: "Europa central", tz: "Europe/Paris", b: "🇪🇺", h24: true },
   ];
   // Husos del navegador que no están tal cual en la lista → a cuál corresponden.
-  const ZONA_DE_TZ = { "America/Monterrey": "mx", "America/Merida": "mx", "America/Chihuahua": "mx", "America/Bahia_Banderas": "mx", "America/Hermosillo": "mx-pac", "America/Buenos_Aires": "ar", "America/Argentina/Cordoba": "ar", "America/Argentina/Mendoza": "ar", "America/Detroit": "us-e", "America/Phoenix": "us-m", "Europe/Berlin": "eu", "Europe/Rome": "eu", "Europe/Amsterdam": "eu", "Europe/Brussels": "eu" };
+  const ZONA_DE_TZ = { "America/Monterrey": "mx", "America/Merida": "mx", "America/Chihuahua": "mx", "America/Bahia_Banderas": "mx", "America/Hermosillo": "mx-pac", "America/Buenos_Aires": "ar", "America/Argentina/Cordoba": "ar", "America/Argentina/Mendoza": "ar", "America/Detroit": "us-e", "Europe/Berlin": "eu", "Europe/Rome": "eu", "Europe/Amsterdam": "eu", "Europe/Brussels": "eu" };
 
   const VERT = ["tiktok", "instagram", "facebook", "whatsapp", "youtube"];
   const CUAD = ["instagram", "facebook", "whatsapp", "tiktok"];

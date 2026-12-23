@@ -251,9 +251,13 @@ window.MotorAudio = (() => {
       if (high > 0.22 && piso > -58) return "calle";
       return "voz";
     }
+    // Cada 5 muestras nuevas, no según el largo de la ventana (que se queda
+    // en 15 y haría decidir cada segundo).
+    let muestras = 0;
     const autoTimer = setInterval(() => {
       medirAmbiente();
-      if (elegido !== "auto" || hist.length % 5 !== 0) return;
+      muestras++;
+      if (elegido !== "auto" || muestras % 5 !== 0) return;
       const d = decidirAmbiente();
       if (!d) return;
       if (d === candidato) repeticiones++; else { candidato = d; repeticiones = 1; }
@@ -266,21 +270,31 @@ window.MotorAudio = (() => {
 
     const procesado = dest.stream.getAudioTracks()[0];
     let listo = ctx.state === "running";
-    try { await ctx.resume(); listo = ctx.state === "running"; } catch {}
+    let destruido = false;
+    // Sin un toque del usuario, resume() puede quedarse pendiente para siempre
+    // (Safari, o al reanudar sola después de recargar): no se espera más de
+    // un momento; si no arrancó, va el micrófono crudo y se sigue abajo.
+    try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 400))]); listo = ctx.state === "running"; } catch {}
+    const intentar = async () => {
+      if (destruido) return soltarToques();
+      try { await ctx.resume(); } catch {}
+      if (!destruido && !listo && ctx.state === "running") {
+        listo = true;
+        soltarToques();
+        if (onListo) onListo(procesado);
+      }
+    };
+    function soltarToques() {
+      document.removeEventListener("pointerdown", intentar, true);
+      document.removeEventListener("keydown", intentar, true);
+    }
     if (!listo) {
       // iOS/Safari: el contexto arranca con el primer toque. Mientras, va el
       // micrófono crudo; al arrancar, se avisa para cambiar al procesado.
-      const intentar = async () => {
-        try { await ctx.resume(); } catch {}
-        if (ctx.state === "running") {
-          listo = true;
-          document.removeEventListener("pointerdown", intentar, true);
-          document.removeEventListener("keydown", intentar, true);
-          if (onListo) onListo(procesado);
-        }
-      };
       document.addEventListener("pointerdown", intentar, true);
       document.addEventListener("keydown", intentar, true);
+      // Si arranca solo un poco después (resume() tardó más de la espera), también se avisa.
+      ctx.addEventListener("statechange", () => { if (ctx.state === "running") intentar(); });
     }
 
     return {
@@ -302,7 +316,7 @@ window.MotorAudio = (() => {
         }
       },
       nivel: () => nivelDb,
-      destruir() { clearInterval(medir); clearInterval(autoTimer); try { ctx.close(); } catch {} },
+      destruir() { destruido = true; soltarToques(); clearInterval(medir); clearInterval(autoTimer); try { ctx.close(); } catch {} },
     };
   }
 

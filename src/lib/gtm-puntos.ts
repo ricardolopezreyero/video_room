@@ -111,12 +111,15 @@ export async function registrarPuntos(env: Env, real: RealPuntos, hechas?: Hecha
   const ya = hechas ?? Object.fromEntries((await env.DB.prepare("SELECT id FROM gtm_tareas WHERE id LIKE 'pc%'").all<{ id: string }>()).results.map((x) => [x.id, true]));
   const nuevos = PUNTOS.filter((p) => !ya[p.id] && puntoAlcanzado(p, real));
   if (!nuevos.length) return [];
-  await env.DB.batch(nuevos.flatMap((p) => [
+  // La bitácora solo se escribe si la fecha entró en ese momento (changes()
+  // del INSERT de al lado): dos visitas al mismo tiempo no anotan dos veces.
+  const res = await env.DB.batch(nuevos.flatMap((p) => [
     env.DB.prepare("INSERT OR IGNORE INTO gtm_tareas (id, hecha_por, hecha_nombre) VALUES (?, 'sistema', 'Números reales')").bind(p.id),
-    env.DB.prepare("INSERT INTO gtm_bitacora (tarea, hecha, por, nombre) VALUES (?, 1, 'sistema', 'Números reales')").bind(p.id),
+    env.DB.prepare("INSERT INTO gtm_bitacora (tarea, hecha, por, nombre) SELECT ?, 1, 'sistema', 'Números reales' WHERE changes() = 1").bind(p.id),
   ]));
+  const creados = nuevos.filter((_, i) => res[2 * i].meta.changes === 1);
   if (hechas) { const at = Math.floor(Date.now() / 1000); for (const p of nuevos) hechas[p.id] = { por: "sistema", nombre: "Números reales", at }; }
-  return nuevos.map((p) => p.id);
+  return creados.map((p) => p.id);
 }
 
 /** Para las pruebas y para no romper el checklist: todo punto cuelga de una tarea que existe. */

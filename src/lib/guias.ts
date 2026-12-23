@@ -125,6 +125,9 @@ const GUIAS = [guiaQuePuedes, guiaComoSeHace];
  *  Si a alguien ya se le pasó la hora (cron caído), sale en ese momento. */
 export async function programarGuias(env: Env, ahora = Math.floor(Date.now() / 1000)): Promise<{ programadas: number; apagadas: number }> {
   let programadas = 0, apagadas = 0;
+  // Quien recibe la 1 en esta vuelta no recibe la 2 en la misma (pasa si el
+  // cron estuvo caído mucho tiempo): la 2 le llega, como pronto, en la siguiente.
+  const recienLa1 = new Set<string>();
   for (const paso of [0, 1] as const) {
     const espera = HORAS_GUIAS[paso] * HORA;
     const { results } = await env.DB.prepare(
@@ -134,9 +137,11 @@ export async function programarGuias(env: Env, ahora = Math.floor(Date.now() / 1
         GROUP BY u.id ORDER BY u.created_at LIMIT 200`
     ).bind(paso, espera, ahora + VENTANA).all<{ id: string; email: string; name: string; created_at: number; correos: string | null; slug: string | null }>();
     for (const u of results) {
+      if (paso === 1 && recienLa1.has(u.id)) continue;
       // Primero se marca: un correo de más es peor que uno de menos.
       const r = await env.DB.prepare("UPDATE users SET guias = ? WHERE id = ? AND guias = ?").bind(paso + 1, u.id, paso).run();
       if (!r.meta.changes) continue;
+      if (paso === 0) recienLa1.add(u.id);
       if (!quiereDeFila(u.correos, "guias")) { apagadas++; continue; }
       const cuando = u.created_at + espera;
       const mail = GUIAS[paso]({ appUrl: env.APP_URL, name: u.name, roomUrl: u.slug ? `${env.APP_URL}/${u.slug}` : `${env.APP_URL}/app/monedero` });

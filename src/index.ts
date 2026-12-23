@@ -552,7 +552,7 @@ app.get("/:slug", async (c) => {
 
 // Umbral generoso: solo atrapa salas realmente abandonadas (el creador cerró
 // la pestaña sin tocar "Terminar" y nadie más nunca la cerró) — nunca
-// interrumpe una transmisión real en curso.
+// interrumpe una transmisión real en curso (se le pregunta a la sala).
 const STALE_SESSION_SECONDS = 8 * 60 * 60;
 
 // Si nadie cierra una sala "en vivo" a mano, se queda así para siempre: los
@@ -584,6 +584,17 @@ async function cleanupStaleLiveSessions(env: Env): Promise<void> {
       slug_assigned_at: row.slug_assigned_at,
     };
     const session: Session = { id: row.session_id, room_id: row.room_id, started_at: row.started_at, ended_at: row.ended_at, status: row.status };
+    // Una transmisión larga de verdad (el creador conectado y publicando) no
+    // es una sala abandonada: no se interrumpe. Si el creador se va, la sala
+    // misma la cierra tras su tiempo de gracia. Si no se puede preguntar, se
+    // cierra como siempre.
+    try {
+      const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(row.room_id));
+      const r = await stub.fetch(`https://do/creador-al-aire?session=${encodeURIComponent(row.session_id)}`);
+      if (r.ok && (await r.json<{ al_aire?: boolean }>()).al_aire) continue;
+    } catch (err) {
+      console.error("cleanupStaleLiveSessions al aire", err);
+    }
     await endLiveSession(env, room, session).catch((err) => console.error("cleanupStaleLiveSessions", err));
   }
 }

@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
 
+# Un despliegue a la vez y en orden: si llegan dos pushes seguidos, el
+# segundo espera a que termine el primero (no lo corta a la mitad) y nunca
+# queda publicada una versión vieja encima de una nueva.
+concurrency:
+  group: deploy-video-room
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest

@@ -57,7 +57,7 @@ export async function numerosReales(env: Env) {
   const ahora = Math.floor(Date.now() / 1000), CDMX = 6 * 3600;
   const d = new Date((ahora - CDMX) * 1000);
   const inicioMes = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000) + CDMX, hace7 = ahora - 7 * 86400;
-  const uno = <T>(sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).first<T>().catch(() => null);
+  const uno = <T>(sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).first<T>().catch((err) => { console.error("números gtm", err); return null; });
   // Los tres últimos meses cerrados (para «el millón, tres meses seguidos»).
   const mes = (k: number) => Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - k, 1) / 1000) + CDMX;
   const [m3, m2, m1] = [mes(3), mes(2), mes(1)];

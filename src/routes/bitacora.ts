@@ -118,7 +118,14 @@ const COLUMNAS: Record<Tabla, [string, (f: Fila) => string | number][]> = {
     ["Bloqueo quitado (hora CDMX)", (f) => fechaCDMX(f.quitado_at as number)],
   ],
 };
-const celda = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+// Texto que viene de la gente (nombres, mensajes): si empieza como fórmula
+// (= + - @ o un control), Excel/Sheets lo ejecutaría al abrir el archivo; con
+// un apóstrofo delante se lee como texto. Las cifras se quedan como vienen.
+const celda = (v: string | number) => {
+  let t = String(v);
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t)) t = `'${t}`;
+  return `"${t.replace(/"/g, '""')}"`;
+};
 
 bitacora.get("/api/bitacora/:tabla/csv", async (c) => {
   const uid = await sessionUid(c);

@@ -10,6 +10,8 @@
   // Alias corto: ?de=whatsapp es la fuente (ver lib/utm.ts).
   const de = (params.get("de") || "").trim().slice(0, 80);
   if (de && !data.utm_source) { data.utm_source = de; if (!data.utm_medium) data.utm_medium = "link"; }
+  // Parámetros vacíos (?utm_source=): no pisan una atribución buena.
+  if (!Object.keys(data).length) return;
   const seg = location.pathname.split("/")[1] || "";
   data.slug = seg === "app" ? "" : seg;
   document.cookie = `vr_utm=${encodeURIComponent(JSON.stringify(data))}; path=/; max-age=${60 * 60 * 24 * 30}; SameSite=Lax`;

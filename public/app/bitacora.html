@@ -123,14 +123,19 @@
   var POR_PAGINA = 50;
   var estado = { tab: 'entradas', pagina: 1, total: 0, filas: [] };
   var nuevos = { entradas: 0, dinero: 0, bloqueados: 0 };
-  var resumen = {};
+  var resumen = {}, resumenFallo = false;
 
   function tabDeHash() {
     var h = (location.hash || '').slice(1);
-    return TABLAS[h] ? h : 'entradas';
+    return Object.prototype.hasOwnProperty.call(TABLAS, h) ? h : 'entradas';
   }
 
   function pintarResumen() {
+    if (resumenFallo) {
+      document.getElementById('bt-resumen').innerHTML = '<div><span>No se pudo cargar el resumen.</span> <button type="button" class="btn-ghost" id="bt-resumen-reintentar">Reintentar</button></div>';
+      document.getElementById('bt-resumen-reintentar').onclick = function () { refrescarResumen(); };
+      return;
+    }
     var horas = Math.round((resumen.segundos || 0) / 360) / 10;
     document.getElementById('bt-resumen').innerHTML =
       '<div><b>' + (resumen.personas || 0).toLocaleString('es-MX') + '</b><span>personas</span></div>' +
@@ -170,15 +175,48 @@
     document.getElementById('bt-csv').href = '/api/bitacora/' + estado.tab + '/csv';
   }
 
+  // Cada carga lleva su turno: solo pinta la última que se pidió (una
+  // respuesta lenta de otra pestaña o de otra página no pisa la actual).
+  var turno = 0;
   function cargar(tab, pagina) {
+    var mio = ++turno;
     estado.tab = tab; estado.pagina = pagina || 1;
+    estado.filas = []; estado.cargando = true;
     nuevos[tab] = 0;
     pintarTabs();
-    return fetch('/api/bitacora/' + tab + '?pagina=' + estado.pagina).then(function (r) { return r.json(); }).then(function (j) {
-      if (estado.tab !== tab) return;
+    var def = TABLAS[tab];
+    document.getElementById('bt-thead').innerHTML = '<tr>' + def.cols.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr>';
+    document.getElementById('bt-tbody').innerHTML = '<tr><td colspan="' + def.cols.length + '" class="tx-empty">Cargando…</td></tr>';
+    document.getElementById('bt-csv').href = '/api/bitacora/' + tab + '/csv';
+    return fetch('/api/bitacora/' + tab + '?pagina=' + estado.pagina).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      if (mio !== turno) return;
+      estado.cargando = false;
       estado.filas = j.filas || []; estado.total = j.total || 0;
       pintarTabla();
+    }).catch(function () {
+      if (mio !== turno) return;
+      estado.cargando = false;
+      document.getElementById('bt-tbody').innerHTML = '<tr><td colspan="' + def.cols.length + '" class="tx-empty">No se pudo cargar. Vuelve a tocar la pestaña para reintentar.</td></tr>';
     });
+  }
+
+  // El resumen se pide de nuevo al servidor (agrupado) cuando no se puede
+  // saber en el navegador: minutos de gente fuera de la página visible,
+  // reconexiones. Si falla, se queda el último bueno.
+  var resumenTimer = null;
+  function refrescarResumen() {
+    return fetch('/api/bitacora/resumen').then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) { resumen = j; resumenFallo = false; pintarResumen(); })
+      .catch(function () { if (!resumen || resumen.entradas == null) { resumenFallo = true; pintarResumen(); } });
+  }
+  function refrescarResumenLuego() {
+    clearTimeout(resumenTimer);
+    resumenTimer = setTimeout(refrescarResumen, 4000);
   }
 
   // ── En vivo: lo que llega se acomoda arriba y empuja lo demás hacia abajo.
@@ -197,9 +235,12 @@
       var def = TABLAS[it.tab];
       var k = def.clave(it.fila);
       var vista = it.tab === estado.tab && estado.pagina === 1;
+      if (vista && estado.cargando) return; // la carga en curso ya lo trae
       var i = estado.filas.findIndex(function (f) { return def.clave(f) === k; });
       if (i >= 0 && vista) {
-        estado.filas[i] = Object.assign({}, estado.filas[i], it.fila);
+        var cambio = Object.assign({}, it.fila);
+        if (cambio.sumar_pagado != null) { cambio.pagado_cents = (estado.filas[i].pagado_cents || 0) + cambio.sumar_pagado; delete cambio.sumar_pagado; }
+        estado.filas[i] = Object.assign({}, estado.filas[i], cambio);
         var tr = tbody.querySelector('tr[data-k="' + CSS.escape(k) + '"]');
         if (tr) { tr.innerHTML = def.fila(estado.filas[i]); tr.classList.remove('bt-toque'); void tr.offsetWidth; tr.classList.add('bt-toque'); }
         return;
@@ -214,7 +255,8 @@
       tbody.prepend(wrap.firstElementChild);
       while (estado.filas.length > POR_PAGINA) {
         estado.filas.pop();
-        var ult = tbody.lastElementChild;
+        var quedan = tbody.querySelectorAll('tr:not(.tx-leaving)');
+        var ult = quedan[quedan.length - 1];
         if (ult) { ult.classList.add('tx-leaving'); (function (u) { setTimeout(function () { u.remove(); }, 420); })(ult); }
       }
     });
@@ -234,22 +276,24 @@
       encolar('dinero', { id: 'vivo_' + m.at + '_' + Math.random().toString(36).slice(2, 8), type: tipo, created_at: m.at, nombre: m.nombre, email: m.email || '', room_slug: m.sala || '', pago_cents: m.monto_cents, te_toca_cents: m.cents, mensaje: m.mensaje || '' });
     } else if (m.type === 'entrada' && m.fila) {
       var f = m.fila;
-      var ya = estado.tab === 'entradas' && estado.filas.find(function (x) { return x.session_id === f.session_id && x.user_id === f.user_id; });
-      if (ya) {
+      // El servidor conserva la hora de la primera entrada: si es anterior a
+      // esta, ya había entrado (renovó la hora o volvió) y no es entrada nueva,
+      // aunque su fila no esté en la página visible.
+      var renovo = f.entro_at && f.ultimo_at && f.entro_at < f.ultimo_at;
+      if (renovo) {
         // Renovó la hora: se suma a lo que pagó, la fila no se repite.
-        encolar('entradas', Object.assign({}, ya, { pagado_cents: (ya.pagado_cents || 0) + (f.pagado_cents || 0) }), true);
+        encolar('entradas', { session_id: f.session_id, user_id: f.user_id, sumar_pagado: f.pagado_cents || 0 }, true);
       } else {
         resumen.entradas = (resumen.entradas || 0) + 1;
         encolar('entradas', Object.assign({ propinas_cents: 0 }, f));
       }
     } else if (m.type === 'minutos' && m.filas) {
+      // Las horas vistas del resumen las cuenta el servidor (incluye a quien no
+      // está en la página visible); aquí solo se mueve la fila si se ve.
       m.filas.forEach(function (x) {
-        var prev = estado.tab === 'entradas' && estado.filas.find(function (f) { return f.session_id === m.session_id && f.user_id === x.user_id; });
-        if (prev) {
-          resumen.segundos = (resumen.segundos || 0) + Math.max(0, x.segundos - (prev.segundos || 0));
-          encolar('entradas', Object.assign({}, prev, { segundos: x.segundos, medido: 1 }), true);
-        }
+        encolar('entradas', { session_id: m.session_id, user_id: x.user_id, segundos: x.segundos, medido: 1 }, true);
       });
+      refrescarResumenLuego();
     } else if (m.type === 'bloqueo' && m.fila) {
       resumen.bloqueados = Math.max(0, (resumen.bloqueados || 0) + (m.fila.quitado_at ? -1 : 1));
       var esta = estado.tab === 'bloqueados' && estado.filas.some(function (x) { return x.id === m.fila.id; });
@@ -257,12 +301,15 @@
     }
   }
 
-  var ws = null, latido = null;
+  var ws = null, latido = null, yaConecto = false;
   function conectar() {
     var proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(proto + '://' + location.host + '/api/wallet/vivo');
     ws.onopen = function () {
       document.getElementById('bt-vivo').hidden = false;
+      // Al volver la conexión: lo que pasó mientras estaba caída se trae del servidor.
+      if (yaConecto) { refrescarResumen(); cargar(estado.tab, estado.pagina); }
+      yaConecto = true;
       clearInterval(latido);
       latido = setInterval(function () { try { ws.send('ping'); } catch (e) {} }, 30000);
     };
@@ -318,8 +365,7 @@
       showToast('Bloqueo quitado. Queda el registro.');
     });
 
-    resumen = await fetch('/api/bitacora/resumen').then(function (r) { return r.json(); }).catch(function () { return {}; });
-    pintarResumen();
+    await refrescarResumen();
     await cargar(tabDeHash(), 1);
     conectar();
   }

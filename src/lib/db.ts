@@ -94,7 +94,8 @@ export async function debitarGastable(
   refId: string | null,
   idemKey: string
 ): Promise<boolean> {
-  if (amountCents <= 0) return false;
+  // Centavos enteros y positivos: un monto con fracción o negativo es un error de quien llama.
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return false;
   for (let intento = 0; intento < 2; intento++) {
     const u = await db.prepare("SELECT balance_cents, creator_balance_cents FROM users WHERE id = ?").bind(userId).first<{ balance_cents: number; creator_balance_cents: number }>();
     if (!u || gastable(u) < amountCents) return false;
@@ -131,6 +132,8 @@ export async function creditLedger(
   idemKey: string,
   balanceField: "balance_cents" | "creator_balance_cents" = "balance_cents"
 ): Promise<boolean> {
+  // Centavos enteros y nunca negativos: para quitar dinero está debitarGastable.
+  if (!Number.isSafeInteger(amountCents) || amountCents < 0) return false;
   // Una sola transacción, y la llave decide: si dos avisos del mismo pago
   // llegan al mismo tiempo (el webhook y la confirmación al volver de
   // Stripe), uno abona y el otro no hace nada. Nunca dos veces.

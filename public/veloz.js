@@ -76,6 +76,9 @@
   // ---- copias de /api: cada una se usa una sola vez (se pinta al instante)
   //      y, si ya tiene edad, se vuelve a pedir por detrás. ----
   var memoria = {};
+  // Generación: sube cada vez que se borran las copias (una escritura, un 401).
+  // Lo que se pidió antes y llega después ya no se guarda: traería el saldo de antes.
+  var generacion = 0, enCurso = {};
   function clave(path) { return "vrc:" + path; }
   function leer(path) {
     var raw = null;
@@ -100,6 +103,8 @@
       }
     } catch (e) {}
     memoria = {};
+    enCurso = {};
+    generacion++;
   }
 
   function rutaDe(url) {
@@ -115,11 +120,16 @@
     var c = leer(path);
     if (c && Date.now() - c.t < MAX_EDAD_MS) return Promise.resolve();
     if (sinSesion && CON_SESION.test(path)) return Promise.resolve();
-    return fetchReal(path, { credentials: "same-origin", priority: "low" }).then(function (r) {
-      if (r.status === 401) { sinSesion = true; return; }
+    // La misma URL ya va en camino: se espera esa, no se pide dos veces.
+    if (enCurso[path]) return enCurso[path];
+    var gen = generacion;
+    var p = fetchReal(path, { credentials: "same-origin", priority: "low" }).then(function (r) {
+      if (r.status === 401) { sinSesion = true; borrarTodo(); return; }
       if (!r.ok) return;
-      return r.json().then(function (j) { guardar(path, j, false); });
-    }).catch(function () {});
+      return r.json().then(function (j) { if (gen === generacion) guardar(path, j, false); });
+    }).catch(function () {}).then(function () { if (enCurso[path] === p) delete enCurso[path]; });
+    enCurso[path] = p;
+    return p;
   }
   function precargarDatos(pag) {
     var lista = DATOS[pag];
@@ -132,10 +142,12 @@
   }
 
   function revalidar(path, previo) {
+    var gen = generacion;
     fetchReal(path, { credentials: "same-origin" }).then(function (r) {
+      if (r.status === 401) { borrarTodo(); return null; }
       return r.ok ? r.json() : null;
     }).then(function (j) {
-      if (!j || JSON.stringify(j) === JSON.stringify(previo)) return;
+      if (!j || gen !== generacion || JSON.stringify(j) === JSON.stringify(previo)) return;
       guardar(path, j, true);
       // La página que escucha esto vuelve a pintar solo ese bloque; la
       // siguiente lectura ya sale de la copia verificada, sin otra petición.
@@ -148,8 +160,17 @@
     var url = typeof input === "string" ? input : esRequest ? input.url : String(input);
     var metodo = ((init && init.method) || (esRequest && input.method) || "GET").toUpperCase();
     var path = rutaDe(url);
+    // Cualquier escritura propia (/api, y también /auth: entrar, salir)
+    // invalida las copias: nada de la cuenta o el saldo de antes.
+    // Se borra antes y al terminar: lo leído a media escritura trae el saldo de antes.
+    if (path && metodo !== "GET" && metodo !== "HEAD") {
+      borrarTodo();
+      return fetchReal(input, init).then(function (r) { borrarTodo(); return r; }, function (e) { borrarTodo(); throw e; });
+    }
     if (!esApi(path)) return fetchReal(input, init);
-    if (metodo !== "GET") { borrarTodo(); return fetchReal(input, init); }
+    // Quien pide explícitamente datos frescos (o ya canceló) va a la red.
+    var modo = (init && init.cache) || (esRequest && input.cache);
+    if (modo === "no-store" || modo === "reload" || modo === "no-cache" || (init && init.signal && init.signal.aborted)) return fetchReal(input, init);
     var c = leer(path);
     if (!c) return fetchReal(input, init);
     borrar(path);

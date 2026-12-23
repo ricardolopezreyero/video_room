@@ -12,6 +12,10 @@
   const S = Object.assign({ nombre: "", tema: "", cuando: "", fecha: "", modoCuando: "fecha", tzBase: "", tzOtros: [], conNombre: true, conQR: true, conFoto: true, foto2: "", f1: null, f2: null, c1: M.C1, c2: M.C2, medir: true, estilo: "original", musica: "auto", red: "todo", carpeta: "todo", camp: "" }, (() => { try { return JSON.parse(localStorage.getItem(LLAVE) || "{}"); } catch { return {}; } })());
   // Si las fotos no caben en la memoria del navegador, se guarda todo lo demás y de las fotos solo el recorte.
   const guardar = () => { try { localStorage.setItem(LLAVE, JSON.stringify(S)); } catch { try { localStorage.setItem(LLAVE, JSON.stringify(Object.assign({}, S, { f1: S.f1 ? Object.assign({}, S.f1, { src: "" }) : null, f2: S.f2 ? Object.assign({}, S.f2, { src: "" }) : null }))); } catch { try { localStorage.setItem(LLAVE, JSON.stringify(Object.assign({}, S, { f1: null, f2: null, foto2: "" }))); } catch {} } } };
+  // Cada tecla no reescribe todo (fotos incluidas): se junta y se guarda al momento de salir de la página.
+  let tGuardar = 0;
+  const guardarPronto = () => { clearTimeout(tGuardar); tGuardar = setTimeout(() => { tGuardar = 0; guardar(); }, 400); };
+  window.addEventListener("pagehide", () => { if (tGuardar) { clearTimeout(tGuardar); tGuardar = 0; guardar(); } });
   // foto1 = la principal (la que adjuntas y acomodas; si no, la de tu cuenta de Google); foto2 = la otra, opcional. Máximo dos.
   // De cada una se guarda el original (S.f1.src), su encuadre (x, y, z) y el recorte ya hecho (S.f1.recorte).
   let me = null, room = null, foto1 = null, foto2 = null, nombreTocado = !!S.nombre;
@@ -79,17 +83,20 @@
   function escribir(str, red, vr) {
     const tema = S.tema.trim(), nombre = S.nombre.trim(), d = datos(red), ag = agenda();
     const cuandoTxt = ag ? `${ag.larga}, ${ag.hora}${ag.horarios.length > 1 ? ` (hora de ${ag.base.c})` : ""}` : (S.modoCuando === "texto" && S.cuando.trim()) || "Hoy";
-    return String(str)
-      .replace(/\{horariosLinea\}/g, ag && ag.horarios.length > 1 ? `\n\n🌎 ${ag.horarios.map((h) => `${h.pais} ${h.hora}${notaDe(h)}`).join(" · ")}` : "")
-      .replace(/\{horariosLista\}/g, ag ? `📅 ${ag.conAnio}\n${ag.horarios.map((h) => `• ${h.pais}: ${h.hora}${notaDe(h)}`).join("\n")}` : `• ${cuandoTxt}`)
-      .replace(/\{link\}/g, linkPara(red, vr))
-      .replace(/\{linkLimpio\}/g, personal() && !vr ? `${HOST}/${room.slug}` : HOST)
-      .replace(/\{precio\}/g, d.precio)
-      .replace(/\{cuando\}/g, cuandoTxt)
-      .replace(/\{temaDe\}/g, tema ? `: ${tema}` : "")
-      .replace(/\{temaO\}/g, tema || "En vivo conmigo")
-      .replace(/\{nombreO\}/g, nombre || "En vivo")
-      .replace(/\{nombre\}/g, nombre);
+    // Una sola pasada y valores literales: un «$&» o un «{link}» escrito en el nombre o el tema sale tal cual.
+    const v = {
+      horariosLinea: () => (ag && ag.horarios.length > 1 ? `\n\n🌎 ${ag.horarios.map((h) => `${h.pais} ${h.hora}${notaDe(h)}`).join(" · ")}` : ""),
+      horariosLista: () => (ag ? `📅 ${ag.conAnio}\n${ag.horarios.map((h) => `• ${h.pais}: ${h.hora}${notaDe(h)}`).join("\n")}` : `• ${cuandoTxt}`),
+      link: () => linkPara(red, vr),
+      linkLimpio: () => (personal() && !vr ? `${HOST}/${room.slug}` : HOST),
+      precio: () => d.precio,
+      cuando: () => cuandoTxt,
+      temaDe: () => (tema ? `: ${tema}` : ""),
+      temaO: () => tema || "En vivo conmigo",
+      nombreO: () => nombre || "En vivo",
+      nombre: () => nombre,
+    };
+    return String(str).replace(/\{(horariosLinea|horariosLista|link|linkLimpio|precio|cuando|temaDe|temaO|nombreO|nombre)\}/g, (_, k) => v[k]());
   }
   const redVista = () => S.red;
   const redDe = (pieza) => (redVista() !== "todo" && S.red !== "textos" ? S.red : pieza.redes[0]);
@@ -104,7 +111,7 @@
     M.pintarEn(cv, fig._pieza, datos(redDe(fig._pieza)), Math.min(fig._pieza.w || 9999, Math.round(w * Math.min(2, window.devicePixelRatio || 1))));
     fig._sucio = false;
   }
-  function cambio() { ultimoVideo = {}; guardar(); pintarZonas(); if (firmaFaltas() !== firmaPintada) construir(); else repintar(); }
+  function cambio() { ultimoVideo = {}; guardarPronto(); pintarZonas(); if (firmaFaltas() !== firmaPintada) construir(); else repintar(); }
   let tRep = 0;
   function repintar() { clearTimeout(tRep); tRep = setTimeout(() => { document.querySelectorAll(".mat-pieza").forEach((f) => { f._sucio = true; }); visibles.forEach((f) => pintarTarjeta(f)); pintarTextos(); if (!$("mat-visor").hidden) pintarVisor(); }, 120); }
   /** Hay piezas que piden algo para tener sentido: los horarios piden fecha; la foto de perfil, una foto. */
@@ -274,7 +281,7 @@
   $("audio-propio").onchange = async (e) => {
     const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
     try { await V.ponerPropia(f); S.musica = "propia"; ultimoVideo = {}; toast("Tu audio quedó puesto. Se usa desde el principio."); pintarVisor(); }
-    catch { toast("No se pudo leer ese audio. Prueba con MP3 o M4A."); }
+    catch (err) { toast(err && err.message === "audio_grande" ? "Ese audio pesa más de 100 MB. Usa un fragmento más corto." : "No se pudo leer ese audio. Prueba con MP3 o M4A."); }
   };
   const firmaVideo = (p, conAudio) => p.id + "|" + (conAudio ? musicaElegida(p) : "limpio") + "|" + JSON.stringify(Object.assign({}, S, { musica: "" })) + "|" + (room ? room.slug : "") + "|" + (V.audioPropio() ? V.audioPropio().nombre : "") + "|" + redDe(p) + "|" + fotosActivas().length;
   const fallaVideo = (e) => (e && e.message === "audio_bloqueado" ? "El navegador no soltó el audio. Toca otra vez." : e && e.message === "sin_grabadora" ? "Este navegador no puede hacer video." : e && e.message === "no_bajo_la_musica" ? "No bajó la música. Revisa tu conexión." : "No se pudo hacer el video. Intenta de nuevo.");
@@ -332,22 +339,26 @@
     const piezas = piezasDeVista().filter((p) => M.conVideo(p) && !leFalta(p)), original = boton.textContent;
     if (enLote || grabando) return; if (!piezas.length) return toast("En esta vista no hay piezas que se hagan video.");
     if (!V.puedeHacer()) return toast("Este navegador no puede hacer video. Usa Chrome, Edge o Safari actualizados.");
-    const rapido = await V.puedeCodificar(conAudio);
-    if (!rapido && !confirm(`Este navegador graba en tiempo real: ${piezas.length} videos tardan unos ${Math.ceil((piezas.length * 8) / 60)} minutos y no puedes cambiar de pestaña. ¿Seguir?`)) return;
-    enLote = true; grabando = true; detener(); document.querySelectorAll("[data-lote]").forEach((b) => (b.disabled = true));
+    // El candado se pone antes de la primera espera: un segundo toque no arranca otro lote.
+    enLote = true; document.querySelectorAll("[data-lote]").forEach((b) => (b.disabled = true));
+    let rapido = false; try { rapido = await V.puedeCodificar(conAudio); } catch {}
+    if (!rapido && !confirm(`Este navegador graba en tiempo real: ${piezas.length} videos tardan unos ${Math.ceil((piezas.length * 8) / 60)} minutos y no puedes cambiar de pestaña. ¿Seguir?`)) { enLote = false; document.querySelectorAll("[data-lote]").forEach((b) => (b.disabled = false)); return; }
+    grabando = true; detener();
+    // Lo de cada pieza se fija al empezar: si se mueve algo a medio lote, el zip no sale mezclado.
+    const lote = piezas.map((p) => ({ p, d: datos(redDe(p)), musica: conAudio ? musicaElegida(p) : "", nombre: nombreVideo(p, "ext", conAudio), texto: captionDe(p) }));
     const archivos = [], redTxt = [S.carpeta === "campanas" ? (S.camp ? "campana-" + S.camp : "campanas") : S.carpeta === "tuyos" ? "personalizados" : S.carpeta === "marca" ? "video-room" : "todo", S.red === "todo" ? "" : S.red].filter(Boolean).join("-"); let fallas = 0;
     try {
       for (let i = 0; i < piezas.length; i++) {
-        const p = piezas[i], F = C.FORMATOS[p.f];
+        const { p, d, musica, nombre } = lote[i], F = C.FORMATOS[p.f];
         try {
-          const v = await V.hacer(null, p, datos(redDe(p)), { musica: conAudio ? musicaElegida(p) : "", alAvance: (x) => { boton.textContent = `Video ${i + 1} de ${piezas.length} · ${Math.round(x * 100)} %`; } });
-          archivos.push({ nombre: `${F.n.replace(/[:/]/g, "-")}/${nombreVideo(p, v.ext, conAudio)}`, datos: new Uint8Array(await v.blob.arrayBuffer()) });
+          const v = await V.hacer(null, p, d, { musica, alAvance: (x) => { boton.textContent = `Video ${i + 1} de ${piezas.length} · ${Math.round(x * 100)} %`; } });
+          archivos.push({ nombre: `${F.n.replace(/[:/]/g, "-")}/${nombre.replace(/\.ext$/, "." + v.ext)}`, datos: new Uint8Array(await v.blob.arrayBuffer()) });
         } catch (e) { fallas++; console.warn("video", p.id, e); }
         await new Promise((r) => setTimeout(r, 0));
       }
       if (!archivos.length) throw new Error("ninguno");
       const lineas = ["VIDEOS PARA PUBLICAR · VEME.LA", conAudio ? "Con música de la casa." : "Sin audio: limpios, para ponerles el sonido que quieras.", "", "── Texto sugerido para cada video ──", ""];
-      for (const p of piezas) lineas.push(`[${p.id}] ${p.n}`, captionDe(p), "");
+      for (const x of lote) lineas.push(`[${x.p.id}] ${x.p.n}`, x.texto, "");
       archivos.push({ nombre: "Textos para publicar.txt", datos: new TextEncoder().encode(lineas.join("\r\n")) });
       descargar(armarZip(archivos), `veme.la-Videos-${conAudio ? "con-musica" : "sin-audio"}-${redTxt}${personal() ? "-" + room.slug : ""}.zip`);
       toast(`Listo: ${archivos.length - 1} videos ${conAudio ? "con música" : "sin audio"} y sus textos, en un zip.${fallas ? ` ${fallas} no salieron.` : ""}`, 4500);
@@ -360,19 +371,22 @@
   $("mat-zip").onclick = async () => {
     const b = $("mat-zip"), piezas = piezasDeVista(), original = b.textContent; if (!piezas.length || b.disabled) return;
     b.disabled = true; const archivos = [], redTxt = [S.carpeta === "campanas" ? (S.camp ? "campana-" + S.camp : "campanas") : S.carpeta === "tuyos" ? "personalizados" : S.carpeta === "marca" ? "video-room" : "todo", S.red === "todo" ? "" : S.red].filter(Boolean).join("-");
+    // Todo se fija al empezar (datos, nombres y textos): lo que se mueva a medio zip ya no se mezcla.
+    const lote = piezas.map((p) => ({ p, d: datos(redDe(p)), nombre: nombreArchivo(p, "png"), texto: captionDe(p) }));
+    const lineas = ["MATERIALES PARA COMPARTIR · VEME.LA", "", "── Texto sugerido para cada imagen ──", ""];
+    for (const x of lote) lineas.push(`[${x.p.id}] ${x.p.n}`, x.texto, "");
+    lineas.push("── Más textos para copiar ──", "");
+    for (const g of textosDeVista()) { lineas.push(`▸ ${g.grupo}`, ""); for (const it of g.items) lineas.push(`· ${it.t}`, escribir(it.x, g.red === "todas" ? redVista() : g.red, /veme.la/.test(it.t)), ""); }
+    const nombreZip = `veme.la-Materiales-${redTxt}${personal() ? "-" + room.slug : ""}.zip`;
     try {
-      for (let i = 0; i < piezas.length; i++) {
-        b.textContent = `Preparando ${i + 1} de ${piezas.length}…`;
-        const p = piezas[i], F = C.FORMATOS[p.f], blob = await M.aBlob(p, datos(redDe(p)), "png");
-        archivos.push({ nombre: `${F.n.replace(/[:/]/g, "-")}/${nombreArchivo(p, "png")}`, datos: new Uint8Array(await blob.arrayBuffer()) });
+      for (let i = 0; i < lote.length; i++) {
+        b.textContent = `Preparando ${i + 1} de ${lote.length}…`;
+        const { p, d, nombre } = lote[i], F = C.FORMATOS[p.f], blob = await M.aBlob(p, d, "png");
+        archivos.push({ nombre: `${F.n.replace(/[:/]/g, "-")}/${nombre}`, datos: new Uint8Array(await blob.arrayBuffer()) });
         await new Promise((r) => setTimeout(r, 0));
       }
-      const lineas = ["MATERIALES PARA COMPARTIR · VEME.LA", "", "── Texto sugerido para cada imagen ──", ""];
-      for (const p of piezas) lineas.push(`[${p.id}] ${p.n}`, captionDe(p), "");
-      lineas.push("── Más textos para copiar ──", "");
-      for (const g of textosDeVista()) { lineas.push(`▸ ${g.grupo}`, ""); for (const it of g.items) lineas.push(`· ${it.t}`, escribir(it.x, g.red === "todas" ? redVista() : g.red, /veme.la/.test(it.t)), ""); }
       archivos.push({ nombre: "Textos para publicar.txt", datos: new TextEncoder().encode(lineas.join("\r\n")) });
-      descargar(armarZip(archivos), `veme.la-Materiales-${redTxt}${personal() ? "-" + room.slug : ""}.zip`);
+      descargar(armarZip(archivos), nombreZip);
       toast(`Listo: ${piezas.length} imágenes y los textos, en un zip.`, 3500);
     } catch (e) { toast("No se pudo armar el zip. Descarga las piezas una por una."); }
     b.textContent = original; b.disabled = false;
@@ -403,7 +417,11 @@
   const aDataURL = (im) => { const cv = document.createElement("canvas"); cv.width = im.naturalWidth || im.width; cv.height = im.naturalHeight || im.height; cv.getContext("2d").drawImage(im, 0, 0); return cv.toDataURL("image/jpeg", 0.92); };
   let fotoGoogle = null; // la de la cuenta, por si quiere volver a ella
   // La foto principal también se guarda en su cuenta, para que le salga en cualquier aparato.
-  const subirFoto = async (recorte) => { try { const b = await (await fetch(recorte)).blob(); const r = await fetch("/api/wallet/foto", { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: b }); return r.ok; } catch { return false; } };
+  // Guardar y quitar van en fila: un «quitar» rápido nunca llega antes que el «guardar» anterior.
+  let colaFoto = Promise.resolve();
+  const enFila = (fn) => (colaFoto = colaFoto.then(fn, fn));
+  const subirFoto = (recorte) => enFila(async () => { try { const b = await (await fetch(recorte)).blob(); const r = await fetch("/api/wallet/foto", { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: b }); return r.ok; } catch { return false; } });
+  const borrarFoto = () => enFila(async () => { try { const r = await fetch("/api/wallet/foto", { method: "DELETE" }); if (!r.ok) throw new Error(); } catch { toast("Se quitó en este aparato, pero no en tu cuenta. Intenta de nuevo.", 3600); } });
   async function editarFoto(cual) {
     const E = window.FotoEditor; if (!E) return toast("El editor de fotos no cargó. Recarga la página.");
     const guardada = cual === 1 ? S.f1 : S.f2, actual = cual === 1 ? foto1 : foto2;
@@ -419,15 +437,15 @@
       else { S.f2 = f; S.foto2 = ""; foto2 = im; }
       pintarYo(); cambio(); toast(cual === 1 ? "Listo: tu foto quedó acomodada en todos los diseños." : foto1 && S.conFoto ? "Listo: salen las dos fotos." : "Foto agregada.", 3200);
     } else if (r.accion === "quitar") {
-      if (cual === 1) { S.f1 = null; foto1 = fotoGoogle; fetch("/api/wallet/foto", { method: "DELETE" }).catch(() => {}); toast(fotoGoogle ? "Quitada. Vuelve la foto de tu cuenta." : "Foto quitada."); }
+      if (cual === 1) { S.f1 = null; foto1 = fotoGoogle; borrarFoto(); toast(fotoGoogle ? "Quitada. Vuelve la foto de tu cuenta." : "Foto quitada."); }
       else { S.f2 = null; S.foto2 = ""; foto2 = null; toast("Foto quitada."); }
       pintarYo(); cambio();
-    } else if (r.accion === "google") { S.f1 = null; foto1 = fotoGoogle; S.conFoto = true; fetch("/api/wallet/foto", { method: "DELETE" }).catch(() => {}); pintarYo(); cambio(); toast("Vuelve la foto de tu cuenta."); }
+    } else if (r.accion === "google") { S.f1 = null; foto1 = fotoGoogle; S.conFoto = true; borrarFoto(); pintarYo(); cambio(); toast("Vuelve la foto de tu cuenta."); }
     else if (r.accion === "apagar") { S.conFoto = !S.conFoto; pintarYo(); cambio(); toast(S.conFoto ? "Tu foto vuelve a salir en los diseños." : "Tu foto ya no sale en los diseños."); }
   }
   function pintarCuando() {
     const conFecha = S.modoCuando === "fecha";
-    $("mat-modo").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.m === S.modoCuando));
+    $("mat-modo").querySelectorAll("button").forEach((b) => { const si = b.dataset.m === S.modoCuando; b.classList.toggle("on", si); b.setAttribute("aria-pressed", String(si)); });
     $("mat-fecha-fila").hidden = !conFecha; $("mat-cuando").hidden = conFecha; $("mat-horarios").hidden = !conFecha;
     $("mat-fecha").value = S.fecha || ""; $("mat-fecha-x").hidden = !S.fecha;
   }
@@ -452,7 +470,9 @@
     campo("mat-nombre", "nombre"); campo("mat-tema", "tema"); campo("mat-cuando", "cuando");
     const palanca = (id, llave) => { const el = $(id), sw = el.closest(".switch"); el.checked = !!S[llave]; sw.classList.toggle("on", el.checked); el.onchange = () => { S[llave] = el.checked; sw.classList.toggle("on", el.checked); cambio(); }; };
     palanca("mat-con-nombre", "conNombre"); palanca("mat-con-qr", "conQR"); palanca("mat-medir", "medir");
-    $("mat-estilos").querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.e === S.estilo); b.onclick = () => { S.estilo = b.dataset.e; $("mat-estilos").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); cambio(); }; });
+    const marcarEstilo = () => $("mat-estilos").querySelectorAll("button").forEach((x) => { const si = x.dataset.e === S.estilo; x.classList.toggle("on", si); x.setAttribute("aria-pressed", String(si)); });
+    marcarEstilo();
+    $("mat-estilos").querySelectorAll("button").forEach((b) => { b.onclick = () => { S.estilo = b.dataset.e; marcarEstilo(); cambio(); }; });
     $("mat-modo").querySelectorAll("button").forEach((b) => (b.onclick = () => { S.modoCuando = b.dataset.m; pintarCuando(); cambio(); }));
     $("mat-fecha").oninput = () => { S.fecha = $("mat-fecha").value; $("mat-fecha-x").hidden = !S.fecha; cambio(); };
     $("mat-fecha-x").onclick = () => { S.fecha = ""; pintarCuando(); cambio(); };
@@ -461,15 +481,25 @@
     $("mat-c-reset").onclick = () => { S.c1 = M.C1; S.c2 = M.C2; pintarColores(); cambio(); toast("De vuelta a los colores de veme.la."); };
     pintarCuando(); pintarZonas(); pintarColores();
   }
-  async function cargarSesion() {
+  // Las fotos y el nombre guardados en este navegador son de una cuenta (S.dueno). Solo se muestran
+  // cuando esa misma cuenta tiene la sesión abierta; si entra otra, se borran; sin sesión, no se ven.
+  const fotosGuardadas = async () => {
     if (S.f2 && S.f2.recorte) { try { foto2 = await cargarImagen(S.f2.recorte); } catch { S.f2 = null; } }
     else if (S.foto2) { try { foto2 = await cargarImagen(S.foto2); S.f2 = { src: "", x: 0, y: 0, z: 1, recorte: S.foto2 }; S.foto2 = ""; } catch { S.foto2 = ""; } } // la que ya tenía de antes
     if (S.f1 && S.f1.recorte) { try { foto1 = await cargarImagen(S.f1.recorte); } catch { S.f1 = null; } }
+  };
+  const sinDueno = () => { if (!S.dueno) return; S.nombre = ""; nombreTocado = false; $("mat-nombre").value = ""; };
+  async function cargarSesion() {
+    if (!S.dueno) await fotosGuardadas(); // lo guardado antes de que hubiera dueño: se queda como estaba
     try {
-      const r = await fetch("/api/wallet/me"); if (!r.ok) return;
+      const r = await fetch("/api/wallet/me"); if (!r.ok) return sinDueno();
       me = await r.json();
       const rr = await fetch("/api/rooms/mine"); if (rr.ok) room = await rr.json();
-      else if (rr.status === 401) { me = null; return; } // la sesión ya no vale (lo de «me» venía de la memoria rápida)
+      else if (rr.status === 401) { me = null; return sinDueno(); } // la sesión ya no vale (lo de «me» venía de la memoria rápida)
+      const yo = String(me.id || "");
+      if (S.dueno && yo && S.dueno !== yo) { S.f1 = null; S.f2 = null; S.foto2 = ""; foto1 = null; foto2 = null; S.nombre = ""; nombreTocado = false; $("mat-nombre").value = ""; }
+      else if (S.dueno && yo) await fotosGuardadas();
+      if (yo) S.dueno = yo;
       if (!nombreTocado && me.name) { S.nombre = me.name; $("mat-nombre").value = me.name; }
       if (me.avatar_url) { try { const b = await (await fetch("/api/wallet/avatar")).blob(); if (b.size > 200) fotoGoogle = await cargarImagen(URL.createObjectURL(b)); } catch {} }
       if (!foto1) {

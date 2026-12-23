@@ -33,8 +33,11 @@ export async function indicadoresGtm(env: Env, fresco = false): Promise<Indicado
   const inicio = (k: number) => Math.floor(Date.UTC(Y, Mo - k, 1) / 1000) + CDMX;
   const desde = inicio(5), inicioMes = inicio(0);
   const clave = (k: number) => { const x = new Date(Date.UTC(Y, Mo - k, 1)); return `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, "0")}`; };
-  const todos = <T>(sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).all<T>().then((r) => r.results).catch((err) => { console.error("indicador", err); return [] as T[]; });
-  const uno = <T>(sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).first<T>().catch((err) => { console.error("indicador", err); return null; });
+  // Si una consulta falla se pinta en ceros, pero no se guarda: lo
+  // incompleto no se le sirve a los demás como si fuera el dato.
+  let incompleto = false;
+  const todos = <T>(sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).all<T>().then((r) => r.results).catch((err) => { console.error("indicador", err); incompleto = true; return [] as T[]; });
+  const uno = <T>(sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).first<T>().catch((err) => { console.error("indicador", err); incompleto = true; return null; });
 
   const [pases, memb, pagan, envios, libro, ses, salas, usuarios, emb, siete, treinta, peso, e2c, fuentes, top] = await Promise.all([
     todos<{ m: string; g: number; casa: number; n: number; ses: number }>(`SELECT ${M("purchased_at")} m, SUM(amount_cents) g, SUM(amount_cents - creator_cents) casa, COUNT(*) n, COUNT(DISTINCT session_id) ses FROM passes WHERE purchased_at >= ? AND amount_cents > 0 GROUP BY m`, desde),
@@ -78,6 +81,6 @@ export async function indicadoresGtm(env: Env, fresco = false): Promise<Indicado
     fuentes: fuentes.map((x) => ({ fuente: x.f, total: x.n, mes: x.mes, cobran: x.cobran })),
     top: top.map((x) => ({ slug: x.slug, titulo: x.title, puerta_cents: x.g, entradas: x.n, sesiones: x.ses })),
   };
-  cache = { at: ahoraMs, v };
+  if (!incompleto) cache = { at: ahoraMs, v };
   return v;
 }

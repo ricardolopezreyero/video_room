@@ -62,15 +62,19 @@ export async function mandarInvitacion(
     ));
   }
   const conCorreo = gente.filter((g) => quiereDeFila(g.correos, "salas_que_sigo"));
-  const correos = await Promise.all(conCorreo.map(async (g) => {
-    const unsubscribeUrl = `${env.APP_URL}/unsubscribe?token=${await signUnsubscribeToken(env.SESSION_SECRET, g.id, room.id)}`;
-    const m = invitacionVivoEmail({ appUrl: env.APP_URL, numero, creatorName: creador.name, creatorAvatar: creador.avatar_url, roomTitle: room.title, roomUrl, fotoUrl, unsubscribeUrl });
-    return { to: g.email, ...m, unsubscribeUrl };
-  }));
-  // Lotes de 100 (el máximo de Resend por llamada).
-  for (let i = 0; i < correos.length; i += 100) await sendEmails(env.RESEND_API_KEY, correos.slice(i, i + 100));
-  await env.DB.prepare("UPDATE invitaciones_vivo SET enviados = ? WHERE session_id = ? AND numero = ?").bind(correos.length, session.id, numero).run();
-  return correos.length;
+  // Lotes de 100 (el máximo de Resend por llamada). Cada lote se arma justo
+  // antes de mandarse: con audiencias grandes no se tienen todos los correos
+  // en memoria a la vez.
+  for (let i = 0; i < conCorreo.length; i += 100) {
+    const lote = await Promise.all(conCorreo.slice(i, i + 100).map(async (g) => {
+      const unsubscribeUrl = `${env.APP_URL}/unsubscribe?token=${await signUnsubscribeToken(env.SESSION_SECRET, g.id, room.id)}`;
+      const m = invitacionVivoEmail({ appUrl: env.APP_URL, numero, creatorName: creador.name, creatorAvatar: creador.avatar_url, roomTitle: room.title, roomUrl, fotoUrl, unsubscribeUrl });
+      return { to: g.email, ...m, unsubscribeUrl };
+    }));
+    await sendEmails(env.RESEND_API_KEY, lote);
+  }
+  await env.DB.prepare("UPDATE invitaciones_vivo SET enviados = ? WHERE session_id = ? AND numero = ?").bind(conCorreo.length, session.id, numero).run();
+  return conCorreo.length;
 }
 
 /** Foto (JPEG en data URL) → R2. Devuelve la URL pública o null. */

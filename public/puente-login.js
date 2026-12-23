@@ -18,7 +18,7 @@
   var params = new URLSearchParams(location.search);
   var esHome = location.pathname === "/";
   var tieneVr = function () { return /(?:^|; )vr_ok=1/.test(document.cookie); };
-  var ocupado = false;
+  var ocupado = false, intentosSalir = 0;
 
   function alMonedero(nuevo) {
     location.replace(nuevo ? "/app/bienvenida" : "/app/monedero");
@@ -43,9 +43,12 @@
     }
     if (!pase && salio && tieneVr()) {
       ocupado = true;
-      salio = false;
-      try { await fetch("/auth/salir", { method: "POST" }); } catch (e) {}
-      location.reload();
+      var cerro = false;
+      try { cerro = (await fetch("/auth/salir", { method: "POST" })).ok; } catch (e) {}
+      if (cerro) { salio = false; location.reload(); return; }
+      // No se pudo cerrar (sin red, error): no se finge cerrada; se reintenta.
+      ocupado = false;
+      if (++intentosSalir < 5) setTimeout(sincronizar, 3000);
       return;
     }
     if (pase && tieneVr() && esHome && !params.has("ver")) alMonedero(false);

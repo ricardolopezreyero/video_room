@@ -20,28 +20,46 @@ export async function endLiveSession(
   opts: { summary?: { earned_cents: number; peak_viewers: number; hearts: number; comments?: number } } = {}
 ): Promise<{ earned_cents: number; peak_viewers: number; hearts: number; new_relics?: { code: string; name: string; icon: string }[] }> {
   const endedAt = Math.floor(Date.now() / 1000);
-  await env.DB.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ?").bind(endedAt, session.id).run();
-
-  const deleteComments = env.DB.prepare("DELETE FROM comments WHERE session_id = ?").bind(session.id).run();
-  if (waitUntil) waitUntil(deleteComments);
-  else await deleteComments;
+  // Solo una ejecución cierra cada sesión: el botón «Terminar», la limpieza
+  // automática y el cierre por ausencia pueden coincidir. Quien no logra la
+  // transición live → ended no repite nada (ni el /stop del Durable Object,
+  // que ya devolvería ceros, ni el correo ni el webhook): devuelve lo guardado.
+  const claim = await env.DB.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ? AND status = 'live'").bind(endedAt, session.id).run();
+  if (!claim.meta.changes) {
+    const guardada = await env.DB.prepare("SELECT earned_cents, peak_viewers, hearts FROM sessions WHERE id = ?")
+      .bind(session.id).first<{ earned_cents: number | null; peak_viewers: number | null; hearts: number | null }>();
+    return { earned_cents: guardada?.earned_cents ?? 0, peak_viewers: guardada?.peak_viewers ?? 0, hearts: guardada?.hearts ?? 0, new_relics: [] };
+  }
 
   // Si el cierre lo pidió el propio Durable Object (creador ausente), el
   // resumen ya viene calculado y no hay que volver a llamarlo.
   let summary = opts.summary;
   if (!summary) {
-    const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(room.id));
-    const res = await stub.fetch("https://do/stop", { method: "POST" });
-    summary = await res.json<{ earned_cents: number; peak_viewers: number; hearts: number; comments?: number }>();
+    try {
+      const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(room.id));
+      const res = await stub.fetch(`https://do/stop?session=${encodeURIComponent(session.id)}`, { method: "POST" });
+      if (!res.ok) throw new Error(`do/stop ${res.status}`);
+      summary = await res.json<{ earned_cents: number; peak_viewers: number; hearts: number; comments?: number }>();
+    } catch (err) {
+      // El Durable Object no pudo cerrar: la sesión vuelve a quedar en vivo
+      // para que el cierre se pueda reintentar (el botón o el cron), en vez de
+      // quedar «terminada» sin resumen ni avisos.
+      await env.DB.prepare("UPDATE sessions SET status = 'live', ended_at = NULL WHERE id = ? AND status = 'ended' AND ended_at = ?").bind(session.id, endedAt).run().catch(() => {});
+      throw err;
+    }
   }
-  // El conteo de comentarios sobrevive al borrado de los comentarios.
-  await env.DB.prepare("UPDATE sessions SET comments_count = ? WHERE id = ?").bind(summary.comments ?? 0, session.id).run().catch(() => {});
+
+  const deleteComments = env.DB.prepare("DELETE FROM comments WHERE session_id = ?").bind(session.id).run();
+  if (waitUntil) waitUntil(deleteComments);
+  else await deleteComments;
 
   // El resumen queda en la sesión: alimenta reliquias (Sala llena, Maratón…)
-  // y la API de sesiones. Luego se revisa qué hitos se ganaron con esta
+  // y la API de sesiones. El conteo de comentarios sobrevive al borrado de
+  // los comentarios. Luego se revisa qué hitos se ganaron con esta
   // transmisión, para enseñarlos en el correo y en pantalla.
-  await env.DB.prepare("UPDATE sessions SET peak_viewers = ?, earned_cents = ?, hearts = ? WHERE id = ?")
-    .bind(summary.peak_viewers, summary.earned_cents, summary.hearts, session.id).run().catch(() => {});
+  await env.DB.prepare("UPDATE sessions SET peak_viewers = ?, earned_cents = ?, hearts = ?, comments_count = ? WHERE id = ?")
+    .bind(summary.peak_viewers, summary.earned_cents, summary.hearts, summary.comments ?? 0, session.id).run()
+    .catch((err) => console.error("resumen de la sesión", session.id, err));
   const newRelics = await evaluateRelics(env, room.owner_id, { sessionId: session.id });
   const status = await statusFor(env, room.owner_id).catch(() => null);
 

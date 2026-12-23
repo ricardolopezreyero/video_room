@@ -1,20 +1,21 @@
 import { Hono } from "hono";
-import { currentUser } from "../lib/current-user";
+import { currentUser, sessionUid } from "../lib/current-user";
 import type { Env } from "../env";
 import { isBlocked, type Room, type Session } from "../lib/db";
 import { afterResponse } from "../lib/segundo-plano";
 
 export const calls = new Hono<{ Bindings: Env }>();
 
-import { callsUrl, callsHeaders } from "../lib/calls-api";
+import { callsUrl, callsHeaders, cerrarSesionSfu } from "../lib/calls-api";
 
 /** Anota la sesión del SFU con su dueño (ver durable/puerta-sala.ts): así se
  *  le puede cortar al bloquearlo, al vencerse su hora o al abrir otro aparato. */
-async function anotarVista(stub: DurableObjectStub, room: Room, uid: string, sfu: string, mids: (string | undefined)[], tipo: "principal" | "invitado"): Promise<void> {
-  await stub.fetch("https://do/vista-registrar", {
+async function anotarVista(stub: DurableObjectStub, room: Room, uid: string, sfu: string, mids: (string | undefined)[], tipo: "principal" | "invitado"): Promise<boolean> {
+  const res = await stub.fetch("https://do/vista-registrar", {
     method: "POST",
     body: JSON.stringify({ uid, room_id: room.id, owner_id: room.owner_id, sfu, mids: mids.filter(Boolean), tipo }),
-  });
+  }).catch(() => null);
+  return !!res?.ok;
 }
 
 /** Solo quien abrió una sesión del SFU puede renegociarla o cambiarle la capa. */
@@ -68,6 +69,9 @@ calls.post("/api/rooms/:slug/subscribe", async (c) => {
   // son tres rondas en paralelo. La sesión del espectador en Calls se pide
   // desde el primer instante, porque no depende de nada de lo demás.
   const slug = c.req.param("slug");
+  // Sin cookie de sesión válida (solo la firma, sin tocar la base) no se le
+  // pide nada al SFU: nadie anónimo abre sesiones de Calls a nombre de la casa.
+  if (!(await sessionUid(c))) return c.json({ error: "no_session" }, 401);
   const viewerSessionP: Promise<string | Error> = newCallsSession(c.env).catch((err: unknown) => (err instanceof Error ? err : new Error(String(err))));
   const [user, room, body] = await Promise.all([
     currentUser(c),
@@ -160,7 +164,12 @@ calls.post("/api/rooms/:slug/subscribe", async (c) => {
   }>();
   const videoMid = json.tracks?.find((t) => t.trackName === "video" && t.mid)?.mid ?? null;
   // Una cuenta, un aparato: si ya veía desde otro, aquel se corta en el SFU.
-  await anotarVista(stub, room, user.id, viewerSessionId, (json.tracks ?? []).map((t) => t.mid), "principal");
+  const mids = (json.tracks ?? []).map((t) => t.mid);
+  if (!(await anotarVista(stub, room, user.id, viewerSessionId, mids, "principal"))) {
+    // Sin anotar no se le podría cortar (bloqueo, hora vencida): no se entrega.
+    await cerrarSesionSfu(c.env, viewerSessionId, mids.filter((m): m is string => !!m));
+    return c.json({ error: "calls_error", detail: "vista_sin_registrar" }, 502);
+  }
 
   return c.json({
     viewer_session_id: viewerSessionId,
@@ -282,7 +291,11 @@ calls.post("/api/rooms/:slug/invitado/subscribe", async (c) => {
   });
   if (!res.ok) return c.json({ error: "calls_error", detail: await res.text() }, 502);
   const json = await res.json<{ sessionDescription?: { sdp: string }; tracks?: { mid?: string }[] }>();
-  await anotarVista(stub, room, user.id, sessionId, (json.tracks ?? []).map((t) => t.mid), "invitado");
+  const mids = (json.tracks ?? []).map((t) => t.mid);
+  if (!(await anotarVista(stub, room, user.id, sessionId, mids, "invitado"))) {
+    await cerrarSesionSfu(c.env, sessionId, mids.filter((m): m is string => !!m));
+    return c.json({ error: "calls_error", detail: "vista_sin_registrar" }, 502);
+  }
   return c.json({ session_id: sessionId, offer_sdp: json.sessionDescription?.sdp ?? null, video: inv.video });
 });
 

@@ -289,7 +289,9 @@ def captura_limpia(nombre, borrar=()):
         im.paste(im.crop(caja).filter(ImageFilter.GaussianBlur(round(9 * k))), caja[:2])
     return im
 
-@lru_cache(maxsize=128)
+# Cada recorte es un RGBA grande y los desplazamientos casi no se repiten:
+# pocas copias bastan y no se acaba la memoria en un concepto largo.
+@lru_cache(maxsize=24)
 def pantalla(nombre, y0, zoom, w_px, h_px, borrar=()):
     """Recorta desde y0 (px CSS) con la proporción exacta de la pantalla, sin deformar."""
     im = captura_limpia(nombre, borrar)
@@ -490,10 +492,11 @@ def sonoridad(ruta):
     """(LUFS integrados, pico real dBTP) de un archivo."""
     import re
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(ruta), "-af", "ebur128=peak=true", "-f", "null", "-"],
-                       capture_output=True, text=True).stderr
-    i = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r)[-1])
-    tp = float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r)[-1])
-    return i, tp
+                       capture_output=True, text=True, check=True).stderr
+    i, tp = re.findall(r"I:\s+(-?[\d.]+) LUFS", r), re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r)
+    if not i or not tp:
+        raise RuntimeError(f"ffmpeg no midió la sonoridad de {ruta}")
+    return float(i[-1]), float(tp[-1])
 
 def render(concepto, salida, s=1.0, fps=30, formato="4x5", con_sonido=True, crf=20):
     """concepto: objeto con dur, dibujar(c, t) y sonar(snd)."""
@@ -506,9 +509,27 @@ def render(concepto, salida, s=1.0, fps=30, formato="4x5", con_sonido=True, crf=
     salida = Path(salida)
     salida.parent.mkdir(parents=True, exist_ok=True)
     muda = salida.with_suffix(".muda.mp4")
+    # yuv420p pide lados pares: la previa (540×675) se rellena una línea; a 1080 no cambia nada.
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
+           "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(crf), "-preset", "medium", "-movflags", "+faststart", str(muda)]
+    wav, tmp, tmp2, final = salida.with_suffix(".wav"), salida.with_suffix(".norm.wav"), salida.with_suffix(".norm2.wav"), salida.with_suffix(".tmp.mp4")
     pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    try:
+        return _render(concepto, salida, s, fps, formato, con_sonido, n, dur, W, H, pr, cmd, muda, wav, tmp, tmp2, final)
+    finally:
+        # Si algo truena a la mitad: se cierra FFmpeg y no quedan archivos a medias.
+        if pr.poll() is None:
+            try:
+                pr.stdin.close()
+            except Exception:
+                pass
+            pr.kill()
+            pr.wait()
+        for f in (muda, wav, tmp, tmp2, final):
+            f.unlink(missing_ok=True)
+
+def _render(concepto, salida, s, fps, formato, con_sonido, n, dur, W, H, pr, cmd, muda, wav, tmp, tmp2, final):
     random.seed(1)
     for i in range(n):
         t = i / fps
@@ -529,34 +550,36 @@ def render(concepto, salida, s=1.0, fps=30, formato="4x5", con_sonido=True, crf=
             marco = c.img
         pr.stdin.write(marco.convert("RGB").tobytes())
     pr.stdin.close()
-    pr.wait()
+    if pr.wait() != 0:
+        raise subprocess.CalledProcessError(pr.returncode, cmd)
     if not con_sonido:
         muda.replace(salida)
         return salida
     snd = Sonido(dur, getattr(concepto, "bpm", 96), getattr(concepto, "tono", 0))
     concepto.sonar(snd)
-    wav = salida.with_suffix(".wav")
     snd.escribir(wav)
     # máster: −14 LUFS, pico real ≤ −1 dBTP (dos pasadas de loudnorm)
     med = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(wav), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"],
-                         capture_output=True, text=True).stderr
+                         capture_output=True, text=True, check=True).stderr
     import json
     j = json.loads(med[med.rindex("{"): med.rindex("}") + 1])
     filtro = (f"loudnorm=I=-14:TP=-1.5:LRA=11:measured_I={j['input_i']}:measured_TP={j['input_tp']}:"
               f"measured_LRA={j['input_lra']}:measured_thresh={j['input_thresh']}:offset={j['target_offset']}:linear=true")
-    tmp = salida.with_suffix(".norm.wav")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav), "-af", filtro, "-ar", "48000", str(tmp)], check=True)
     # segunda pasada: si quedó lejos de −14, ganancia y limitador a −1.5 dBTP
-    for _ in range(3):
+    # (hasta tres correcciones, y cada una se vuelve a medir)
+    for intento in range(4):
         i, tp = sonoridad(tmp)
         if abs(i + 14) <= .3 and tp <= -1.6:
             break
-        tmp2 = salida.with_suffix(".norm2.wav")
+        if intento == 3:
+            print(f"aviso: {salida.name} quedó en {i:.1f} LUFS / {tp:.1f} dBTP (meta −14 / ≤ −1.6)")
+            break
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(tmp), "-af",
                         f"volume={-14 - i:.2f}dB,alimiter=limit=0.79:level=false:attack=2:release=60", "-ar", "48000", str(tmp2)], check=True)
         tmp2.replace(tmp)
+    # Se escribe aparte y se cambia al final: si FFmpeg falla, el MP4 anterior sigue entero.
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(muda), "-i", str(tmp),
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(salida)], check=True)
-    for f in (muda, wav, tmp):
-        f.unlink()
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(final)], check=True)
+    final.replace(salida)
     return salida

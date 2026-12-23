@@ -62,25 +62,27 @@ export async function sendEmail(
 }
 
 /** Varios correos en una sola llamada (lote de Resend). Si el lote falla, se
- *  mandan uno por uno: que un correo nunca se pierda por culpa del otro. */
+ *  mandan uno por uno: que un correo nunca se pierda por culpa del otro.
+ *  Las direcciones a las que nunca se manda (dominios de prueba) se saltan
+ *  sin detener a las demás; devuelve true si todas las reales salieron. */
 export async function sendEmails(
   apiKey: string,
   mails: { to: string; subject: string; html: string; text: string; unsubscribeUrl?: string }[]
 ): Promise<boolean> {
   const reales = mails.filter((m) => sePuedeEnviar(apiKey, m.to));
-  if (reales.length !== mails.length) return false;
+  if (!reales.length) return false;
   try {
     const res = await fetch(`${RESEND_API}/batch`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(mails.map((m) => ({ from: FROM, to: m.to, subject: m.subject, html: m.html, text: m.text, ...(m.unsubscribeUrl ? { headers: { "List-Unsubscribe": `<${m.unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } } : {}) }))),
+      body: JSON.stringify(reales.map((m) => ({ from: FROM, to: m.to, subject: m.subject, html: m.html, text: m.text, ...(m.unsubscribeUrl ? { headers: { "List-Unsubscribe": `<${m.unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } } : {}) }))),
     });
     if (res.ok) return true;
     console.error("resend batch", res.status, await res.text().catch(() => ""));
   } catch (err) {
     console.error("resend batch", err);
   }
-  const results = await Promise.all(mails.map((m) => sendEmail(apiKey, m)));
+  const results = await Promise.all(reales.map((m) => sendEmail(apiKey, m)));
   return results.every(Boolean);
 }
 
@@ -395,8 +397,11 @@ export function liveNotificationEmail(opts: {
   roomTitle: string;
   roomUrl: string;
   unsubscribeUrl: string;
+  /** Precio por hora de la sala (centavos); sin él, el de siempre: $20. */
+  priceCents?: number;
 }): Mail {
   const { appUrl, creatorName, creatorAvatar, roomTitle, roomUrl, unsubscribeUrl } = opts;
+  const precio = `${fmtMXN(opts.priceCents || 2000)} MXN por hora`;
   const subject = `🔴 ${creatorName} ya está en vivo`;
   const html = renderShell({
     appUrl,
@@ -407,7 +412,7 @@ export function liveNotificationEmail(opts: {
     headline: `${creatorName} ya está en vivo`,
     bodyHtml: `Pediste que te avisáramos en cuanto <strong>${escapeHtml(roomTitle)}</strong> abriera su sala. Ya está transmitiendo — entra ahora, mientras sigue en vivo.`,
     details: [
-      { label: "Precio", value: "$20 MXN por hora" },
+      { label: "Precio", value: precio },
       { label: "Grabación", value: "Ninguna — en vivo y se borra" },
     ],
     ctaLabel: "Entrar a la sala",
@@ -417,7 +422,7 @@ export function liveNotificationEmail(opts: {
   });
   const text = renderText({
     headline: subject,
-    lines: [`Pediste que te avisáramos cuando ${roomTitle} abriera su sala. Ya está transmitiendo.`, "$20 MXN por hora · nada se graba."],
+    lines: [`Pediste que te avisáramos cuando ${roomTitle} abriera su sala. Ya está transmitiendo.`, `${precio} · nada se graba.`],
     ctaLabel: "Entrar a la sala",
     linkUrl: roomUrl,
     unsubscribeUrl,
@@ -433,8 +438,11 @@ export function startingSoonEmail(opts: {
   roomUrl: string;
   minutes: number;
   unsubscribeUrl: string;
+  /** Precio por hora de la sala (centavos); sin él, el de siempre: $20. */
+  priceCents?: number;
 }): Mail {
   const { appUrl, creatorName, creatorAvatar, roomTitle, roomUrl, minutes, unsubscribeUrl } = opts;
+  const precio = `${fmtMXN(opts.priceCents || 2000)} MXN por hora`;
   const when = minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60} ${plural(minutes / 60, "hora", "horas")}` : `${minutes} minutos`;
   const subject = `⏰ ${creatorName} empieza en ${when}`;
   const html = renderShell({
@@ -448,12 +456,12 @@ export function startingSoonEmail(opts: {
     bodyHtml: `Pediste que te avisáramos sobre <strong>${escapeHtml(roomTitle)}</strong>. Está a punto de transmitir — deja la sala abierta y entra a tiempo.`,
     ctaLabel: "Ir a la sala",
     linkUrl: roomUrl,
-    fineprint: "$20 MXN por hora · nada se graba · puedes salir cuando quieras.",
+    fineprint: `${precio} · nada se graba · puedes salir cuando quieras.`,
     unsubscribeUrl,
   });
   const text = renderText({
     headline: subject,
-    lines: [`Pediste que te avisáramos sobre ${roomTitle}. Está a punto de transmitir.`, "$20 MXN por hora · nada se graba."],
+    lines: [`Pediste que te avisáramos sobre ${roomTitle}. Está a punto de transmitir.`, `${precio} · nada se graba.`],
     ctaLabel: "Ir a la sala",
     linkUrl: roomUrl,
     unsubscribeUrl,
@@ -775,7 +783,7 @@ export function bankConnectedEmail(opts: {
     avatarAlt: name,
     headline: "Tu cuenta bancaria quedó conectada",
     bodyHtml: `Stripe verificó tu identidad y tu cuenta. De aquí en adelante <strong>todo lo que ganes lo puedes retirar directo a tu banco</strong>, desde $10 MXN, cuando tú quieras.`,
-    stats: [{ value: fmtMXN(creatorBalanceCents), label: "disponible para retirar", green: puedeRetirar }],
+    stats: [{ value: fmtPesos(creatorBalanceCents), label: "disponible para retirar", green: puedeRetirar }],
     ctaLabel: puedeRetirar ? "Retirar ahora" : "Ir a mi monedero",
     linkUrl: monederoUrl,
     afterHtml: puedeRetirar
@@ -786,7 +794,7 @@ export function bankConnectedEmail(opts: {
   const text = renderText({
     headline: subject,
     lines: ["Ya puedes retirar lo que ganes directo a tu banco, desde $10 MXN."],
-    details: [{ label: "Disponible para retirar", value: `${fmtMXN(creatorBalanceCents)} MXN` }],
+    details: [{ label: "Disponible para retirar", value: `${fmtPesos(creatorBalanceCents)} MXN` }],
     ctaLabel: "Ir a mi monedero",
     linkUrl: monederoUrl,
   });

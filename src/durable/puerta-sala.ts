@@ -59,6 +59,30 @@ export class PuertaSala {
     return prev.length;
   }
 
+  /** Las vistas anotadas en este momento. Se toman ANTES de olvidarTodo, para
+   *  cortarlas después sin hacer esperar el cierre de la sala. */
+  async listarVistas(): Promise<SesionVista[]> {
+    const todas: SesionVista[] = [];
+    let start: string | undefined;
+    for (;;) {
+      const m = await this.state.storage.list<SesionVista[]>({ prefix: "v:", startAfter: start, limit: 256 });
+      if (!m.size) break;
+      for (const [k, v] of m) { start = k; todas.push(...(v ?? [])); }
+      if (m.size < 256) break;
+    }
+    return todas;
+  }
+
+  /** Corta en el SFU las vistas de una transmisión que ya terminó (de a 25). */
+  async cortarVistas(todas: SesionVista[]): Promise<void> {
+    // Tope de subpeticiones por invocación: lo que pase de aquí ya no recibe
+    // nada de todos modos (el creador dejó de publicar).
+    const lista = todas.slice(0, 800);
+    for (let i = 0; i < lista.length; i += 25) {
+      await Promise.all(lista.slice(i, i + 25).map((p) => cerrarSesionSfu(this.env, p.sfu, p.mids)));
+    }
+  }
+
   async olvidarTodo(): Promise<void> {
     for (const prefix of ["v:", "sfu:"]) {
       for (;;) {
@@ -107,10 +131,14 @@ export class PuertaSala {
   }
 
   // ── Minutos ───────────────────────────────────────────────────────────
-  /** Suma lo que llevan las conexiones de adentro desde la última cuenta. */
-  async sumarMinutos(sessionId: string, sockets: WebSocket[], final = false): Promise<void> {
+  /** Suma lo que llevan las conexiones de adentro desde la última cuenta.
+   *  `final`: true = ninguna sigue abierta; un socket = solo ese se cerró
+   *  (las demás avanzan su marca). La marca de cada conexión avanza solo
+   *  cuando la base confirmó esos segundos: si falla, se reintentan después. */
+  async sumarMinutos(sessionId: string, sockets: WebSocket[], final: boolean | WebSocket = false): Promise<void> {
     const ahora = Date.now();
     const deltas = new Map<string, number>();
+    const avances = new Map<string, (() => void)[]>();
     for (const ws of sockets) {
       let a: Adjunto | null = null;
       try { a = ws.deserializeAttachment() as Adjunto | null; } catch { continue; }
@@ -119,18 +147,25 @@ export class PuertaSala {
       if (s <= 0) continue;
       // Dos pestañas de la misma cuenta no cuentan doble.
       deltas.set(a.uid, Math.max(deltas.get(a.uid) ?? 0, s));
-      if (!final) { try { ws.serializeAttachment({ ...a, cuenta: a.cuenta + s * 1000 }); } catch {} }
+      if (final !== true && final !== ws) {
+        const adj = a;
+        const lista = avances.get(adj.uid!) ?? [];
+        lista.push(() => { try { ws.serializeAttachment({ ...adj, cuenta: adj.cuenta! + s * 1000 }); } catch {} });
+        avances.set(adj.uid!, lista);
+      }
     }
     if (!deltas.size) return;
     const filas: { user_id: string; segundos: number; owner_id: string }[] = [];
-    const stmts = [...deltas].map(([uid, s]) =>
-      this.env.DB.prepare(
-        "UPDATE asistencia SET segundos = segundos + ?, ultimo_at = unixepoch() WHERE session_id = ? AND user_id = ? RETURNING user_id, segundos, owner_id"
-      ).bind(s, sessionId, uid));
-    for (let i = 0; i < stmts.length; i += 50) {
+    const pares = [...deltas];
+    for (let i = 0; i < pares.length; i += 50) {
+      const lote = pares.slice(i, i + 50);
       try {
-        const res = await this.env.DB.batch<{ user_id: string; segundos: number; owner_id: string }>(stmts.slice(i, i + 50));
+        const res = await this.env.DB.batch<{ user_id: string; segundos: number; owner_id: string }>(lote.map(([uid, s]) =>
+          this.env.DB.prepare(
+            "UPDATE asistencia SET segundos = segundos + ?, ultimo_at = unixepoch() WHERE session_id = ? AND user_id = ? RETURNING user_id, segundos, owner_id"
+          ).bind(s, sessionId, uid)));
         for (const r of res) if (r.results?.[0]) filas.push(r.results[0]);
+        for (const [uid] of lote) for (const avanzar of avances.get(uid) ?? []) avanzar();
       } catch (err) {
         console.error("minutos", err);
       }

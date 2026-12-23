@@ -94,15 +94,21 @@ async function creatorHours(env: Env, userId: string): Promise<{ hours: number; 
 }
 
 /** Horas vistas = entradas pagadas (cada una es una hora), sin contar la propia sala. */
+/** Horas vistas en salas ajenas (cada entrada es una hora). */
+async function viewerPasses(env: Env, userId: string): Promise<number> {
+  const p = await env.DB.prepare(
+    `SELECT COUNT(*) as n FROM passes p JOIN sessions s ON s.id = p.session_id JOIN rooms r ON r.id = s.room_id
+     WHERE p.user_id = ? AND r.owner_id != ?`
+  ).bind(userId, userId).first<{ n: number }>();
+  return p?.n ?? 0;
+}
+
 async function viewerHours(env: Env, userId: string): Promise<{ hours: number; tips_cents: number }> {
-  const [p, t] = await Promise.all([
-    env.DB.prepare(
-      `SELECT COUNT(*) as n FROM passes p JOIN sessions s ON s.id = p.session_id JOIN rooms r ON r.id = s.room_id
-       WHERE p.user_id = ? AND r.owner_id != ?`
-    ).bind(userId, userId).first<{ n: number }>(),
+  const [hours, t] = await Promise.all([
+    viewerPasses(env, userId),
     env.DB.prepare("SELECT COALESCE(SUM(amount_cents), 0) as c FROM tips WHERE from_user = ?").bind(userId).first<{ c: number }>(),
   ]);
-  return { hours: p?.n ?? 0, tips_cents: t?.c ?? 0 };
+  return { hours, tips_cents: t?.c ?? 0 };
 }
 
 async function earnedRelics(env: Env, userId: string): Promise<EarnedRelic[]> {
@@ -148,12 +154,12 @@ export async function evaluateRelics(env: Env, userId: string, ctx: { sessionId?
       env.DB.prepare("SELECT 1 FROM ledger WHERE user_id = ? AND type = 'retiro' LIMIT 1").bind(userId).first(),
       env.DB.prepare(
         `SELECT COUNT(*) as n,
-                MIN(p.purchased_at - s.started_at) as fastest,
+                MAX(CASE WHEN p.purchased_at - s.started_at BETWEEN 0 AND 60 THEN 1 ELSE 0 END) as madrugador,
                 MAX(cnt) as max_same
          FROM passes p JOIN sessions s ON s.id = p.session_id JOIN rooms r ON r.id = s.room_id
          LEFT JOIN (SELECT s2.room_id as rid, COUNT(*) as cnt FROM passes p2 JOIN sessions s2 ON s2.id = p2.session_id WHERE p2.user_id = ? GROUP BY s2.room_id) x ON x.rid = r.id
          WHERE p.user_id = ? AND r.owner_id != ?`
-      ).bind(userId, userId, userId).first<{ n: number; fastest: number | null; max_same: number | null }>(),
+      ).bind(userId, userId, userId).first<{ n: number; madrugador: number | null; max_same: number | null }>(),
       env.DB.prepare("SELECT COUNT(*) as n, COALESCE(SUM(amount_cents), 0) as c FROM tips WHERE from_user = ?").bind(userId).first<{ n: number; c: number }>(),
     ]);
     const have = new Set(haveRows.results.map((r) => r.code));
@@ -174,7 +180,7 @@ export async function evaluateRelics(env: Env, userId: string, ctx: { sessionId?
 
     // --- espectador ---
     await dar("primera_entrada", (v?.n ?? 0) > 0, sid);
-    await dar("madrugador", v?.fastest != null && v.fastest >= 0 && v.fastest <= 60, sid);
+    await dar("madrugador", (v?.madrugador ?? 0) === 1, sid);
     await dar("fiel", (v?.max_same ?? 0) >= 10, sid);
     await dar("primera_propina", (t?.n ?? 0) > 0, sid);
     await dar("generoso", (t?.c ?? 0) >= 50000, sid);
@@ -233,8 +239,8 @@ export async function publicStatusRead(env: Env, userId: string): Promise<Public
 
 /** Marca de rango de espectador para el chat (solo rangos altos tienen). */
 export async function viewerMarkFor(env: Env, userId: string): Promise<string | null> {
-  const v = await viewerHours(env, userId);
-  return rankFor(VIEWER_RANKS, v.hours).current.mark ?? null;
+  // Solo las horas: la suma de propinas no hace falta para la marca.
+  return rankFor(VIEWER_RANKS, await viewerPasses(env, userId)).current.mark ?? null;
 }
 
 function round1(n: number): number {

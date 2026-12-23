@@ -149,6 +149,10 @@ window.MotorVideo = (() => {
   function mejorarAudioSdp(sdp) {
     if (!sdp) return sdp;
     sdp = ptime10(sdp);
+    // Cada sección de audio lleva su Opus (puede haber más de una: la voz propia y la de un invitado).
+    return sdp.split(/(?=^m=)/m).map((sec) => (/^m=audio/.test(sec) ? mejorarOpus(sec) : sec)).join("");
+  }
+  function mejorarOpus(sdp) {
     const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
     if (!m) return sdp;
     const pt = m[1];
@@ -163,6 +167,15 @@ window.MotorVideo = (() => {
       });
     }
     return sdp.replace(m[0], `${m[0]}\r\n${linea(OPUS_EXTRA)}`);
+  }
+  // El par ICE que de verdad lleva el video: el elegido por el transporte; si el navegador no lo
+  // dice, uno nominado y exitoso; y si tampoco, cualquier exitoso.
+  function parElegido(stats) {
+    let id = null, nominado = null, exitoso = null;
+    stats.forEach((s) => { if (s.type === "transport" && s.selectedCandidatePairId) id = s.selectedCandidatePairId; });
+    if (id && stats.get) { const p = stats.get(id); if (p) return p; }
+    stats.forEach((s) => { if (s.type === "candidate-pair" && s.state === "succeeded") { if (s.nominated && !nominado) nominado = s; if (!exitoso) exitoso = s; } });
+    return nominado || exitoso;
   }
   // Escalones de audio según el ancho de banda: nunca por debajo de 32 kb/s
   // (voz clara); 128 kb/s cuando sobra (música, ambiente).
@@ -183,7 +196,7 @@ window.MotorVideo = (() => {
       this.techoCpu = 0; this.techoHasta = 0; this.techoAparato = 0;
       this.actual = null; this.indice = null; this.ultimoCambio = 0;
       this.bytesPrev = null; this.tPrev = null; this.kbpsReal = 0;
-      this.audioKbps = 128; this.timer = null; this.pausado = false;
+      this.audioKbps = 128; this.timer = null; this.pausado = false; this.gen = 0;
       this.setTrack(track);
     }
     setTrack(track) {
@@ -196,14 +209,21 @@ window.MotorVideo = (() => {
       const maxFps = (caps.frameRate && caps.frameRate.max) || s.frameRate || 30;
       // Compartir pantalla: 30 fps bastan para pantalla y 60 cuestan el doble.
       const esPantalla = track && track.getSettings && /screen|window|monitor|browser/i.test((s.displaySurface || "") + (track.label || ""));
-      this.peld = escalera(maxW, maxH, esPantalla ? Math.min(30, maxFps) : maxFps, this.codec);
+      const antes = this.actual;
+      const peld = (this.peld = escalera(maxW, maxH, esPantalla ? Math.min(30, maxFps) : maxFps, this.codec));
       this.esPantalla = !!esPantalla;
       this.techoCpu = 0; this.cpuMalas = 0;
-      // Fuente nueva (otra cámara, pantalla): mismo peldaño, re-aplicado a la
-      // nueva escalera, para no arrancar desde abajo.
+      // Fuente nueva (otra cámara, pantalla): el peldaño equivalente (misma resolución y fps, o el
+      // primero que no los pase) en la nueva escalera, para no arrancar desde abajo. Los techos
+      // calculados para la escalera anterior se vuelven a sacar para esta.
       if (this.indice != null) {
-        this.indice = Math.min(this.indice, this.peld.length - 1);
+        let i = antes ? peld.findIndex((p) => p.h <= antes.h && p.fps <= antes.fps) : this.indice;
+        if (i < 0) i = peld.length - 1;
+        this.indice = Math.min(i, peld.length - 1);
         this.actual = null;
+        if (this.conversacion != null) { const c = peld.findIndex((p) => p.h <= 720 && p.fps <= 30); this.techoConv = c < 0 ? peld.length - 1 : c; }
+        this.techoAparato = Math.min(this.techoAparato || 0, peld.length - 1);
+        techoCodificacion(peld, this.codec).then((t) => { if (this.peld === peld) this.techoAparato = t; }).catch(() => {});
         this.aplicar(this.indice, "fuente").catch(() => {});
       }
     }
@@ -211,14 +231,25 @@ window.MotorVideo = (() => {
       // Techo del aparato (lo que codifica sin sufrir) y punto de partida: un
       // peldaño cómodo (≤1080p30) para que el primer cuadro salga ya; de ahí
       // se sube conforme el ancho de banda lo confirma.
+      // Si a medio arranque llega detener() (u otro arrancar), este arranque ya no instala nada.
+      const gen = ++this.gen;
       try { this.techoAparato = await techoCodificacion(this.peld, this.codec); } catch { this.techoAparato = 0; }
+      if (gen !== this.gen) return;
       let inicio = this.peld.findIndex((p) => p.h <= 1080 && p.fps <= 30);
       if (inicio < 0) inicio = this.peld.length - 1;
       await this.aplicar(Math.max(inicio, this.techoAparato), "inicio");
+      if (gen !== this.gen) return;
       clearInterval(this.timer);
       this.timer = setInterval(() => this.paso().catch(() => {}), 2000);
     }
-    detener() { clearInterval(this.timer); this.timer = null; }
+    detener() { this.gen++; clearInterval(this.timer); this.timer = null; }
+    // El siguiente peldaño hacia abajo que de verdad cuesta menos (bits y píxeles por segundo):
+    // en la escalera, después de 1080p15 viene 720p60, que pide más.
+    siguienteMenor(i) {
+      const a = this.peld[i]; if (!a) return this.peld.length - 1;
+      for (let j = i + 1; j < this.peld.length; j++) { const p = this.peld[j]; if (p.kbps < a.kbps && p.w * p.h * p.fps < a.w * a.h * a.fps) return j; }
+      return this.peld.length - 1;
+    }
     // Conversación (alguien tiene la palabra): techo de 720p a 30 fps (se
     // codifica más rápido y hay menos paquetes haciendo fila en la red) y el
     // audio nunca baja de 64 kb/s: en una plática la voz manda sobre la imagen.
@@ -235,11 +266,12 @@ window.MotorVideo = (() => {
       const r = { disponible: null, rtt: null, perdida: null, limitacion: "none", fps: null, alto: null, kbps: null };
       const stats = await this.pc.getStats();
       let bytes = 0, hayBytes = false;
+      const par = parElegido(stats);
+      if (par) {
+        if (par.availableOutgoingBitrate != null) r.disponible = par.availableOutgoingBitrate;
+        if (par.currentRoundTripTime != null) r.rtt = par.currentRoundTripTime;
+      }
       stats.forEach((s) => {
-        if (s.type === "candidate-pair" && s.state === "succeeded") {
-          if (s.availableOutgoingBitrate != null) r.disponible = s.availableOutgoingBitrate;
-          if (s.currentRoundTripTime != null) r.rtt = s.currentRoundTripTime;
-        }
         if (s.type === "outbound-rtp" && s.kind === "video") {
           if (s.bytesSent != null) { bytes += s.bytesSent; hayBytes = true; }
           if (!s.rid || s.rid === "f") {
@@ -266,7 +298,7 @@ window.MotorVideo = (() => {
       // demasiado para este aparato ahora mismo; techo un peldaño abajo, por 60 s.
       if (l.limitacion === "cpu") this.cpuMalas++; else this.cpuMalas = 0;
       if (this.cpuMalas >= 2 && this.indice != null && this.indice < this.peld.length - 1) {
-        this.techoCpu = this.indice + 1; this.techoHasta = Date.now() + 60000; this.cpuMalas = 0;
+        this.techoCpu = this.siguienteMenor(this.indice); this.techoHasta = Date.now() + 60000; this.cpuMalas = 0;
       }
       if (this.techoCpu && Date.now() > this.techoHasta) this.techoCpu = 0;
 
@@ -286,7 +318,7 @@ window.MotorVideo = (() => {
       const desde = Date.now() - this.ultimoCambio;
       if (objetivo > actual || (mala && this.malas >= 2)) {
         // Bajar: ya (si la red se queja dos veces, un peldaño aunque el estimado no lo diga).
-        const destino = objetivo > actual ? objetivo : Math.min(this.peld.length - 1, actual + 1);
+        const destino = objetivo > actual ? objetivo : this.siguienteMenor(actual);
         if (destino !== actual && desde > 2500) await this.aplicar(destino, "baja");
         if (mala) this.malas = 0;
       } else if (objetivo < actual && this.buenas >= 3 && desde > 6000) {
@@ -305,12 +337,13 @@ window.MotorVideo = (() => {
     }
 
     async ajustarAudio(kb) {
-      this.audioKbps = kb;
+      // Solo se da por puesto si el navegador lo aceptó: si falla, la siguiente lectura lo reintenta.
       try {
         const p = this.audioSender.getParameters();
         if (!p.encodings || !p.encodings.length) p.encodings = [{}];
         p.encodings[0].maxBitrate = kb * 1000;
         await this.audioSender.setParameters(p);
+        this.audioKbps = kb;
       } catch {}
     }
 
@@ -351,19 +384,28 @@ window.MotorVideo = (() => {
     async leer() {
       const r = { rtt: null, perdida: null, fps: null, alto: null, ancho: null, congelamientos: 0, tirados: 0, jitter: null, msDecod: null, codec: null, kbps: null };
       const stats = await this.pc.getStats();
-      let codecId = null, ahora = { lost: 0, recv: 0, freeze: 0, dropped: 0, decoded: 0, decodeTime: 0, bytes: 0, t: performance.now() };
+      let codecId = null, ahora = { id: null, lost: 0, recv: 0, freeze: 0, dropped: 0, decoded: 0, decodeTime: 0, bytes: 0, t: performance.now() };
+      const par = parElegido(stats); if (par && par.currentRoundTripTime != null) r.rtt = par.currentRoundTripTime;
+      // Un solo flujo de video: el mismo de la lectura anterior si sigue ahí; si no, el que más trae.
+      let flujo = null, mismo = null;
       stats.forEach((s) => {
-        if (s.type === "candidate-pair" && s.state === "succeeded" && s.currentRoundTripTime != null) r.rtt = s.currentRoundTripTime;
-        if (s.type === "inbound-rtp" && s.kind === "video") {
-          ahora.lost = s.packetsLost || 0; ahora.recv = s.packetsReceived || 0; ahora.freeze = s.freezeCount || 0;
-          ahora.dropped = s.framesDropped || 0; ahora.decoded = s.framesDecoded || 0; ahora.decodeTime = s.totalDecodeTime || 0; ahora.bytes = s.bytesReceived || 0;
-          if (s.framesPerSecond != null) r.fps = s.framesPerSecond;
-          if (s.frameHeight != null) { r.alto = s.frameHeight; r.ancho = s.frameWidth; }
-          if (s.jitter != null) r.jitter = s.jitter;
-          codecId = s.codecId || null;
-        }
+        if (s.type !== "inbound-rtp" || s.kind !== "video") return;
+        if (this.prev && s.id === this.prev.id) mismo = s;
+        if (!flujo || (s.bytesReceived || 0) > (flujo.bytesReceived || 0)) flujo = s;
       });
+      flujo = mismo || flujo;
+      if (flujo) {
+        const s = flujo; ahora.id = s.id;
+        ahora.lost = s.packetsLost || 0; ahora.recv = s.packetsReceived || 0; ahora.freeze = s.freezeCount || 0;
+        ahora.dropped = s.framesDropped || 0; ahora.decoded = s.framesDecoded || 0; ahora.decodeTime = s.totalDecodeTime || 0; ahora.bytes = s.bytesReceived || 0;
+        if (s.framesPerSecond != null) r.fps = s.framesPerSecond;
+        if (s.frameHeight != null) { r.alto = s.frameHeight; r.ancho = s.frameWidth; }
+        if (s.jitter != null) r.jitter = s.jitter;
+        codecId = s.codecId || null;
+      }
       if (codecId) { const c = stats.get ? stats.get(codecId) : null; if (c && c.mimeType) r.codec = c.mimeType.replace("video/", ""); }
+      // Si cambió el flujo o los contadores retrocedieron (flujo nuevo), esta lectura es la nueva base.
+      if (this.prev && (this.prev.id !== ahora.id || ahora.recv < this.prev.recv || ahora.bytes < this.prev.bytes)) this.prev = null;
       if (this.prev) {
         const dl = ahora.lost - this.prev.lost, dr = ahora.recv - this.prev.recv;
         r.perdida = dl + dr > 0 ? dl / (dl + dr) : 0;
@@ -437,7 +479,9 @@ window.MotorVideo = (() => {
     // apaga solo y la cámara sale directa, en vez de quedarse en negro.
     let perdido = false;
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); perdido = true; if (onPerdido) onPerdido(); });
-    canvas.addEventListener("webglcontextrestored", () => { perdido = false; });
+    // Al volver el contexto, el programa, la textura y el búfer ya no existen: el filtro se queda
+    // apagado (la cámara sale directa) hasta que se cree uno nuevo.
+    canvas.addEventListener("webglcontextrestored", () => { /* sigue perdido a propósito */ });
     const gl = canvas.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: false, premultipliedAlpha: false, desynchronized: true });
     if (!gl || !canvas.captureStream) return null;
     const sh = (tipo, src) => { const h = gl.createShader(tipo); gl.shaderSource(h, src); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); return h; };
@@ -481,7 +525,7 @@ window.MotorVideo = (() => {
     return {
       track: outTrack,
       get nombre() { return nombre; },
-      get activo() { return activo; },
+      get activo() { return activo && !perdido; },
       setFiltro(n) { actual = FILTROS[n] || FILTROS.normal; nombre = FILTROS[n] ? n : "normal"; activo = nombre !== "normal"; },
       setFuente,
       destruir() { vivo = false; try { outTrack.stop(); } catch {} try { video.srcObject = null; video.remove(); } catch {} },

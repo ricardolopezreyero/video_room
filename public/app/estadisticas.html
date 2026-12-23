@@ -79,23 +79,25 @@ function showToast(msg, ms) {
   el.textContent = msg; el.classList.add('show');
   setTimeout(() => el.classList.remove('show'), ms || 3200);
 }
-const fmt = (c) => '$' + Math.round((c || 0) / 100).toLocaleString('es-MX');
+// Pesos con centavos cuando los hay ($79.20), igual que la bitácora y el historial.
+const fmt = (c) => { const n = Math.round(Number(c) || 0); return '$' + (n / 100).toLocaleString('es-MX', { minimumFractionDigits: n % 100 ? 2 : 0, maximumFractionDigits: 2 }); };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CDMX = 'America/Mexico_City';
 const fecha = (ts, o) => new Date(ts * 1000).toLocaleDateString('es-MX', Object.assign({ timeZone: CDMX, day: 'numeric', month: 'short' }, o || {}));
 const hora = (ts) => new Date(ts * 1000).toLocaleTimeString('es-MX', { timeZone: CDMX, hour: 'numeric', minute: '2-digit' });
 const dur = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; };
-const isoDay = (d) => d.toISOString().slice(0, 10);
+// El día en Ciudad de México (no el de UTC: de noche en CDMX, UTC ya es mañana).
+const isoDay = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
 let range = { from: null, to: null, preset: '30' };
 let data = null;
 
 function presetToDates(p) {
-  const to = new Date();
-  if (p === 'all') return { from: '2026-01-01', to: isoDay(to) };
-  const from = new Date(to.getTime() - (Number(p) - 1) * 86400000);
-  return { from: isoDay(from), to: isoDay(to) };
+  const to = isoDay(new Date());
+  if (p === 'all') return { from: '2026-01-01', to };
+  const from = new Date(Date.parse(to + 'T12:00:00Z') - (Number(p) - 1) * 86400000).toISOString().slice(0, 10);
+  return { from, to };
 }
 
 // ---------- gráficas (SVG) ----------
@@ -246,9 +248,12 @@ function render() {
     e.stopPropagation();
     if (!confirm('¿Bloquear a esta persona? Ya no va a poder entrar a tu sala ni ver la transmisión.')) return;
     btn.disabled = true;
-    const r = await fetch(`/api/rooms/${d.room_slug}/block`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: btn.dataset.userId }) });
-    const j = await r.json();
-    if (j.ok) { btn.closest('.donor-row').style.opacity = '.4'; btn.textContent = 'Bloqueado ✓'; } else { alert('No se pudo bloquear.'); btn.disabled = false; }
+    let j = {};
+    try {
+      const r = await fetch(`/api/rooms/${d.room_slug}/block`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: btn.dataset.userId }) });
+      j = r.ok ? await r.json() : {};
+    } catch { j = {}; }
+    if (j.ok) { btn.closest('.donor-row').style.opacity = '.4'; btn.textContent = 'Bloqueado ✓'; } else { alert('No se pudo confirmar el bloqueo. Revisa tu bitácora o intenta de nuevo.'); btn.disabled = false; }
   });
 }
 
@@ -276,12 +281,31 @@ async function openSession(id) {
 document.getElementById('session-close').onclick = () => { document.getElementById('session-sheet').style.display = 'none'; };
 document.getElementById('session-sheet').addEventListener('click', (e) => { if (e.target.id === 'session-sheet') e.currentTarget.style.display = 'none'; });
 
+// Cada carga lleva su turno: si se piden dos rangos seguidos, solo pinta el
+// último (una respuesta lenta del rango anterior no pisa la actual).
+let turno = 0, cargando = false;
 async function load() {
   const c = document.getElementById('content');
+  const mio = ++turno;
+  cargando = true;
   const q = new URLSearchParams({ from: range.from, to: range.to });
-  const res = await fetch('/api/stats/deep?' + q);
-  if (res.status === 401) { c.innerHTML = '<p class="muted">Necesitas ingresar.</p><a href="/login"><button class="btn-primary">Ingresar con Google</button></a>'; return; }
-  data = await res.json();
+  let res, j;
+  try {
+    res = await fetch('/api/stats/deep?' + q);
+    if (mio !== turno) return;
+    if (res.status === 401) { cargando = false; c.innerHTML = '<p class="muted">Necesitas ingresar.</p><a href="/login"><button class="btn-primary">Ingresar con Google</button></a>'; return; }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    j = await res.json();
+  } catch {
+    if (mio !== turno) return;
+    cargando = false;
+    c.innerHTML = '<div class="empty-state">No se pudieron cargar tus estadísticas. <button class="btn-ghost small" id="btn-retry-stats">Reintentar</button></div>';
+    document.getElementById('btn-retry-stats').onclick = () => load();
+    return;
+  }
+  if (mio !== turno) return;
+  cargando = false;
+  data = j;
   if (!data.has_room) { c.innerHTML = '<div class="empty-state">No encontramos tu sala. Ve a tu <a href="/app/monedero" style="color:var(--green)">monedero</a>.</div>'; return; }
   setupNavShortcuts(data.room_slug);
   render();
@@ -303,7 +327,7 @@ document.getElementById('btn-apply-range').onclick = () => {
 };
 // "Descargar PDF": la propia hoja de impresión del navegador (Guardar como PDF)
 // con un estilo pensado para papel: sin nav, sin botones, todo expandido.
-document.getElementById('btn-pdf').onclick = () => { document.title = `veme.la · estadísticas ${range.from} a ${range.to}`; window.print(); };
+document.getElementById('btn-pdf').onclick = () => { if (cargando || !data || !data.has_room) return showToast('Espera a que carguen las estadísticas de este rango.'); document.title = `veme.la · estadísticas ${range.from} a ${range.to}`; window.print(); };
 
 async function loadUserChip() {
   const res = await fetch('/api/wallet/me');

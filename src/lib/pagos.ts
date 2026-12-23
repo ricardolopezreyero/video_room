@@ -10,7 +10,7 @@
 // webhook y la confirmación al volver pueden llegar juntos y solo uno abona.
 import type { Env } from "../env";
 import type { User } from "./db";
-import { creditLedger } from "./db";
+import { creditLedger, gastable, newId } from "./db";
 import { stripeCreateCustomer, type SesionCheckout, type TarjetaStripe } from "./stripe";
 import { sendEmail, walletRechargeEmail, ADMIN_EMAIL } from "./email";
 import { emitEvent } from "./webhooks";
@@ -21,6 +21,75 @@ export const PAGO_MAX_CENTS = 500_000;
 /** Lo más que se cobra con un toque en 24 horas; más que eso pasa por Checkout
  *  (si alguien se roba la sesión, no puede vaciar la tarjeta). */
 export const UN_TOQUE_TOPE_DIA_CENTS = 500_000;
+
+// ── Cobrar del monedero y repartir en una sola transacción ─────────────
+// El cobro, el abono a quien recibe y el registro de lo comprado (pase,
+// propina, membresía) van en el mismo batch de D1: o pasan todos o no pasa
+// ninguno. Nunca queda alguien cobrado sin lo que compró ni un creador sin
+// lo suyo.
+
+/** Una condición extra (SQL con sus parámetros) que tiene que cumplirse en el
+ *  mismo instante del cobro: «no hay otro pase vigente», «cabe en el tope». */
+export type Condicion = { sql: string; binds: unknown[] };
+
+export type Cobro =
+  | { ok: true; ledgerId: string; deRecarga: number; deGanado: number }
+  | { ok: false; motivo: "duplicado" | "rechazado" };
+
+/**
+ * Cobra `amountCents` del dinero gastable (primero lo recargado, luego lo
+ * ganado), con la misma regla que debitarGastable, y en la MISMA transacción
+ * corre `despues(ledgerId)`: cada sentencia de ahí debe ir condicionada a que
+ * exista ese apunte (`asientosAbono(..., siLedger)` o `WHERE EXISTS (SELECT 1
+ * FROM ledger WHERE id = ?)`), así solo se escribe si el cobro pasó.
+ * «duplicado»: la llave ya estaba cobrada. «rechazado»: no alcanzó o la
+ * condición no se cumplió.
+ */
+export async function cobrarConAsientos(
+  db: D1Database,
+  p: { userId: string; amountCents: number; type: string; refId: string | null; idemKey: string; condicion?: Condicion; despues?: (ledgerId: string) => D1PreparedStatement[] }
+): Promise<Cobro> {
+  if (!(p.amountCents > 0)) return { ok: false, motivo: "rechazado" };
+  const cond = p.condicion ? ` AND (${p.condicion.sql})` : "";
+  for (let intento = 0; intento < 2; intento++) {
+    const u = await db.prepare("SELECT balance_cents, creator_balance_cents FROM users WHERE id = ?").bind(p.userId).first<{ balance_cents: number; creator_balance_cents: number }>();
+    if (!u || gastable(u) < p.amountCents) break;
+    const deRecarga = Math.min(Math.max(0, u.balance_cents), p.amountCents);
+    const deGanado = p.amountCents - deRecarga;
+    const ledgerId = newId("ldg");
+    const res = await db.batch([
+      db.prepare(
+        `INSERT INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key)
+         SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM ledger WHERE idem_key = ?)
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND balance_cents = ? AND creator_balance_cents = ?)${cond}`
+      ).bind(ledgerId, p.userId, -p.amountCents, p.type, p.refId, p.idemKey, p.idemKey, p.userId, u.balance_cents, u.creator_balance_cents, ...(p.condicion?.binds ?? [])),
+      db.prepare(
+        `UPDATE users SET balance_cents = balance_cents - ?, creator_balance_cents = creator_balance_cents - ?
+          WHERE id = ? AND balance_cents = ? AND creator_balance_cents = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`
+      ).bind(deRecarga, deGanado, p.userId, u.balance_cents, u.creator_balance_cents, ledgerId),
+      ...(p.despues?.(ledgerId) ?? []),
+    ]);
+    if (res[1].meta.changes === 1) return { ok: true, ledgerId, deRecarga, deGanado };
+    if (await db.prepare("SELECT 1 FROM ledger WHERE idem_key = ?").bind(p.idemKey).first()) return { ok: false, motivo: "duplicado" };
+  }
+  return { ok: false, motivo: "rechazado" };
+}
+
+/** Los dos pasos de un abono (apunte + saldo) para meterlos en un batch. Con
+ *  `siLedger`, solo abona si existe ese apunte (el cobro que lo paga). La
+ *  llave decide: nunca abona dos veces. */
+export function asientosAbono(
+  db: D1Database,
+  a: { userId: string; cents: number; type: string; refId: string | null; idemKey: string; field: "balance_cents" | "creator_balance_cents"; siLedger?: string }
+): D1PreparedStatement[] {
+  const id = newId("ldg");
+  const guarda = a.siLedger ? " WHERE EXISTS (SELECT 1 FROM ledger WHERE id = ?)" : "";
+  return [
+    db.prepare(`INSERT OR IGNORE INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key) SELECT ?, ?, ?, ?, ?, ?${guarda}`)
+      .bind(id, a.userId, a.cents, a.type, a.refId, a.idemKey, ...(a.siLedger ? [a.siLedger] : [])),
+    db.prepare(`UPDATE users SET ${a.field} = ${a.field} + ? WHERE id = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`).bind(a.cents, a.userId, id),
+  ];
+}
 
 export function montoValido(cents: unknown): cents is number {
   return typeof cents === "number" && Number.isInteger(cents) && cents % 100 === 0 && cents >= PAGO_MIN_CENTS && cents <= PAGO_MAX_CENTS;
@@ -71,13 +140,15 @@ export async function acreditarCheckout(env: Env, s: SesionCheckout, userIdEsper
   const userId = s.metadata?.user_id;
   if (!userId || s.metadata?.kind !== "recarga") return { ok: false, acreditado: false };
   if (userIdEsperado && userId !== userIdEsperado) return { ok: false, acreditado: false };
-  if (s.payment_status !== "paid" || (s.currency || "mxn") !== "mxn") return { ok: false, acreditado: false, userId };
+  if (s.payment_status !== "paid" || s.currency !== "mxn") return { ok: false, acreditado: false, userId };
   // Lo que de verdad se cobró, no lo que decía la etiqueta.
   const cents = Number(s.amount_total ?? 0);
-  if (!(cents > 0)) return { ok: false, acreditado: false, userId };
+  if (!Number.isSafeInteger(cents) || cents <= 0) return { ok: false, acreditado: false, userId };
   const acreditado = await creditLedger(env.DB, userId, cents, "recarga", s.id, `recarga:${s.id}`, "balance_cents");
+  // La tarjeta solo la guarda quien abonó: repetir un Checkout viejo no pisa
+  // la tarjeta que la persona guardó después.
   const pi = s.payment_intent && typeof s.payment_intent === "object" ? s.payment_intent : null;
-  if (pi) await guardarTarjeta(env, userId, pi.payment_method);
+  if (pi && acreditado) await guardarTarjeta(env, userId, pi.payment_method);
   if (acreditado) await despuesDeRecarga(env, userId, cents, s.id);
   return { ok: true, acreditado, userId, cents };
 }

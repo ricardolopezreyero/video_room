@@ -54,18 +54,31 @@ export async function asegurarMusica(env: Env): Promise<number> {
   if (!env.MEDIOS || !env.ELEVENLABS_API_KEY) return 0;
   const hay = new Set((await env.MEDIOS.list({ prefix: "musica/" })).objects.map((o) => o.key));
   const faltan = Object.keys(MUSICA).filter((id) => !hay.has(`musica/${id}.mp3`)); if (!faltan.length) return 0;
-  // Candado: una sola vuelta a la vez, para no pedir (y pagar) dos veces el mismo fondo.
-  const candado = await env.MEDIOS.get("musica/_candado.txt");
-  if (candado && Date.now() - Number(await candado.text()) < 12 * 60000) return 0;
-  await env.MEDIOS.put("musica/_candado.txt", String(Date.now()));
+  // Candado: una sola vuelta a la vez, para no pedir (y pagar) dos veces el
+  // mismo fondo. Dura más que lo más que puede vivir una tarea programada
+  // (15 min), lleva quién lo tiene y se renueva antes de cada fondo; al
+  // final solo lo suelta quien lo tiene.
+  const CANDADO = "musica/_candado.txt";
+  const DURA = 20 * 60000;
+  const mio = crypto.randomUUID();
+  const leer = async () => { const o = await env.MEDIOS!.get(CANDADO); if (!o) return null; const [at, quien] = (await o.text()).split(" "); return { at: Number(at) || 0, quien: quien || "" }; };
+  const tomar = () => env.MEDIOS!.put(CANDADO, `${Date.now()} ${mio}`);
+  const previo = await leer();
+  if (previo && Date.now() - previo.at < DURA) return 0;
+  await tomar();
+  // Si otra vuelta lo tomó al mismo tiempo, gana la última escritura: la otra se va.
+  if ((await leer())?.quien !== mio) return 0;
   let intentos: Record<string, number> = {}; try { intentos = ((await (await env.MEDIOS.get("musica/_intentos.json"))?.json()) as Record<string, number>) || {}; } catch { /* primera vez */ }
   let hechas = 0;
   for (const id of faltan) {
     if ((intentos[id] || 0) >= INTENTOS) continue;
+    if ((await leer())?.quien !== mio) break; // otra vuelta se quedó con el candado
+    if (await env.MEDIOS.head(`musica/${id}.mp3`)) continue; // ya lo hizo otra vuelta
+    await tomar();
     intentos[id] = (intentos[id] || 0) + 1;
     await env.MEDIOS.put("musica/_intentos.json", JSON.stringify(intentos)); // se apunta antes de pedir: si la tarea se corta, el intento ya cuenta
     const r = await generarMusica(env, id); if ("ok" in r) hechas++;
   }
-  await env.MEDIOS.delete("musica/_candado.txt");
+  if ((await leer())?.quien === mio) await env.MEDIOS.delete(CANDADO);
   return hechas;
 }

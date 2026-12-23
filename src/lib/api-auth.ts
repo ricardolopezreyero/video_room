@@ -4,6 +4,7 @@
 import type { Context } from "hono";
 import { newId, type User } from "./db";
 import type { Env } from "../env";
+import { afterResponse } from "./segundo-plano";
 
 const KEY_PREFIX = "vr_live_";
 
@@ -39,17 +40,15 @@ export async function apiUser(c: Context<{ Bindings: Env }>): Promise<User | nul
   if (!m) return null;
   const hash = await sha256Hex(m[1]);
   const row = await c.env.DB.prepare(
-    `SELECT u.*, k.id as key_id FROM api_keys k JOIN users u ON u.id = k.user_id
+    `SELECT u.*, k.id as key_id, k.last_used_at as key_last_used FROM api_keys k JOIN users u ON u.id = k.user_id
      WHERE k.key_hash = ? AND k.revoked_at IS NULL`
-  ).bind(hash).first<User & { key_id: string }>();
+  ).bind(hash).first<User & { key_id: string; key_last_used: number | null }>();
   if (!row) return null;
-  // Último uso: útil para que el creador vea qué llaves siguen vivas. No
-  // importa si falla; nunca debe tumbar la petición.
-  try {
-    await c.env.DB.prepare("UPDATE api_keys SET last_used_at = unixepoch() WHERE id = ?").bind(row.key_id).run();
-  } catch {
-    /* sin consecuencias */
+  // Último uso: útil para que el creador vea qué llaves siguen vivas. A lo
+  // más una vez por minuto y después de responder: nunca estorba la petición.
+  if (!row.key_last_used || row.key_last_used < Math.floor(Date.now() / 1000) - 60) {
+    afterResponse(c, c.env.DB.prepare("UPDATE api_keys SET last_used_at = unixepoch() WHERE id = ?").bind(row.key_id).run());
   }
-  const { key_id: _k, ...user } = row;
+  const { key_id: _k, key_last_used: _u, ...user } = row;
   return user as User;
 }

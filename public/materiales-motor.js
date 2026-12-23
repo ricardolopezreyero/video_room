@@ -190,7 +190,7 @@
       ctx.drawImage(im, cx - (im.width * s) / 2, cy - (im.height * s) / 2, im.width * s, im.height * s);
     } else {
       ctx.fillStyle = k.P.bg2; ctx.fill();
-      if (k.pers && !k.vr && d.nombre) { fuente(ctx, r * 1.05, 800); ctx.fillStyle = k.P.ac; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(d.nombre.trim().charAt(0).toUpperCase(), cx, cy + r * 0.06); ctx.textAlign = "left"; }
+      if (k.pers && !k.vr && d.nombre) { fuente(ctx, r * 1.05, 800); ctx.fillStyle = k.P.ac; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText((Array.from(d.nombre.trim())[0] || "").toUpperCase(), cx, cy + r * 0.06); ctx.textAlign = "left"; }
       else { // cámara
         const w = r * 0.78, h = r * 0.56; ctx.fillStyle = k.P.ac; rr(ctx, cx - w * 0.62, cy - h / 2, w, h, h * 0.2); ctx.fill();
         ctx.beginPath(); ctx.moveTo(cx + w * 0.44, cy); ctx.lineTo(cx + w * 0.82, cy - h * 0.42); ctx.lineTo(cx + w * 0.82, cy + h * 0.42); ctx.closePath(); ctx.fill();
@@ -544,12 +544,15 @@
   const partirCuando = (t) => (t.length > 14 && t.includes(" · ") ? t.replace(" · ", "\n") : t);
 
   /* ── pintar una pieza ───────────────────────────────────────────────── */
+  // Una sola pasada y valores literales: un «$&» o un «{nombre}» escrito por la persona sale tal cual.
   function llenar(str, d, pieza) {
-    return String(str || "")
-      .replace(/\{precio\}/g, d.precio || "$20")
-      .replace(/\{cuando\}/g, pieza && pieza.a === "tipo" ? partirCuando((d.cuando || "HOY").toUpperCase()) : (d.cuando || "HOY").toUpperCase())
-      .replace(/\{tema\}/g, d.tema || (pieza && pieza.a === "portada" ? "EN VIVO\nCONMIGO" : "En vivo"))
-      .replace(/\{nombre\}/g, d.nombre || "");
+    const v = {
+      precio: () => d.precio || "$20",
+      cuando: () => (pieza && pieza.a === "tipo" ? partirCuando((d.cuando || "HOY").toUpperCase()) : (d.cuando || "HOY").toUpperCase()),
+      tema: () => d.tema || (pieza && pieza.a === "portada" ? "EN VIVO\nCONMIGO" : "En vivo"),
+      nombre: () => d.nombre || "",
+    };
+    return String(str || "").replace(/\{(precio|cuando|tema|nombre)\}/g, (_, k) => v[k]());
   }
   /** d = { nombre, slug, foto, tema, cuando, precio, conNombre, conQR, conFoto, estilo, red } */
   function pintar(pieza, ctx, d) {

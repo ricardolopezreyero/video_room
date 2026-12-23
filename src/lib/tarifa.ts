@@ -20,7 +20,15 @@ export async function usuariosActivos(db: D1Database): Promise<number> {
 /** El tramo vigente (con un minuto de memoria por instancia). */
 export async function tramoActual(db: D1Database): Promise<number> {
   if (cache && Date.now() - cache.at < 60_000) return cache.tramo;
-  const r = await db.prepare("SELECT value FROM counters WHERE name = 'tramo_tarifa'").first<{ value: number }>().catch(() => null);
+  let r: { value: number } | null;
+  try {
+    r = await db.prepare("SELECT value FROM counters WHERE name = 'tramo_tarifa'").first<{ value: number }>();
+  } catch (err) {
+    // Una lectura fallida no es «tramo 0»: se usa el último conocido (sin
+    // renovarlo) y, si no hay, el 0 de hoy sin guardarlo en memoria.
+    console.error("tramo_tarifa", err);
+    return cache?.tramo ?? 0;
+  }
   const tramo = Math.max(0, Math.min(TRAMOS.length - 1, r?.value ?? 0));
   cache = { tramo, at: Date.now() };
   return tramo;
@@ -33,14 +41,18 @@ export function olvidarTramo(): void {
 /** Cron: mide y, si se cruzó un tramo, lo fija (solo avanza). */
 export async function revisarTramo(env: Env): Promise<{ activos: number; tramo: number; subio: boolean }> {
   const activos = await usuariosActivos(env.DB);
+  olvidarTramo(); // el cron compara contra lo guardado, no contra la memoria
   const antes = await tramoActual(env.DB);
   const alcanzado = tramoPara(activos);
   if (alcanzado > antes) {
-    await env.DB.prepare(
-      "INSERT INTO counters (name, value) VALUES ('tramo_tarifa', ?) ON CONFLICT(name) DO UPDATE SET value = MAX(value, excluded.value)"
-    ).bind(alcanzado).run();
+    // Solo escribe si de verdad sube: si otra corrida ya lo subió en medio,
+    // no devuelve fila y no se anuncia un ascenso que no fue de esta corrida.
+    const r = await env.DB.prepare(
+      "INSERT INTO counters (name, value) VALUES ('tramo_tarifa', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value WHERE excluded.value > counters.value RETURNING value"
+    ).bind(alcanzado).first<{ value: number }>();
     olvidarTramo();
-    return { activos, tramo: alcanzado, subio: true };
+    if (r) return { activos, tramo: alcanzado, subio: true };
+    return { activos, tramo: await tramoActual(env.DB), subio: false };
   }
   return { activos, tramo: antes, subio: false };
 }

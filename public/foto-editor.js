@@ -95,6 +95,8 @@
       function tecla(e) {
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return cerrar(null); }
         if (!im || e.target.tagName === "INPUT") return;
+        // Enter sobre un botón (Cancelar, Quitar, Cambiar foto) hace lo de ese botón, no guardar.
+        if (e.key === "Enter" && e.target.closest && e.target.closest("button,a,[data-a],[data-extra]")) return;
         const paso = e.shiftKey ? 0.1 : 0.02, mov = { ArrowLeft: [-paso, 0], ArrowRight: [paso, 0], ArrowUp: [0, -paso], ArrowDown: [0, paso] }[e.key];
         if (mov) { e.preventDefault(); t.x += mov[0]; t.y += mov[1]; dibujar(); } else if (e.key === "+" || e.key === "=") { e.preventDefault(); zoom(t.z * 1.1); } else if (e.key === "-") { e.preventDefault(); zoom(t.z / 1.1); } else if (e.key === "0") { e.preventDefault(); t.x = 0; t.y = 0; t.z = 1; dibujar(); } else if (e.key === "Enter") { e.preventDefault(); guardarB.click(); }
       }

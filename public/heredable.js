@@ -63,25 +63,32 @@
       };
       var json = function (m, b) { return { method: m, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b || {}) }; };
       var otraVez = function (msg) { avisar(msg); tarjeta(el, avisar); };
-      var falla = function (e) { avisar(e.message); };
+      // Una operación a la vez: mientras va, los botones del cuadro esperan.
+      var ocupado = false;
+      var botones = function (off) { el.querySelectorAll("button").forEach(function (b) { b.disabled = off; }); };
+      var hacer = function (url, opc, msg) {
+        if (ocupado) return;
+        ocupado = true; botones(true);
+        pedir(url, opc).then(function () { otraVez(msg); }, function (e) { ocupado = false; botones(false); avisar(e.message); });
+      };
 
       el.querySelector('[data-que="heredero"]').onsubmit = function (e) {
         e.preventDefault(); var v = this.querySelector("input").value.trim();
         if (!v) return;
-        pedir("/api/cuenta/heredero", json("PUT", { email: v })).then(function () { otraVez("✅ Listo: le avisamos a tu heredero."); }, falla);
+        hacer("/api/cuenta/heredero", json("PUT", { email: v }), "✅ Listo: le avisamos a tu heredero.");
       };
       var quitar = el.querySelector("[data-quitar]");
-      if (quitar) quitar.onclick = function () { pedir("/api/cuenta/heredero", json("PUT", {})).then(function () { otraVez("Ya no tienes heredero."); }, falla); };
+      if (quitar) quitar.onclick = function () { hacer("/api/cuenta/heredero", json("PUT", {}), "Ya no tienes heredero."); };
       var tr = el.querySelector('[data-que="traspaso"]');
       tr.onsubmit = function (e) {
-        e.preventDefault(); var i = this.querySelector("input"); if (!i || !i.value.trim()) return;
+        e.preventDefault(); var i = this.querySelector("input"); if (ocupado || !i || !i.value.trim()) return;
         if (!confirm("¿Pasar tu sala " + link + " a " + i.value.trim() + "?\n\nCuando acepte, el link y su historia serán suyos y tú tendrás una sala nueva. Tu dinero se queda contigo.")) return;
-        pedir("/api/cuenta/traspaso", json("POST", { email: i.value.trim() })).then(function () { otraVez("📨 Le mandamos la invitación."); }, falla);
+        hacer("/api/cuenta/traspaso", json("POST", { email: i.value.trim() }), "📨 Le mandamos la invitación.");
       };
       var cancelar = el.querySelector("[data-cancelar]");
-      if (cancelar) cancelar.onclick = function () { pedir("/api/cuenta/traspaso", { method: "DELETE" }).then(function () { otraVez("Invitación cancelada."); }, falla); };
+      if (cancelar) cancelar.onclick = function () { hacer("/api/cuenta/traspaso", { method: "DELETE" }, "Invitación cancelada."); };
       el.querySelectorAll("[data-pedir]").forEach(function (b) {
-        b.onclick = function () { pedir("/api/cuenta/herencia/" + encodeURIComponent(b.dataset.pedir), json("POST")).then(function () { otraVez("Le avisamos al dueño. Si en 30 días no entra, la sala será tuya."); }, falla); };
+        b.onclick = function () { hacer("/api/cuenta/herencia/" + encodeURIComponent(b.dataset.pedir), json("POST"), "Le avisamos al dueño. Si en " + d.reglas.dias_aviso + " días no entra, la sala será tuya."); };
       });
     }).catch(function () { el.hidden = true; });
   }

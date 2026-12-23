@@ -86,7 +86,31 @@ export async function ejecutarTraspaso(env: Env, t: Traspaso, paraUser: string):
   if (suya && (await tieneHistoria(db, suya.id))) return { ok: false, error: "ya_tienes_sala" };
 
   const entrega = await db.prepare("SELECT name FROM users WHERE id = ?").bind(t.de_user).first<{ name: string }>();
-  const pasos: D1PreparedStatement[] = [];
+  // Lo de arriba se leyó antes del batch y pudo cambiar en medio (otro
+  // traspaso, una cancelación, el dueño que volvió a entrar, una sesión que
+  // empezó). Por eso el primer paso reclama el traspaso volviendo a exigir
+  // TODO dentro de la misma transacción, y el segundo aborta el batch entero
+  // si la reclamación no tocó exactamente una fila: o pasa completo o no
+  // pasa nada.
+  const condSuya = suya
+    ? `AND EXISTS (SELECT 1 FROM rooms WHERE id = ?5 AND owner_id = ?4)
+       AND NOT EXISTS (SELECT 1 FROM sessions WHERE room_id = ?5)
+       AND NOT EXISTS (SELECT 1 FROM memberships WHERE room_id = ?5)
+       AND NOT EXISTS (SELECT 1 FROM notify_me WHERE room_id = ?5)`
+    : "AND NOT EXISTS (SELECT 1 FROM rooms WHERE owner_id = ?4)";
+  const pasos: D1PreparedStatement[] = [
+    db.prepare(
+      `UPDATE traspasos SET estado = 'hecho', para_user = ?4, resuelto = unixepoch()
+        WHERE id = ?1 AND estado = 'pendiente' AND room_id = ?2 AND de_user = ?3
+          AND EXISTS (SELECT 1 FROM rooms WHERE id = ?2 AND owner_id = ?3)
+          AND NOT EXISTS (SELECT 1 FROM sessions WHERE room_id = ?2 AND status = 'live')
+          AND (CASE WHEN tipo = 'herencia'
+                    THEN vence <= unixepoch() AND COALESCE((SELECT last_login FROM users WHERE id = ?3), 0) < creado
+                    ELSE vence > unixepoch() END)
+          ${condSuya}`
+    ).bind(...[t.id, sala.id, t.de_user, paraUser, ...(suya ? [suya.id] : [])]),
+    db.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('traspaso_ya_no_procede') END AS ok"),
+  ];
   let nueva: string;
   if (suya) {
     // La sala vacía de quien recibe se queda con quien entrega: nadie sin link.
@@ -96,16 +120,27 @@ export async function ejecutarTraspaso(env: Env, t: Traspaso, paraUser: string):
     nueva = await nextAvailableSlug(db);
     pasos.push(db.prepare("INSERT INTO rooms (id, owner_id, slug, title) VALUES (?, ?, ?, ?)").bind(newId("room"), t.de_user, nueva, entrega?.name || "Mi sala"));
   }
-  pasos.push(
-    db.prepare("UPDATE rooms SET owner_id = ? WHERE id = ? AND owner_id = ?").bind(paraUser, sala.id, t.de_user),
-    db.prepare("DELETE FROM herederos WHERE room_id = ?").bind(sala.id),
-    // Con dueño nuevo, la venta se apaga y las ofertas abiertas se caen: decide quien la tiene ahora.
-    db.prepare("UPDATE rooms SET venta_abierta = 0, venta_precio_cents = NULL, venta_desde = NULL WHERE id = ?").bind(sala.id),
-    db.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE room_id = ? AND estado IN ('pendiente', 'aceptada')").bind(sala.id),
-    db.prepare("UPDATE traspasos SET estado = 'cancelado', resuelto = unixepoch() WHERE room_id = ? AND estado = 'pendiente' AND id != ?").bind(sala.id, t.id),
-    db.prepare("UPDATE traspasos SET estado = 'hecho', para_user = ?, resuelto = unixepoch() WHERE id = ?").bind(paraUser, t.id),
-  );
-  await db.batch(pasos);
+  // Con dueño nuevo, la venta se apaga y las ofertas abiertas se caen: decide
+  // quien la tiene ahora. Vale para las dos salas que cambian de manos (la
+  // vacía de quien recibe tampoco se lleva herederos, venta ni ofertas ajenas).
+  const cambianDeDueno = suya ? [sala.id, suya.id] : [sala.id];
+  pasos.push(db.prepare("UPDATE rooms SET owner_id = ? WHERE id = ? AND owner_id = ?").bind(paraUser, sala.id, t.de_user));
+  for (const id of cambianDeDueno) {
+    pasos.push(
+      db.prepare("DELETE FROM herederos WHERE room_id = ?").bind(id),
+      db.prepare("UPDATE rooms SET venta_abierta = 0, venta_precio_cents = NULL, venta_desde = NULL WHERE id = ?").bind(id),
+      db.prepare("UPDATE ofertas SET estado = 'cancelada', resuelto = unixepoch() WHERE room_id = ? AND estado IN ('pendiente', 'aceptada')").bind(id),
+      db.prepare("UPDATE traspasos SET estado = 'cancelado', resuelto = unixepoch() WHERE room_id = ? AND estado = 'pendiente' AND id != ?").bind(id, t.id),
+    );
+  }
+  try {
+    await db.batch(pasos);
+  } catch (err) {
+    // La reclamación no procedió (algo cambió en medio) o falló la base: no se
+    // tocó nada. Quien llama lo trata como cualquier otro «no se pudo».
+    console.error("traspaso", t.id, err);
+    return { ok: false, error: "ya_no_procede" };
+  }
   return { ok: true, slug: sala.slug, nuevaSalaDelQueEntrega: nueva };
 }
 

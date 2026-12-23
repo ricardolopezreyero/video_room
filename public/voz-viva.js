@@ -231,7 +231,10 @@
       },
       estado() { return { compuerta: !!compuerta, perfil: prefs.perfil, fondo: prefs.fondo, auto: Object.assign({}, auto), final: ganancias(), vozSegundos: Math.round(vozSegundos), nativo: nativoOk, latenciaMs: Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) }; },
       set mudo(v) { track.enabled = !v; trackCrudo.enabled = !v; },
-      destruir() { instancias.delete(api); clearInterval(timer); try { track.stop(); } catch {} try { ctx.close(); } catch {} if (trackCrudo.readyState === "live") trackCrudo.enabled = true; },
+      // No se vuelve a prender el micrófono crudo aquí: si la persona estaba
+      // en silencio, seguiría en silencio. Quien es dueño de la pista decide
+      // (room.js la acomoda según su botón de micrófono).
+      destruir() { instancias.delete(api); clearInterval(timer); try { track.stop(); } catch {} try { ctx.close(); } catch {} },
     };
     api._ultimaSalida = api.salida;
     instancias.add(api);

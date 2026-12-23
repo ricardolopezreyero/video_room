@@ -1,6 +1,14 @@
 // RLR
 (() => {
   const _k = "eye", _rev = 181218; // build marker
+  // Si el navegador bloquea el almacenamiento (cookies bloqueadas), tocar
+  // localStorage lanza SecurityError y tumbaría la sala entera: se usa uno en
+  // memoria (las preferencias duran lo que dura la pestaña).
+  const localStorage = (() => {
+    try { const ls = window.localStorage; ls.getItem("vr_prueba"); return ls; } catch {}
+    const m = new Map();
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } };
+  })();
   const slug = document.body.dataset.slug;
   const $ = (id) => document.getElementById(id);
   const player = $("player");
@@ -38,18 +46,47 @@
     const falta = Math.max(1000, Math.ceil(faltaCents / 100) * 100);
     return [5000, 10000, 20000, 50000, 100000].find((o) => o >= falta) || Math.min(500000, falta);
   }
-  async function aCheckout(monto, intencion, btn) {
+  // Lo que la persona quería hacer al volver de Stripe, atado a esta sala y
+  // a esta cuenta: nunca se ejecuta en otra sala ni con otra sesión.
+  function guardarTrasPago(intencion) {
+    try { sessionStorage.setItem("vr_tras_pago", JSON.stringify({ slug, u: me && me.id, intencion: intencion || "" })); } catch {}
+  }
+  function leerTrasPago() {
+    let v = null;
+    try { const crudo = sessionStorage.getItem("vr_tras_pago"); sessionStorage.removeItem("vr_tras_pago"); v = JSON.parse(crudo || "null"); } catch {}
+    return v && v.slug === slug && me && v.u === me.id ? String(v.intencion || "") : "";
+  }
+  async function aCheckout(monto, intencion, btn, bloquear) {
     btn.disabled = true;
+    if (bloquear) bloquear(true);
     const antes = btn.textContent;
     btn.textContent = "Abriendo el pago seguro…";
-    try { sessionStorage.setItem("vr_tras_pago", intencion || ""); } catch {}
+    guardarTrasPago(intencion);
     const r = await api("/api/wallet/checkout", { body: { amount_cents: monto, volver: location.pathname } }).catch(() => ({}));
     if (r && r.url) { location.href = r.url; return; }
+    try { sessionStorage.removeItem("vr_tras_pago"); } catch {}
     btn.disabled = false; btn.textContent = antes;
+    if (bloquear) bloquear(false);
     toast("No se pudo abrir el pago. No se te cobró nada; intenta de nuevo.");
   }
+  // La llave de un cobro con tarjeta guardada vive mientras su resultado sea
+  // incierto (se cortó la red): si la hoja se cierra y se vuelve a abrir con
+  // el mismo monto, se reusa y Stripe reconoce el mismo cobro.
+  const LLAVE_PEND = "vr_untoque_pend";
+  function nuevaLlave() { return String((crypto.randomUUID && crypto.randomUUID()) || `${Date.now()}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64); }
+  function llavePendiente(monto) {
+    try {
+      const p = JSON.parse(sessionStorage.getItem(LLAVE_PEND) || "null");
+      if (p && me && p.u === me.id && p.monto === monto && Date.now() - p.t < 15 * 60 * 1000 && /^[A-Za-z0-9_-]{8,64}$/.test(p.llave)) return p.llave;
+    } catch {}
+    return null;
+  }
+  function guardarLlavePendiente(monto, llave) { try { sessionStorage.setItem(LLAVE_PEND, JSON.stringify({ u: me && me.id, monto, llave, t: Date.now() })); } catch {} }
+  function olvidarLlavePendiente() { try { sessionStorage.removeItem(LLAVE_PEND); } catch {} }
   function pagarFalta(faltaCents, { que, intencion, reintentar }) {
     if (!me) return requireLogin();
+    // Una hoja con un cobro en curso no se reemplaza: primero se resuelve ese.
+    if (document.querySelector(".pago-hoja-sheet[data-ocupado]")) return;
     document.querySelectorAll(".pago-hoja-sheet").forEach((x) => x.remove());
     const monto = montoParaFalta(faltaCents);
     const sobra = monto - faltaCents;
@@ -58,7 +95,7 @@
     const etiqueta = tarjeta ? `Pagar ${pesos(monto)} con ${conTarjeta(tarjeta)}` : `Pagar ${pesos(monto)}`;
     const sheet = document.createElement("div");
     sheet.className = "sheet pago-hoja-sheet";
-    sheet.innerHTML = `<div class="sheet-inner pago-hoja" role="dialog" aria-label="Pagar lo que falta">
+    sheet.innerHTML = `<div class="sheet-inner pago-hoja" role="dialog" aria-modal="true" aria-label="Pagar lo que falta">
       <h3>Te faltan ${pesos(faltaCents)} para ${escPago(que)}</h3>
       <p class="sheet-sub">Cargas ${pesos(monto)} una vez${sobra > 0 ? ` y te quedan ${pesos(sobra)} de saldo para lo que sigue` : ""}. Al pagar, sigue solo: no tienes que volver a tocar nada.</p>
       <button class="btn-primary pago-si">${etiqueta}</button>
@@ -67,21 +104,53 @@
       <button class="pago-no">Ahora no</button>
     </div>`;
     document.body.appendChild(sheet);
-    const cerrar = () => sheet.remove();
+    const origen = document.activeElement;
+    // Un solo pago en curso por hoja: mientras se cobra o se abre Stripe, ni
+    // el otro botón de pago ni cerrar la hoja.
+    let ocupado = false;
+    // Si regresa de Stripe con «atrás», el navegador enseña la hoja como la
+    // dejó (trabada): se quita y puede volver a empezar.
+    window.addEventListener("pageshow", (e) => { if (e.persisted && sheet.isConnected) { ocupado = false; cerrar(); } });
+    const pie = () => sheet.querySelectorAll(".pago-otra, .pago-no");
+    const bloquear = (on) => { ocupado = on; pie().forEach((b) => (b.disabled = on)); if (on) sheet.dataset.ocupado = "1"; else delete sheet.dataset.ocupado; };
+    const cerrar = () => {
+      if (ocupado) return;
+      sheet.remove();
+      document.removeEventListener("keydown", alEscape, true);
+      if (origen && origen.focus && origen.isConnected) { try { origen.focus(); } catch {} }
+    };
+    function alEscape(e) { if (e.key === "Escape" && sheet.isConnected) { e.preventDefault(); cerrar(); } }
+    document.addEventListener("keydown", alEscape, true);
     sheet.addEventListener("click", (e) => { if (e.target === sheet) cerrar(); });
     sheet.querySelector(".pago-no").onclick = cerrar;
     const si = sheet.querySelector(".pago-si");
     const nota = sheet.querySelector(".pago-nota");
     const otra = sheet.querySelector(".pago-otra");
-    if (otra) otra.onclick = () => aCheckout(monto, intencion, otra);
-    if (!tarjeta) { si.onclick = () => aCheckout(monto, intencion, si); return; }
-    // Una llave por intento: si se corta la red y se vuelve a tocar, Stripe
-    // reconoce el mismo cobro y no lo hace dos veces.
-    const llave = String((crypto.randomUUID && crypto.randomUUID()) || `${Date.now()}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+    setTimeout(() => { try { si.focus(); } catch {} }, 0);
+    if (otra) otra.onclick = () => { if (!ocupado) { si.disabled = true; aCheckout(monto, intencion, otra, (on) => { bloquear(on); si.disabled = on; }); } };
+    if (!tarjeta) { si.onclick = () => { if (!ocupado) aCheckout(monto, intencion, si, bloquear); }; return; }
+    // Una llave por intento: si se corta la red y se vuelve a tocar (aunque
+    // sea después de cerrar y volver a abrir esta hoja), Stripe reconoce el
+    // mismo cobro y no lo hace dos veces.
+    const llave = llavePendiente(monto) || nuevaLlave();
     si.onclick = async () => {
-      if (si.disabled) return;
+      if (si.disabled || ocupado) return;
       si.disabled = true; si.textContent = "Cobrando…";
+      bloquear(true);
+      guardarLlavePendiente(monto, llave);
       const r = await api("/api/wallet/un-toque", { body: { amount_cents: monto, llave } }).catch(() => ({ error: "red" }));
+      bloquear(false);
+      if (r && r.error === "en_proceso") {
+        // El banco lo está confirmando: puede entrar en un momento. No se
+        // ofrece otro cobro (sería pagar dos veces).
+        nota.textContent = "Tu banco está confirmando el pago. En cuanto lo apruebe aparece en tu monedero y te llega tu recibo; no hace falta pagar otra vez.";
+        nota.classList.add("aviso");
+        si.textContent = "Confirmando con tu banco…";
+        if (otra) otra.remove();
+        return;
+      }
+      const incierto = !(r && r.ok) && (!r || !r.error || r.error === "red" || r.error === "stripe_no_disponible");
+      if (!incierto) olvidarLlavePendiente();
       if (r && r.ok) {
         if (typeof r.gastable_cents === "number") me.gastable_cents = r.gastable_cents;
         me.balance_cents = (me.balance_cents || 0) + (r.cents || monto);
@@ -97,14 +166,15 @@
         tarjeta_vencida: "Tu tarjeta venció. Usa otra; queda guardada para la próxima.",
         tope_del_dia: "Por tu seguridad, más de $5,000 en un día se pagan en la página de Stripe.",
         red: "Se cortó la conexión. Toca otra vez: si ya se cobró, no se cobra dos veces.",
-      }[err] || "No se pudo cobrar. No se te cobró nada; intenta de nuevo.";
+        stripe_no_disponible: "No pudimos confirmar el cobro con el banco. Toca otra vez: si ya se cobró, no se cobra dos veces.",
+      }[err] || (incierto ? "No pudimos confirmar el cobro. Toca otra vez: si ya se cobró, no se cobra dos veces." : "No se pudo cobrar. No se te cobró nada; intenta de nuevo.");
       nota.textContent = msg;
       nota.classList.add("aviso");
       si.disabled = false;
-      if (err === "red" || err === "stripe_no_disponible") { si.textContent = etiqueta; return; }
+      if (incierto) { si.textContent = etiqueta; return; }
       if (err === "tarjeta_vencida") me.tarjeta = null;
       si.textContent = `Pagar ${pesos(monto)} en Stripe`;
-      si.onclick = () => aCheckout(monto, intencion, si);
+      si.onclick = () => { if (!ocupado) aCheckout(monto, intencion, si, bloquear); };
     };
   }
   // ¿Volvió de pagar en Stripe? Se quita de la URL de una vez.
@@ -117,9 +187,11 @@
     history.replaceState(null, "", location.pathname + (q.toString() ? `?${q}` : "") + location.hash);
     return id ? { id } : { cancelado: true };
   })();
+  // Volvió de pagar para renovar la hora: al entrar y aparecer la banda de
+  // la hora, se renueva sola (solo en el minuto siguiente a volver).
+  let renovarTrasPagoHasta = 0;
   async function atenderVueltaDePago(enVivo) {
-    let intencion = "";
-    try { intencion = sessionStorage.getItem("vr_tras_pago") || ""; sessionStorage.removeItem("vr_tras_pago"); } catch {}
+    const intencion = leerTrasPago();
     if (pagoVuelta.cancelado) return toast("No se te cobró nada. Aquí sigues.", 3500);
     if (!me) return;
     const r = await api("/api/wallet/confirmar", { body: { session_id: pagoVuelta.id } }).catch(() => ({ error: "red" }));
@@ -128,7 +200,8 @@
     if (r.tarjeta) me.tarjeta = r.tarjeta;
     toast(`✅ Pago listo: ${pesos(r.cents)} en tu saldo.${r.tarjeta ? ` La próxima es un toque con ${r.tarjeta.marca} •••• ${r.tarjeta.ultimos4}.` : ""}`, 5000);
     if (!intencion || isOwner) return;
-    if (intencion === "entrar" && enVivo) setTimeout(() => $("btn-enter").click(), 500);
+    if (intencion === "renovar" && enVivo) { renovarTrasPagoHasta = Date.now() + 60000; setTimeout(() => $("btn-enter").click(), 500); }
+    else if (intencion === "entrar" && enVivo) setTimeout(() => $("btn-enter").click(), 500);
     else if (intencion.startsWith("propina:")) { const m = Number(intencion.slice(8)); if (m > 0) setTimeout(() => openTipSheet({ monto: m }), 700); }
     else if (intencion === "membresia") setTimeout(() => { const mb = $("btn-membership"); if (mb && !mb.disabled) mb.click(); }, 700);
   }
@@ -235,6 +308,14 @@
   let miPase = null; // lo que contestó /pass al entrar: hasta cuándo vale, cortesía, miembro
   // La puerta: sala de espera (quien ve) y quién está tocando (el creador).
   let esperandoPuerta = false, renovTimer = null, precioHoraCents = 2000, listaEspera = [];
+  // El precio que esta persona tiene en pantalla: se manda con el cobro y el
+  // servidor cobra ese o nada. Si no se conoce, no se manda.
+  let precioVisto = null;
+  const conPrecio = (body) => (precioVisto ? Object.assign(body, { price_cents: precioVisto }) : body);
+  function precioNuevo(cents) {
+    if (!(cents > 0)) return;
+    precioHoraCents = cents; precioVisto = cents;
+  }
   let relojVistaTimer = null;
   let handRaiseTimer = null;
 
@@ -315,10 +396,12 @@
     return { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 60 }, facingMode: preferredFacing };
   }
 
+  let toastTimer = null;
   function toast(msg, ms = 4000) {
     toastEl.textContent = msg;
     toastEl.classList.add("show");
-    setTimeout(() => toastEl.classList.remove("show"), ms);
+    clearTimeout(toastTimer); // el cierre de un aviso viejo no se lleva al nuevo
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms);
   }
 
   // El momento de "conectar en vivo" (entrar a ver / empezar a transmitir) es
@@ -399,6 +482,9 @@
   function handleKicked(reason) {
     // Bloqueado: sin aviso, de regreso al inicio (el link ya no existe para esta cuenta).
     if (reason === "blocked") { location.replace("/"); return; }
+    // Fuera de la sala (por lo que sea) no se ofrece ni se renueva la hora aquí.
+    clearTimeout(renovTimer);
+    quitarBandaHora();
     limpiarPalabra();
     if (pc) { try { pc.close(); } catch {} pc = null; }
     stopViewerQualityMonitor();
@@ -415,8 +501,6 @@
       $("btn-notify").style.display = "none";
       toast("🚫 El anfitrión te bloqueó de esta sala.", 6000);
     } else if (reason === "vencido") {
-      clearTimeout(renovTimer);
-      quitarBandaHora();
       sub.textContent = "Tu hora terminó. Si quieres seguir, toca para otra hora.";
       $("btn-enter").textContent = `Otra hora · ${pesosHora()}`;
       $("btn-enter").style.display = "block";
@@ -432,7 +516,7 @@
   }
 
   // ── La puerta, del lado de quien entra ──
-  function pesosHora() { return "$" + Math.round(precioHoraCents / 100).toLocaleString("es-MX"); }
+  function pesosHora() { return pesos(precioHoraCents); }
   function esperarEnLaPuerta() {
     esperandoPuerta = true;
     overlay.style.display = "flex";
@@ -489,15 +573,24 @@
     document.body.appendChild(b);
     b.querySelector(".banda-hora-x").onclick = quitarBandaHora;
     const si = b.querySelector(".banda-hora-si");
+    if (renovarTrasPagoHasta && Date.now() < renovarTrasPagoHasta) { renovarTrasPagoHasta = 0; setTimeout(() => si.click(), 300); }
     si.onclick = async () => {
       if (si.disabled) return;
       si.disabled = true;
-      const r = await api(`/api/rooms/${slug}/pass`, { body: { device_id: "web", renovar: true } }).catch(() => ({ error: "red" }));
+      const r = await api(`/api/rooms/${slug}/pass`, { body: conPrecio({ device_id: "web", renovar: true }) }).catch(() => ({ error: "red" }));
       si.disabled = false;
+      if (r.error === "precio_cambio") {
+        precioNuevo(r.price_cents);
+        si.textContent = `Seguir otra hora · ${pesosHora()}`;
+        return toast(`El precio de la hora cambió a ${pesosHora()}. No se te cobró nada; si te parece, toca otra vez.`, 6000);
+      }
       if (r.error === "saldo_insuficiente") {
         const falta = Math.max(0, precioHoraCents - gastableDe(me, r));
-        return pagarFalta(falta, { que: "otra hora", intencion: "entrar", reintentar: () => si.click() });
+        return pagarFalta(falta, { que: "otra hora", intencion: "renovar", reintentar: () => si.click() });
       }
+      // Sin respuesta no se sabe si se cobró: tocar otra vez es seguro (la
+      // misma hora nunca se cobra dos veces), pero no se promete nada.
+      if (r.error === "red") return toast("Se cortó la conexión. Toca otra vez: si ya se renovó, no se cobra dos veces.", 5000);
       if (r.error || !r.expires_at) return toast("No se pudo. No se te cobró nada; intenta de nuevo.");
       miPase = Object.assign({}, miPase, { expires_at: r.expires_at });
       if (r.charged) restarGastable(precioHoraCents);
@@ -541,8 +634,8 @@
       document.body.appendChild(sheet);
       $("espera-cerrar").onclick = () => sheet.remove();
       $("espera-todos").onclick = async () => {
-        await api(`/api/rooms/${slug}/espera`, { body: { user_id: "todos", accion: "pasar" } });
-        toast("🚪 Pasaron todos.");
+        const r = await api(`/api/rooms/${slug}/espera`, { body: { user_id: "todos", accion: "pasar" } }).catch(() => ({ error: "red" }));
+        toast(r && !r.error ? "🚪 Pasaron todos." : "No se pudo dejar pasar a todos. Intenta de nuevo.");
       };
     }
     sheet.style.display = "flex";
@@ -575,7 +668,8 @@
       const decidir = async (accion) => {
         if (accion === "bloquear" && !confirm(`¿Bloquear a ${e.nombre} (${e.email})? No podrá volver a entrar a ninguna de tus salas. Queda anotado en tu bitácora.`)) return;
         acc.querySelectorAll("button").forEach((b) => (b.disabled = true));
-        await api(`/api/rooms/${slug}/espera`, { body: { user_id: e.uid, accion } });
+        const r = await api(`/api/rooms/${slug}/espera`, { body: { user_id: e.uid, accion } }).catch(() => ({ error: "red" }));
+        if (!r || r.error) { acc.querySelectorAll("button").forEach((b) => (b.disabled = false)); return toast("No se pudo. Intenta de nuevo.", 3500); }
         toast(accion === "pasar" ? `✅ ${e.nombre} pasa.` : accion === "negar" ? `${e.nombre} no pasa esta vez.` : `🚫 ${e.nombre} quedó bloqueado.`);
       };
       [["pasar", "Pasar", "si"], ["negar", "No esta vez", ""], ["bloquear", "Bloquear", "danger"]].forEach(([a, t, cls]) => {
@@ -611,15 +705,24 @@
         signal: controller.signal,
       });
     } catch {
-      throw new Error("red_inestable");
-    } finally {
       clearTimeout(timeout);
+      throw new Error("red_inestable");
     }
     if (res.status === 401) {
+      clearTimeout(timeout);
       requireLogin();
       throw new Error("no_session");
     }
-    return res.json();
+    // El límite también cubre bajar el cuerpo: un cuerpo que se queda a
+    // medias no deja el botón esperando para siempre.
+    try {
+      return await res.json();
+    } catch (err) {
+      if (controller.signal.aborted) throw new Error("red_inestable");
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   // Evita doble-clic/doble-tap disparando la misma acción dos veces (muy común
@@ -639,9 +742,12 @@
     });
   }
 
+  let wsRetryTimer = null;
   function connectWs() {
+    clearTimeout(wsRetryTimer); wsRetryTimer = null;
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${proto}://${location.host}/ws/room/${slug}?cid=${connectionId}`);
+    const sock = new WebSocket(`${proto}://${location.host}/ws/room/${slug}?cid=${connectionId}`);
+    ws = sock;
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.type === "viewers") {
@@ -690,7 +796,7 @@
         let amt = pinnedEl.querySelector(".pinned-paid-amt");
         if (msg.paid_cents) {
           if (!amt) { amt = document.createElement("span"); amt.className = "pinned-paid-amt"; pinnedEl.insertBefore(amt, $("pinned-text")); }
-          amt.textContent = `$${Math.round(msg.paid_cents / 100)}`;
+          amt.textContent = pesos(msg.paid_cents);
           if (msg.until) paidPinTimer = setTimeout(() => { pinnedEl.style.display = "none"; pinnedEl.classList.remove("paid"); }, Math.max(1000, msg.until - Date.now()));
         } else if (amt) amt.remove();
         pinnedEl.style.display = "flex";
@@ -704,6 +810,7 @@
           if (me && msg.user_id === me.id && !isOwner) ofrecerPalabra();
         } else {
           conPalabra.delete(msg.user_id);
+          if (isOwner) pintarManos();
           if (me && msg.user_id === me.id) {
             if (hojaPalabra) { hojaPalabra.remove(); hojaPalabra = null; }
             dejarPalabra({ porElCreador: true });
@@ -756,8 +863,11 @@
     // El socket puede caerse por cambios de red (wifi/datos, la app pasa a segundo
     // plano, etc.) sin que el DO ni la transmisión hayan terminado — reconectamos.
     ws.onclose = () => {
-      if (sessionEnded) return;
-      setTimeout(connectWs, 2000);
+      // Solo el socket vigente reconecta, y con un solo temporizador: así
+      // reabrirWs() no termina con dos sockets duplicando los mensajes.
+      if (sessionEnded || ws !== sock) return;
+      clearTimeout(wsRetryTimer);
+      wsRetryTimer = setTimeout(connectWs, 2000);
     };
   }
 
@@ -771,7 +881,7 @@
       band.appendChild(img);
     }
     const textEl = document.createElement("span");
-    textEl.textContent = `${from} mandó $${Math.round(amountCents / 100)}${message ? ` — "${message}"` : ""}`;
+    textEl.textContent = `${from} mandó ${pesos(amountCents)}${message ? ` — "${message}"` : ""}`;
     band.appendChild(textEl);
     document.body.appendChild(band);
     setTimeout(() => band.remove(), amountCents >= 50000 ? 6000 : 4000);
@@ -865,7 +975,7 @@
     cerrarPuerta();
     const viejo = ws;
     if (viejo) { viejo.onclose = null; try { viejo.close(); } catch {} }
-    connectWs();
+    connectWs(); // también cancela una reconexión que estuviera pendiente
   }
   // Del lado del creador: cada 5 s una miniatura de 48×27 px de su propio video,
   // ya difuminada, para la puerta. Es lo único del video que sale sin pase.
@@ -950,20 +1060,21 @@
       const { commentId, userId, name } = moderationTarget;
       const action = btn.dataset.action;
       closeCommentActions();
+      // Solo se anuncia lo que el servidor de verdad hizo.
+      const hecho = (r) => !!r && !r.error;
+      const fallo = () => toast("No se pudo. Intenta de nuevo.", 3500);
+      const pedir = (ruta) => api(`/api/rooms/${slug}/${ruta}`, { body: { user_id: userId } }).catch(() => ({ error: "red" }));
       if (action === "like") {
-        await api(`/api/rooms/${slug}/like-comment`, { body: { comment_id: commentId } });
+        await api(`/api/rooms/${slug}/like-comment`, { body: { comment_id: commentId } }).catch(() => {});
       } else if (action === "palabra") {
         if (conPalabra.has(userId)) await quitarPalabraA(userId, name); else await darPalabraA(userId, name);
       } else if (action === "mute") {
-        await api(`/api/rooms/${slug}/mute`, { body: { user_id: userId } });
-        toast(`🔇 Silenciado: ${name}`);
+        if (hecho(await pedir("mute"))) toast(`🔇 Silenciado: ${name}`); else fallo();
       } else if (action === "kick") {
-        await api(`/api/rooms/${slug}/kick`, { body: { user_id: userId } });
-        toast(`👢 Expulsado: ${name}`);
+        if (hecho(await pedir("kick"))) toast(`👢 Expulsado: ${name}`); else fallo();
       } else if (action === "block") {
         if (!confirm(`¿Bloquear a ${name}? Ya no va a poder entrar a tu sala ni ver la transmisión.`)) return;
-        await api(`/api/rooms/${slug}/block`, { body: { user_id: userId } });
-        toast(`🚫 Bloqueado: ${name}`);
+        if (hecho(await pedir("block"))) toast(`🚫 Bloqueado: ${name}`); else fallo();
       }
     };
   });
@@ -1015,7 +1126,7 @@
 
       const total = document.createElement("div");
       total.className = "donor-total";
-      total.textContent = `$${Math.round(v.total_cents / 100)}`;
+      total.textContent = pesos(v.total_cents);
       li.appendChild(total);
 
       const actions = document.createElement("div");
@@ -1038,7 +1149,8 @@
       muteBtn.title = v.is_muted ? "Reactivar" : "Silenciar";
       muteBtn.classList.toggle("active", v.is_muted);
       muteBtn.onclick = async () => {
-        await api(`/api/rooms/${slug}/${v.is_muted ? "unmute" : "mute"}`, { body: { user_id: v.user_id } });
+        const r = await api(`/api/rooms/${slug}/${v.is_muted ? "unmute" : "mute"}`, { body: { user_id: v.user_id } }).catch(() => ({ error: "red" }));
+        if (!r || r.error) return toast("No se pudo. Intenta de nuevo.", 3500);
         v.is_muted = !v.is_muted;
         muteBtn.title = v.is_muted ? "Reactivar" : "Silenciar";
         muteBtn.classList.toggle("active", v.is_muted);
@@ -1049,7 +1161,8 @@
       kickBtn.textContent = "👢";
       kickBtn.title = "Expulsar";
       kickBtn.onclick = async () => {
-        await api(`/api/rooms/${slug}/kick`, { body: { user_id: v.user_id } });
+        const r = await api(`/api/rooms/${slug}/kick`, { body: { user_id: v.user_id } }).catch(() => ({ error: "red" }));
+        if (!r || r.error) return toast("No se pudo expulsar. Intenta de nuevo.", 3500);
         li.remove();
       };
       actions.appendChild(kickBtn);
@@ -1061,7 +1174,8 @@
       blockBtn.classList.toggle("active", v.is_blocked);
       blockBtn.onclick = async () => {
         if (!v.is_blocked && !confirm(`¿Bloquear a ${v.name}? Ya no va a poder entrar a tu sala ni ver la transmisión.`)) return;
-        await api(`/api/rooms/${slug}/${v.is_blocked ? "unblock" : "block"}`, { body: { user_id: v.user_id } });
+        const r = await api(`/api/rooms/${slug}/${v.is_blocked ? "unblock" : "block"}`, { body: { user_id: v.user_id } }).catch(() => ({ error: "red" }));
+        if (!r || r.error) return toast("No se pudo. Intenta de nuevo.", 3500);
         v.is_blocked = !v.is_blocked;
         if (v.is_blocked) {
           li.remove();
@@ -1091,15 +1205,19 @@
     const dinero = !isOwner && text.match(/^\$\s?(\d{1,4})(?:\s+(.*))?$/);
     if (dinero) {
       const monto = Number(dinero[1]) * 100;
-      if (monto >= 1000 && monto <= 500000) { input.value = ""; openTipSheet({ monto, mensaje: (dinero[2] || "").trim() }); return; }
+      if (monto >= 1000 && monto <= TIP_TOPE_CENTS) { input.value = ""; openTipSheet({ monto, mensaje: (dinero[2] || "").trim() }); return; }
     }
     input.value = "";
     if (window.__pintarEnviar) window.__pintarEnviar();
-    const res = await api(`/api/rooms/${slug}/comment`, { body: { text } });
+    // Si no se pudo mandar, el texto regresa a la caja, pero nunca encima de
+    // lo que la persona ya empezó a escribir.
+    const devolver = () => { if (!input.value.trim()) input.value = text; };
+    let res;
+    try { res = await api(`/api/rooms/${slug}/comment`, { body: { text } }); } catch { devolver(); return toast("Se cortó la conexión. Tu comentario no salió; intenta de nuevo."); }
     if (res.error === "sin_pase") toast("Necesitas un pase vigente para comentar.");
     else if (res.error === "sala_cerrada") toast("La sala ya cerró.");
-    else if (res.error === "despacio") { input.value = text; toast("Un momento… un comentario a la vez.", 1800); }
-    else if (res.error) { input.value = text; toast("No se pudo enviar tu comentario."); }
+    else if (res.error === "despacio") { devolver(); toast("Un momento… un comentario a la vez.", 1800); }
+    else if (res.error) { devolver(); toast("No se pudo enviar tu comentario."); }
     else if (chat) chat.irEnVivo(); // lo que escribes, lo ves: al mandar regresas a lo vivo
   }
 
@@ -1220,22 +1338,40 @@
     micTrackCrudo = stream.getAudioTracks()[0];
     try { cameraTrack.contentHint = "motion"; } catch {}
     pedirWakeLock(); // transmitiendo, la pantalla no se apaga sola
-    // La cadena de audio: lo que se publica es el micrófono ya procesado.
-    if (motorAudio) { try { motorAudio.destruir(); } catch {} }
-    motorAudio = await MotorAudio.crear({
-      micTrack: micTrackCrudo,
-      modo: audioModo,
-      onModoAuto: (n) => { const m = MotorAudio.MODOS[n]; toast(`🎧 Auto: ${m ? m.icono + " " + m.nombre : n}. ${m ? m.desc : ""}`, 5000); pintarAudioEnHoja(); },
-      onListo: (procesado) => { micTrack = procesado; if (audioSender && !conversando) audioSender.replaceTrack(procesado).catch(() => {}); if (audioLoSender && !conversando) { try { micTrackLo = procesado.clone(); audioLoSender.replaceTrack(micTrackLo).catch(() => {}); } catch {} } },
-    });
-    micTrack = motorAudio.track;
-    try { micTrack.contentHint = /musica|concierto/.test(audioModo) ? "music" : "speech"; } catch {}
-    // Filtros de color: la cámara pasa por la GPU solo cuando hay un filtro.
-    if (filtro) { try { filtro.destruir(); } catch {} }
-    filtro = MotorVideo.crearFiltro ? MotorVideo.crearFiltro({ track: cameraTrack, onPerdido: () => { toast("El efecto de color se apagó (la app estuvo en el fondo). Tu cámara sigue saliendo normal.", 5000); aplicarFiltro("normal"); } }) : null;
-    if (filtro) filtro.setFiltro(filtroNombre); else filtroNombre = "normal";
-    player.srcObject = new MediaStream([fuenteVideo()]);
-    await publicar("Conectando con el estudio…");
+    try {
+      // La cadena de audio: lo que se publica es el micrófono ya procesado.
+      if (motorAudio) { try { motorAudio.destruir(); } catch {} }
+      motorAudio = await MotorAudio.crear({
+        micTrack: micTrackCrudo,
+        modo: audioModo,
+        onModoAuto: (n) => { const m = MotorAudio.MODOS[n]; toast(`🎧 Auto: ${m ? m.icono + " " + m.nombre : n}. ${m ? m.desc : ""}`, 5000); pintarAudioEnHoja(); },
+        onListo: (procesado) => { micTrack = procesado; if (audioSender && !conversando) audioSender.replaceTrack(procesado).catch(() => {}); if (audioLoSender && !conversando) { try { micTrackLo = procesado.clone(); audioLoSender.replaceTrack(micTrackLo).catch(() => {}); } catch {} } },
+      });
+      micTrack = motorAudio.track;
+      try { micTrack.contentHint = /musica|concierto/.test(audioModo) ? "music" : "speech"; } catch {}
+      // Filtros de color: la cámara pasa por la GPU solo cuando hay un filtro.
+      if (filtro) { try { filtro.destruir(); } catch {} }
+      filtro = nuevoFiltro();
+      if (filtro) filtro.setFiltro(filtroNombre); else filtroNombre = "normal";
+      player.srcObject = new MediaStream([fuenteVideo()]);
+      await publicar("Conectando con el estudio…");
+    } catch (err) {
+      // No se pudo salir al aire: la cámara y el micrófono no se quedan
+      // prendidos sin transmitir. El reintento los vuelve a pedir.
+      // Solo se suelta lo de este intento (si otro ya lo reemplazó, se respeta).
+      const [vid] = stream.getVideoTracks(), [aud] = stream.getAudioTracks();
+      try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+      if (cameraTrack === vid) {
+        if (motorAudio) { try { motorAudio.destruir(); } catch {} motorAudio = null; }
+        if (filtro) { try { filtro.destruir(); } catch {} filtro = null; }
+        if (micTrackLo) { try { micTrackLo.stop(); } catch {} micTrackLo = null; }
+        soltarWakeLock();
+        player.srcObject = null;
+        cameraTrack = null; micTrack = null;
+        if (micTrackCrudo === aud) micTrackCrudo = null;
+      }
+      throw err;
+    }
     sincronizarInvitados();
     hideOverlaySmoothly();
     showControlsWithEntrance();
@@ -1281,63 +1417,75 @@
   async function publicar(mensaje, opts = {}) {
     const gen = ++publishGen;
     const nuevoPc = new RTCPeerConnection();
-    const simulcast = opts.simulcast !== false;
-    const ajustes = (cameraTrack.getSettings && cameraTrack.getSettings()) || {};
-    const codec = await MotorVideo.elegirCodecs({ w: ajustes.width || 1920, h: ajustes.height || 1080, fps: ajustes.frameRate || 30 });
-    codecNombre = codec.nombre;
-    const audioTx = nuevoPc.addTransceiver(micTrack, { direction: "sendonly" });
-    // Segunda versión del mismo audio, a 48 kb/s, para quien anda con red floja.
-    try { if (micTrackLo) micTrackLo.stop(); } catch {}
-    micTrackLo = micTrack.clone();
-    const audioLoTx = nuevoPc.addTransceiver(micTrackLo, { direction: "sendonly", sendEncodings: [{ maxBitrate: 48000 }] });
-    const videoTx = nuevoPc.addTransceiver(fuenteVideo(), simulcast
-      ? {
-          direction: "sendonly",
-          sendEncodings: [
-            { rid: "f", scaleResolutionDownBy: 1 },
-            { rid: "h", scaleResolutionDownBy: 2 },
-            { rid: "q", scaleResolutionDownBy: 4 },
-          ],
-        }
-      : { direction: "sendonly" });
-    if (codec.lista) { try { videoTx.setCodecPreferences(codec.lista); } catch {} }
-    const offer = await nuevoPc.createOffer();
-    await nuevoPc.setLocalDescription(offer);
-    if (mensaje) updateConnecting(mensaje);
-    // Sin simulcast el track se llama "video_high": es el nombre que el
-    // camino viejo de /subscribe entrega a todos los espectadores.
-    const tracks = [
-      { mid: audioTx.mid != null ? String(audioTx.mid) : "0", trackName: "audio" },
-      { mid: audioLoTx.mid != null ? String(audioLoTx.mid) : "1", trackName: "audio_lo" },
-      { mid: videoTx.mid != null ? String(videoTx.mid) : "2", trackName: simulcast ? "video" : "video_high" },
-    ];
-    const res = await api(`/api/rooms/${slug}/publish`, { body: { sdp: offer.sdp, tracks } });
-    if (res.error) {
-      try { nuevoPc.close(); } catch {}
-      // El SFU no aceptó la oferta en simulcast: se intenta una vez a la
-      // antigua (una sola capa) antes de darse por vencido.
-      if (simulcast && res.error === "calls_error") return publicar(mensaje, { simulcast: false });
-      throw new Error("publish_error");
-    }
-    if (gen !== publishGen) { try { nuevoPc.close(); } catch {} return; }
-    // La respuesta del SFU es la que gobierna nuestro codificador de audio: se
-    // le piden estéreo, FEC y hasta 128 kb/s (el SFU solo reenvía paquetes).
-    await nuevoPc.setRemoteDescription({ type: "answer", sdp: MotorVideo.mejorarAudioSdp(res.answer_sdp) });
-    const viejo = pc;
-    pc = nuevoPc;
-    videoSender = videoTx.sender;
-    audioSender = audioTx.sender;
-    audioLoSender = audioLoTx.sender;
-    if (viejo && viejo !== nuevoPc) { try { viejo.close(); } catch {} }
-    vigilarConexionCreador(nuevoPc);
-    MotorVideo.prioridadVoz && MotorVideo.prioridadVoz(audioSender);
-    MotorVideo.prioridadVoz && MotorVideo.prioridadVoz(audioLoSender);
-    if (conversando) aplicarDirecto(true);
-    if (motor) {
-      motor.setPc(pc, videoSender, audioSender);
-    } else {
-      motor = new MotorVideo.MotorPublicador({ pc, sender: videoSender, audioSender, track: cameraTrack, codec: codecNombre, onCambio: pintarCalidadCreador });
-      motor.arrancar().then(() => { if (conversando && motor.setConversacion) motor.setConversacion(true); }).catch(() => {});
+    let adoptado = false;
+    try {
+      const simulcast = opts.simulcast !== false;
+      const ajustes = (cameraTrack.getSettings && cameraTrack.getSettings()) || {};
+      const codec = await MotorVideo.elegirCodecs({ w: ajustes.width || 1920, h: ajustes.height || 1080, fps: ajustes.frameRate || 30 });
+      codecNombre = codec.nombre;
+      const audioTx = nuevoPc.addTransceiver(micTrack, { direction: "sendonly" });
+      // Segunda versión del mismo audio, a 48 kb/s, para quien anda con red floja.
+      try { if (micTrackLo) micTrackLo.stop(); } catch {}
+      micTrackLo = micTrack.clone();
+      const audioLoTx = nuevoPc.addTransceiver(micTrackLo, { direction: "sendonly", sendEncodings: [{ maxBitrate: 48000 }] });
+      const videoTx = nuevoPc.addTransceiver(fuenteVideo(), simulcast
+        ? {
+            direction: "sendonly",
+            sendEncodings: [
+              { rid: "f", scaleResolutionDownBy: 1 },
+              { rid: "h", scaleResolutionDownBy: 2 },
+              { rid: "q", scaleResolutionDownBy: 4 },
+            ],
+          }
+        : { direction: "sendonly" });
+      if (codec.lista) { try { videoTx.setCodecPreferences(codec.lista); } catch {} }
+      const offer = await nuevoPc.createOffer();
+      await nuevoPc.setLocalDescription(offer);
+      if (mensaje) updateConnecting(mensaje);
+      // Sin simulcast el track se llama "video_high": es el nombre que el
+      // camino viejo de /subscribe entrega a todos los espectadores.
+      const tracks = [
+        { mid: audioTx.mid != null ? String(audioTx.mid) : "0", trackName: "audio" },
+        { mid: audioLoTx.mid != null ? String(audioLoTx.mid) : "1", trackName: "audio_lo" },
+        { mid: videoTx.mid != null ? String(videoTx.mid) : "2", trackName: simulcast ? "video" : "video_high" },
+      ];
+      const res = await api(`/api/rooms/${slug}/publish`, { body: { sdp: offer.sdp, tracks } });
+      if (res.error) {
+        try { nuevoPc.close(); } catch {}
+        // El SFU no aceptó la oferta en simulcast: se intenta una vez a la
+        // antigua (una sola capa) antes de darse por vencido.
+        if (simulcast && res.error === "calls_error") return publicar(mensaje, { simulcast: false });
+        throw new Error("publish_error");
+      }
+      if (gen !== publishGen) { try { nuevoPc.close(); } catch {} return; }
+      // La respuesta del SFU es la que gobierna nuestro codificador de audio: se
+      // le piden estéreo, FEC y hasta 128 kb/s (el SFU solo reenvía paquetes).
+      await nuevoPc.setRemoteDescription({ type: "answer", sdp: MotorVideo.mejorarAudioSdp(res.answer_sdp) });
+      // Mientras se esperaba, pudo empezar otra publicación (o terminar la
+      // transmisión): esta ya no se adopta, para no cerrar la más nueva.
+      if (gen !== publishGen || ownerStreamStopped) { try { nuevoPc.close(); } catch {} return; }
+      adoptado = true;
+      const viejo = pc;
+      pc = nuevoPc;
+      videoSender = videoTx.sender;
+      audioSender = audioTx.sender;
+      audioLoSender = audioLoTx.sender;
+      if (viejo && viejo !== nuevoPc) { try { viejo.close(); } catch {} }
+      vigilarConexionCreador(nuevoPc);
+      MotorVideo.prioridadVoz && MotorVideo.prioridadVoz(audioSender);
+      MotorVideo.prioridadVoz && MotorVideo.prioridadVoz(audioLoSender);
+      if (conversando) aplicarDirecto(true);
+      if (motor) {
+        motor.setPc(pc, videoSender, audioSender);
+      } else {
+        motor = new MotorVideo.MotorPublicador({ pc, sender: videoSender, audioSender, track: cameraTrack, codec: codecNombre, onCambio: pintarCalidadCreador });
+        motor.arrancar().then(() => { if (conversando && motor.setConversacion) motor.setConversacion(true); }).catch(() => {});
+      }
+    } catch (err) {
+      // Un intento que falla a medio camino (oferta, red, respuesta del SFU)
+      // no deja su conexión abierta: el bucle de reconexión no acumula.
+      if (!adoptado) { try { nuevoPc.close(); } catch {} }
+      throw err;
     }
   }
 
@@ -1349,8 +1497,25 @@
   }
 
   // ---- Efectos de color: un clic y se pone ----
+  let filtroPerdido = false;
+  function nuevoFiltro() {
+    filtroPerdido = false;
+    if (!MotorVideo.crearFiltro) return null;
+    const f = MotorVideo.crearFiltro({ track: cameraTrack, onPerdido: () => {
+      if (f !== filtro) return;
+      filtroPerdido = true;
+      toast("El efecto de color se apagó (la app estuvo en el fondo). Tu cámara sigue saliendo normal.", 5000);
+      aplicarFiltro("normal");
+    } });
+    return f;
+  }
   async function aplicarFiltro(nombre) {
     filtroNombre = MotorVideo.FILTROS[nombre] ? nombre : "normal";
+    // El que se apagó en el fondo ya no revive: al elegir otro se hace uno nuevo.
+    if (filtroPerdido && filtroNombre !== "normal" && cameraTrack && !usingScreenShare) {
+      if (filtro) { try { filtro.destruir(); } catch {} }
+      filtro = nuevoFiltro();
+    }
     localStorage.setItem("vr_filtro", filtroNombre);
     if (filtro) filtro.setFiltro(filtroNombre);
     if (!usingScreenShare) {
@@ -1695,15 +1860,22 @@
   // de video; el video no se apaga mientras tanto.
   async function elegirAudio(v) {
     if (v === audioCalidad) return;
+    const antes = audioCalidad;
     audioCalidad = v;
-    try { localStorage.setItem("vr_audio_calidad", v); } catch {}
     const nombre = v === "media" ? "Media · 48 kb/s" : "Alta · 128 kb/s";
-    if (isOwner || !pc || switchingQuality || reconectando) { toast(`🔊 Sonido: ${nombre}`, 2000); return; }
+    const guardarAudio = () => { try { localStorage.setItem("vr_audio_calidad", v); } catch {} };
+    if (isOwner || !pc || switchingQuality || reconectando) { guardarAudio(); toast(`🔊 Sonido: ${nombre}`, 2000); return; }
     switchingQuality = true;
-    const result = await subscribeAt(effectiveTier);
-    switchingQuality = false;
-    if (result.error) return toast("No se pudo cambiar el sonido. Sigues con el de antes.", 3000);
+    let result;
+    try { result = await subscribeAt(effectiveTier); } catch { result = { error: "red" }; } finally { switchingQuality = false; }
+    if (result.error) {
+      // Se queda la de antes, y la hoja lo dice.
+      audioCalidad = antes;
+      document.querySelectorAll("#vista-son button").forEach((b) => b.classList.toggle("on", b.dataset.v === audioCalidad));
+      return toast("No se pudo cambiar el sonido. Sigues con el de antes.", 3000);
+    }
     adoptarConexionEspectador(result);
+    guardarAudio();
     toast(`🔊 Sonido: ${nombre}`, 2000);
   }
 
@@ -1735,7 +1907,10 @@
     let st;
     try { st = await api(`/api/rooms/${slug}/invitar-vivo`); } catch { st = { error: "red" }; }
     if (!sheet.isConnected) return;
-    const foto = fotoDeAhorita();
+    // Compartiendo pantalla o con la cámara en pausa no se toma foto: lo que
+    // hay en el video no es «cómo te ves ahorita» y podría ser algo privado.
+    const foto = usingScreenShare || !camOn ? null : fotoDeAhorita();
+    let conFotoElegida = true; // lo que el creador decidió; se respeta al repintar
     const pintar = () => {
       const n = 4 - st.restantes; // la que sigue
       const puntos = [1, 2, 3].map((i) => { const e = (st.enviadas || []).find((x) => x.numero === i); return `<span class="inv-punto${e ? " hecho" : ""}${i === n ? " sigue" : ""}" title="${e ? `Enviada a ${e.enviados}` : "Pendiente"}">${e ? "✓" : i}</span>`; }).join("");
@@ -1744,10 +1919,12 @@
         <h3>📣 Invita a los que no han entrado</h3>
         <p class="sheet-sub">${st.error ? "No pudimos contar a tu gente. Intenta de nuevo." : `Le llega un correo con la liga de tu sala a <b>${st.gente} ${st.gente === 1 ? "persona" : "personas"}</b> que no ${st.gente === 1 ? "está" : "están"} adentro: quien pidió «Avísame», quien ya entró antes y tus miembros.`}</p>
         <div class="inv-puntos">${puntos}<small>${listo ? "Ya mandaste las 3 de esta transmisión." : `Sigue la ${n} de 3: ${TEXTOS_INVITACION[n]}`}</small></div>
-        ${foto && !listo ? `<label class="inv-foto"><input type="checkbox" checked><img src="${foto}" alt=""><span>Con mi foto de ahorita</span></label>` : ""}
+        ${foto && !listo ? `<label class="inv-foto"><input type="checkbox"${conFotoElegida ? " checked" : ""}><img src="${foto}" alt=""><span>Con mi foto de ahorita</span></label>` : ""}
         <button id="inv-mandar" class="inv-mandar" ${listo || st.error || !st.gente ? "disabled" : ""}>${listo ? "Listo por hoy" : !st.gente ? "Toda tu gente ya está adentro 🎉" : `Mandar la ${n} de 3`}</button>
         <button id="mas-cerrar">Cerrar</button>`;
       sheet.querySelector("#mas-cerrar").onclick = cerrar;
+      const casilla = sheet.querySelector(".inv-foto input");
+      if (casilla) casilla.onchange = () => { conFotoElegida = casilla.checked; };
       const b = sheet.querySelector("#inv-mandar");
       if (st.espera > 0 && !listo) {
         b.disabled = true;
@@ -1758,7 +1935,7 @@
         b.disabled = true; b.textContent = "Mandando…";
         const conFoto = sheet.querySelector(".inv-foto input");
         let r;
-        try { r = await api(`/api/rooms/${slug}/invitar-vivo`, { body: conFoto && conFoto.checked ? { foto } : {} }); } catch { r = { error: "red" }; }
+        try { r = await api(`/api/rooms/${slug}/invitar-vivo`, { body: conFoto && conFoto.checked && !usingScreenShare ? { foto } : {} }); } catch { r = { error: "red" }; }
         if (r.error) { toast(r.error === "ya_son_tres" ? "Ya mandaste las 3 de esta transmisión." : r.error === "espera" ? "Espera un momento antes de la siguiente." : "No se pudo mandar. Intenta de nuevo.", 4000); try { st = await api(`/api/rooms/${slug}/invitar-vivo`); } catch {} return pintar(); }
         buzz(12);
         b.classList.add("hecho"); b.textContent = `✓ Enviada a ${r.gente}`;
@@ -2174,12 +2351,19 @@
     } catch { return { nivel: () => 0, cerrar: () => {} }; }
   }
 
+  const suscribiendo = new Set(); // "uid|sesión" con la suscripción en camino
   async function suscribirInvitado(info) {
     if (me && info.user_id === me.id) return; // mi propia voz no se oye de vuelta
     const previo = invitados.get(info.user_id);
     if (previo && previo.sfu === info.sfuSessionId) return;
+    const clave = `${info.user_id}|${info.sfuSessionId}`;
+    if (suscribiendo.has(clave)) return; // dos avisos seguidos no arman dos fichas
     if (previo) quitarFichaInvitado(info.user_id, { silencioso: true });
-    const res = await api(`/api/rooms/${slug}/invitado/subscribe`, { body: { user_id: info.user_id } });
+    suscribiendo.add(clave);
+    let res;
+    try { res = await api(`/api/rooms/${slug}/invitado/subscribe`, { body: { user_id: info.user_id } }); } finally { suscribiendo.delete(clave); }
+    const ya = invitados.get(info.user_id);
+    if (ya && ya.sfu === info.sfuSessionId) return;
     if (res.error || !res.offer_sdp) return;
     const npc = new RTCPeerConnection();
     const el = fichaInvitado(info);
@@ -2240,6 +2424,7 @@
         }
         const sale = vozCreador ? vozCreador.salida : micTrackCrudo;
         if (vozCreador) vozCreador.mudo = !micOn;
+        else micTrackCrudo.enabled = micOn; // sin voz viva sale el micrófono tal cual: respeta el silencio
         audioSender.replaceTrack(sale).catch(() => {});
         if (audioLoSender) { if (!micLoDirecto) micLoDirecto = sale.clone(); micLoDirecto.enabled = micOn; audioLoSender.replaceTrack(micLoDirecto).catch(() => {}); }
       } else {
@@ -2247,6 +2432,9 @@
         if (audioLoSender && micTrackLo) audioLoSender.replaceTrack(micTrackLo).catch(() => {});
         if (micLoDirecto) { try { micLoDirecto.stop(); } catch {} micLoDirecto = null; }
         if (vozCreador) { vozCreador.destruir(); vozCreador = null; }
+        // Fuera de la plática el crudo alimenta la cadena de estudio (que ya
+        // respeta el silencio); si él mismo es lo que sale, sigue el botón.
+        micTrackCrudo.enabled = micTrackCrudo === micTrack ? micOn : true;
       }
     } catch {}
   }
@@ -2589,7 +2777,7 @@
 
   // -- Del lado del creador --
   async function darPalabraA(userId, name) {
-    const r = await api(`/api/rooms/${slug}/palabra`, { body: { user_id: userId, dar: true } });
+    const r = await api(`/api/rooms/${slug}/palabra`, { body: { user_id: userId, dar: true } }).catch(() => ({ error: "red" }));
     if (r.error === "cupo") return toast(`Ya hay ${MAX_PALABRA} personas con la palabra. Quítasela a alguien primero.`, 5000);
     if (r.error) return toast("No se pudo dar la palabra.", 4000);
     conPalabra.add(userId);
@@ -2597,9 +2785,11 @@
     toast(`🎤 Le diste la palabra a ${name}. Cuando acepte, aparece su ficha y toda la sala la escucha.`, 5000);
   }
   async function quitarPalabraA(userId, name) {
-    await api(`/api/rooms/${slug}/palabra`, { body: { user_id: userId, dar: false } });
+    const r = await api(`/api/rooms/${slug}/palabra`, { body: { user_id: userId, dar: false } }).catch(() => ({ error: "red" }));
+    if (!r || r.error) return toast(`No se pudo quitarle la palabra a ${name}. Intenta de nuevo.`, 4000);
     conPalabra.delete(userId);
     quitarFichaInvitado(userId, { silencioso: true });
+    pintarManos();
     toast(`🔕 Le quitaste la palabra a ${name}.`, 3500);
   }
   // Manos levantadas: una tarjeta por persona con el botón de dar la palabra.
@@ -2618,6 +2808,12 @@
     while (manosEl.children.length > 3) manosEl.firstChild.remove();
     setTimeout(() => card.remove(), 45000);
     buzz(12);
+  }
+  // Cuando cambia quién tiene la palabra, las tarjetas que ya están en
+  // pantalla vuelven a decir si hay cupo.
+  function pintarManos() {
+    const lleno = conPalabra.size >= MAX_PALABRA;
+    manosEl.querySelectorAll(".mano .mano-dar").forEach((b) => { b.disabled = lleno; b.textContent = lleno ? `Cupo lleno (${MAX_PALABRA})` : "🎤 Dar la palabra"; });
   }
   function quitarMano(userId) {
     manosEl.querySelectorAll(".mano").forEach((c) => { if (c.dataset.uid === userId) c.remove(); });
@@ -2664,18 +2860,27 @@
     if (!audioTrack) { stream.getTracks().forEach((t) => t.stop()); return toast("No encontramos un micrófono.", 5000); }
     try { audioTrack.contentHint = "speech"; if (videoTrack) videoTrack.contentHint = "motion"; } catch {}
     // La voz sale por el ecualizador sin retraso (Auto se ajusta a su voz).
-    const voz = window.VozViva ? VozViva.crear(audioTrack) : null;
-    const npc = new RTCPeerConnection();
-    const aTx = npc.addTransceiver(voz ? voz.salida : audioTrack, { direction: "sendonly" });
-    if (voz) voz.onSalida = (t) => aTx.sender.replaceTrack(t).catch(() => {});
-    const vTx = videoTrack ? npc.addTransceiver(videoTrack, { direction: "sendonly", sendEncodings: [{ maxBitrate: 500000, maxFramerate: 30, scaleResolutionDownBy: 2 }] }) : null;
-    // H.264 primero: lo decodifican por hardware todos los aparatos, y
-    // decodificar rápido también es menos latencia.
-    if (vTx && window.MotorVideo && MotorVideo.elegirCodecs) {
-      try { const codec = await MotorVideo.elegirCodecs({ w: 1280, h: 720, fps: 30 }); if (codec.lista) vTx.setCodecPreferences(codec.lista); } catch {}
+    let voz = null, npc = null, aTx, vTx, offer;
+    try {
+      voz = window.VozViva ? VozViva.crear(audioTrack) : null;
+      npc = new RTCPeerConnection();
+      aTx = npc.addTransceiver(voz ? voz.salida : audioTrack, { direction: "sendonly" });
+      if (voz) voz.onSalida = (t) => aTx.sender.replaceTrack(t).catch(() => {});
+      vTx = videoTrack ? npc.addTransceiver(videoTrack, { direction: "sendonly", sendEncodings: [{ maxBitrate: 500000, maxFramerate: 30, scaleResolutionDownBy: 2 }] }) : null;
+      // H.264 primero: lo decodifican por hardware todos los aparatos, y
+      // decodificar rápido también es menos latencia.
+      if (vTx && window.MotorVideo && MotorVideo.elegirCodecs) {
+        try { const codec = await MotorVideo.elegirCodecs({ w: 1280, h: 720, fps: 30 }); if (codec.lista) vTx.setCodecPreferences(codec.lista); } catch {}
+      }
+      offer = await npc.createOffer();
+      await npc.setLocalDescription(offer);
+    } catch {
+      // Si no se pudo armar la conexión, el micrófono y la cámara no se quedan prendidos.
+      stream.getTracks().forEach((t) => t.stop());
+      if (voz) voz.destruir();
+      if (npc) { try { npc.close(); } catch {} }
+      return toast("No se pudo entrar al aire. Intenta de nuevo.", 5000);
     }
-    const offer = await npc.createOffer();
-    await npc.setLocalDescription(offer);
     const tracks = [{ mid: aTx.mid != null ? String(aTx.mid) : "0", trackName: "audio" }];
     if (vTx) tracks.push({ mid: vTx.mid != null ? String(vTx.mid) : "1", trackName: "video" });
     let res;
@@ -2745,12 +2950,22 @@
       if (boton) { boton.classList.remove("active"); boton.title = "Compartir mi pantalla"; }
       return toast("Volviste a tu cámara.", 2500);
     }
+    const sesion = miPalabra;
     let pantalla;
     try { pantalla = await withTimeout(navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false }), 15000); } catch { return; }
+    const soltar = () => { try { pantalla.getTracks().forEach((t) => t.stop()); } catch {} };
+    // Mientras estaba abierto el selector pudo perder la palabra: la captura
+    // no se queda prendida.
+    if (miPalabra !== sesion || !sesion.videoSender) return soltar();
     const track = pantalla.getVideoTracks()[0];
     try { track.contentHint = "detail"; } catch {}
+    let ok = true;
+    await sesion.videoSender.replaceTrack(track).catch(() => { ok = false; });
+    if (!ok || miPalabra !== sesion) {
+      soltar();
+      return ok ? undefined : toast("No se pudo compartir tu pantalla. Sigue saliendo tu cámara.", 4000);
+    }
     miPalabra.pantalla = pantalla;
-    await miPalabra.videoSender.replaceTrack(track).catch(() => {});
     ponerVideoEnFicha(miPalabra.el, new MediaStream([track]), { muted: true, espejo: false });
     if (window.MotorSincronia) MotorSincronia.emisor(miPalabra.videoSender, miPalabra.tamano, { pantalla: true });
     miPalabra.el.classList.add("pantalla");
@@ -2973,6 +3188,8 @@
     if (micTrackLo) micTrackLo.enabled = micOn;
     // En la plática sale la voz viva: también se pausa.
     if (vozCreador) vozCreador.mudo = !micOn;
+    // En la plática sin voz viva sale el micrófono crudo directo: también.
+    else if (micTrackCrudo && micTrackCrudo !== micTrack) micTrackCrudo.enabled = conversando ? micOn : true;
     if (micLoDirecto) micLoDirecto.enabled = micOn;
     $("btn-mic").textContent = micOn ? "🎙️" : "🔇";
     $("btn-mic").classList.toggle("off", !micOn);
@@ -3031,6 +3248,7 @@
 
   async function stopScreenShare() {
     if (!usingScreenShare) return;
+    const pantalla = cameraTrack; // mientras se comparte, la pista que sale es la pantalla
     usingScreenShare = false;
     if (motorAudio) motorAudio.setMusica(null);
     $("btn-screen").classList.remove("active");
@@ -3043,7 +3261,10 @@
         10000
       );
     } catch {
-      return toast("No se pudo reactivar la cámara. Vuelve a tocar el botón de pantalla para intentar de nuevo.", 6000);
+      // Sin cámara, la pantalla igual se deja de mandar: el botón ya dice que
+      // terminó y así es. El público ve negro hasta que vuelva la cámara.
+      if (pantalla) { try { pantalla.onended = null; pantalla.stop(); } catch {} }
+      return toast("Ya no se comparte tu pantalla, pero no se pudo reactivar la cámara: tu público no ve video. Recarga la página y tu transmisión se reanuda con la cámara.", 8000);
     }
     const camTrack = camStream.getVideoTracks()[0];
     camTrack.enabled = camOn;
@@ -3173,7 +3394,8 @@
   // cuanto llega el primer track (o a los 6s, de respaldo, por si la red no
   // manda nada — no dejamos al espectador esperando para siempre).
   async function subscribeAt(tier) {
-    const res = await api(`/api/rooms/${slug}/subscribe`, { body: { quality: tier, audio: audioCalidad, cid: connectionId } });
+    let res;
+    try { res = await api(`/api/rooms/${slug}/subscribe`, { body: { quality: tier, audio: audioCalidad, cid: connectionId } }); } catch { return { error: "red" }; }
     if (res.error) return { error: res.error };
     const newPc = new RTCPeerConnection();
     const ready = new Promise((resolve) => {
@@ -3187,11 +3409,19 @@
       };
       setTimeout(() => { if (!done) { done = true; resolve(); } }, 6000);
     });
+    // Si la negociación falla (o el SFU no acepta la respuesta), es un error
+    // y no una conexión «buena»: quien llama conserva la que ya tenía.
     if (res.offer_sdp) {
-      await newPc.setRemoteDescription({ type: "offer", sdp: res.offer_sdp });
-      const answer = await newPc.createAnswer();
-      await newPc.setLocalDescription(answer);
-      await api(`/api/rooms/${slug}/renegotiate`, { body: { session_id: res.viewer_session_id, sdp: answer.sdp } });
+      try {
+        await newPc.setRemoteDescription({ type: "offer", sdp: res.offer_sdp });
+        const answer = await newPc.createAnswer();
+        await newPc.setLocalDescription(answer);
+        const rn = await api(`/api/rooms/${slug}/renegotiate`, { body: { session_id: res.viewer_session_id, sdp: answer.sdp } });
+        if (rn && rn.error) throw new Error(rn.error);
+      } catch {
+        try { newPc.close(); } catch {}
+        return { error: "negociacion" };
+      }
     }
     await ready;
     return { pc: newPc, sessionId: res.viewer_session_id, videoMid: res.video_mid || null, simulcast: !!res.simulcast };
@@ -3233,8 +3463,8 @@
         return;
       }
     }
-    const result = await subscribeAt(newTier);
-    switchingQuality = false;
+    let result;
+    try { result = await subscribeAt(newTier); } catch { result = { error: "red" }; } finally { switchingQuality = false; }
     if (result.error) {
       if (!opts.silent) toast("No se pudo cambiar la calidad.");
       return;
@@ -3424,6 +3654,8 @@
     while (!sessionEnded) {
       let result;
       try { result = await subscribeAt(effectiveTier === "off" ? "off" : (effectiveTier || "low")); } catch { result = { error: "red" }; }
+      // La transmisión terminó mientras se reconectaba: lo nuevo no se adopta.
+      if (sessionEnded) { if (result.pc) { try { result.pc.close(); } catch {} } break; }
       if (!result.error) {
         adoptarConexionEspectador(result);
         ocultarBanner("Listo, volviste");
@@ -3464,7 +3696,8 @@
       const msg = result.error === "creador_no_transmitiendo" ? "El creador aún no transmite. Vuelve a intentar en un momento."
         : result.error === "sin_pase" ? "Necesitas un pase para ver esta sala."
         : "No se pudo conectar.";
-      return toast(msg);
+      toast(msg);
+      return false;
     }
     adoptarConexionEspectador(result);
     effectiveTier = initialTier;
@@ -3489,6 +3722,7 @@
       shownHeartHintToast = true;
       setTimeout(() => toast("💡 Manda un corazón con ❤️ junto al chat o con doble toque en el video", 5000), 3000);
     }
+    return true;
   }
 
   // --- Meta de propinas: la barra que todos ven llenarse ---
@@ -3498,6 +3732,9 @@
   // El mensaje es opcional y, si lo hay, queda arriba del chat un minuto
   // para todos, gratis. Lo que mandas llega completo.
   let ultimoMonto = Number(localStorage.getItem("vr_ultimo_monto") || 0) || 0;
+  // Lo más que una persona puede mandar en una transmisión (el servidor
+  // rechaza lo que pase de aquí): ningún envío solo puede ser mayor.
+  const TIP_TOPE_CENTS = 200000;
   function openTipSheet(opts = {}) {
     const quien = roomTitle || "quien transmite";
     const amounts = [...tipOptions];
@@ -3509,20 +3746,30 @@
         <h3>${opts.farewell ? `Gracias por acompañar a ${quien}` : `Mandar dinero a ${quien}`}</h3>
         <p class="sheet-sub">${opts.farewell ? "La transmisión terminó y nada quedó grabado. Si te gustó, puedes dejarle algo: le llega con tu nombre." : "Llega completo y al instante, con tu nombre. Los dos reciben su recibo."}</p>
         <div class="amounts">${amounts.map((a) => `<button data-amt="${a}" class="${a === ultimoMonto ? "ultimo" : ""}">${pesos(a)}${a === ultimoMonto ? "<small>otra vez</small>" : ""}</button>`).join("")}<button data-otro="1" class="otro">Otro</button></div>
-        <div class="otro-fila" id="tip-otro" hidden><span>$</span><input id="tip-otro-monto" type="number" inputmode="numeric" min="10" max="5000" step="10" placeholder="cantidad"><button id="tip-otro-ok" class="btn-primary">Mandar</button></div>
+        <div class="otro-fila" id="tip-otro" hidden><span>$</span><input id="tip-otro-monto" type="number" inputmode="numeric" min="10" max="${TIP_TOPE_CENTS / 100}" step="1" placeholder="cantidad"><button id="tip-otro-ok" class="btn-primary">Mandar</button></div>
         <input id="tip-msg" maxlength="140" placeholder="Mensaje (opcional) · se ve arriba del chat un minuto" value="${opts.mensaje ? String(opts.mensaje).replace(/"/g, "&quot;") : ""}">
         <button id="tip-cancel">${opts.farewell ? "Cerrar" : "Cancelar"}</button>
       </div>`;
     document.body.appendChild(sheet);
     let sent = false;
+    // Una llave por monto en esta hoja: el reintento después de recargar (o
+    // un doble toque) es el mismo envío para el servidor, no dos.
+    const llaves = {};
     const finish = () => { sheet.remove(); if (opts.farewell) setTimeout(() => location.reload(), 600); };
     async function mandar(amount_cents) {
       if (sent) return;
-      if (!(amount_cents >= 1000 && amount_cents <= 500000)) return toast("Entre $10 y $5,000.");
+      if (!(Number.isInteger(amount_cents) && amount_cents % 100 === 0 && amount_cents >= 1000 && amount_cents <= TIP_TOPE_CENTS)) return toast(`En pesos enteros, entre $10 y ${pesos(TIP_TOPE_CENTS)}.`);
       sent = true;
       sheet.querySelectorAll("button").forEach((b) => (b.disabled = true));
       const message = (sheet.querySelector("#tip-msg").value || "").trim();
-      const res = await api(`/api/rooms/${slug}/tip`, { body: { amount_cents, message } });
+      let res;
+      const llave = llaves[amount_cents] || (llaves[amount_cents] = nuevaLlave());
+      try { res = await api(`/api/rooms/${slug}/tip`, { body: { amount_cents, message, llave } }); } catch {
+        // Sin respuesta no se sabe si llegó: no se promete que no se cobró, y
+        // no se ofrece mandarlo otra vez desde aquí.
+        finish();
+        return toast("Se cortó la conexión y no sabemos si llegó. Revisa tu saldo en el monedero antes de mandarlo otra vez.", 7000);
+      }
       if (res.error === "saldo_insuficiente") {
         sheet.remove();
         const falta = Math.max(0, amount_cents - gastableDe(me, res));
@@ -3547,7 +3794,12 @@
     }
     sheet.querySelectorAll("[data-amt]").forEach((btn) => (btn.onclick = () => mandar(Number(btn.dataset.amt))));
     sheet.querySelector("[data-otro]").onclick = () => { const f = sheet.querySelector("#tip-otro"); f.hidden = false; sheet.querySelector("#tip-otro-monto").focus(); };
-    sheet.querySelector("#tip-otro-ok").onclick = () => mandar(Math.round(Number(sheet.querySelector("#tip-otro-monto").value || 0)) * 100);
+    // Lo que se escribe es lo que se manda: $10.50 no se vuelve $11 en silencio.
+    sheet.querySelector("#tip-otro-ok").onclick = () => {
+      const pesosEscritos = Number(sheet.querySelector("#tip-otro-monto").value || 0);
+      if (!Number.isInteger(pesosEscritos)) return toast(`En pesos enteros, entre $10 y ${pesos(TIP_TOPE_CENTS)}.`);
+      mandar(pesosEscritos * 100);
+    };
     sheet.querySelector("#tip-otro-monto").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sheet.querySelector("#tip-otro-ok").click(); } });
     sheet.querySelector("#tip-cancel").onclick = finish;
   }
@@ -3561,7 +3813,8 @@
   }
   function restarGastable(cents) {
     if (!me) return;
-    if (typeof me.gastable_cents === "number") me.gastable_cents = Math.max(0, me.gastable_cents - cents);
+    // Lo gastable incluye lo ganado: se descuenta del total, no solo de lo recargado.
+    me.gastable_cents = Math.max(0, gastableDe(me) - cents);
     me.balance_cents = Math.max(0, (me.balance_cents || 0) - cents);
   }
   // Al terminar la transmisión no hay modal: una línea abajo, con un botón.
@@ -3619,17 +3872,21 @@
     // que el espectador necesita saber antes de pagar, dicho claro.
     try {
       tipOptions = offer.tip_options_cents || tipOptions;
-      const price = Math.round((offer.price_cents || 2000) / 100);
-      $("btn-enter").textContent = offer.member_until ? "Entrar · eres miembro" : offer.cortesia || !offer.price_cents ? "Entrar · gratis" : `Entrar · $${price} la hora`;
+      // Sin oferta (no llegó o falló) el precio es desconocido, no cero: nunca
+      // se dice «gratis» ni se entra sola por eso.
+      const precioConocido = typeof offer.price_cents === "number";
+      const gratis = !!offer.cortesia || (precioConocido && offer.price_cents === 0);
       precioHoraCents = offer.price_cents || 2000;
+      precioVisto = offer.price_cents > 0 ? offer.price_cents : null;
+      $("btn-enter").textContent = offer.member_until ? "Entrar · eres miembro" : gratis ? "Entrar · gratis" : precioConocido ? `Entrar · ${pesosHora()} la hora` : "Entrar";
       // Sala con sala de espera: se toca la puerta (nadie paga mientras espera).
-      if (status.room.puerta === "espera" && !offer.member_until && !offer.cortesia && !isOwner) $("btn-enter").textContent = `Tocar la puerta · ${pesosHora()} la hora`;
+      if (status.room.puerta === "espera" && !offer.member_until && !offer.cortesia && !isOwner) $("btn-enter").textContent = precioConocido ? `Tocar la puerta · ${pesosHora()} la hora` : "Tocar la puerta";
       enterLabel = $("btn-enter").textContent;
       // Volvió del login con la intención de entrar: si la entrada no cuesta
       // (cortesía o miembro), entra sola; si cuesta, se queda a un toque.
       if (me && isLive && !isOwner && sessionStorage.getItem("vr_intencion") === "entrar") {
         sessionStorage.removeItem("vr_intencion");
-        if (offer.cortesia || !offer.price_cents || offer.member_until) setTimeout(() => $("btn-enter").click(), 300);
+        if (gratis || offer.member_until) setTimeout(() => $("btn-enter").click(), 300);
       }
       // Volvió de pagar en Stripe: se confirma aquí y sigue lo que quería hacer.
       if (pagoVuelta) atenderVueltaDePago(isLive);
@@ -3639,7 +3896,7 @@
           mb.textContent = `Miembro hasta el ${new Date(offer.member_until * 1000).toLocaleDateString("es-MX", { day: "numeric", month: "short" })}`;
           mb.disabled = true;
         } else {
-          const etiquetaMb = `Membresía · ${pesos(offer.membership_cents)} al mes, entra siempre`;
+          let etiquetaMb = `Membresía · ${pesos(offer.membership_cents)} al mes, entra siempre`;
           mb.textContent = etiquetaMb;
           // Dos toques en el mismo botón, sin diálogo del navegador: el primero
           // dice exactamente qué se cobra y qué se obtiene; el segundo confirma.
@@ -3653,7 +3910,12 @@
               return;
             }
             clearTimeout(confirmando); confirmando = null; mb.classList.remove("confirmando");
-            const res = await api(`/api/rooms/${slug}/membership`, { body: {} });
+            const res = await api(`/api/rooms/${slug}/membership`, { body: { price_cents: offer.membership_cents } });
+            if (res.error === "precio_cambio") {
+              offer.membership_cents = res.price_cents;
+              mb.textContent = etiquetaMb = `Membresía · ${pesos(res.price_cents)} al mes, entra siempre`;
+              return toast(`La membresía cambió a ${pesos(res.price_cents)} al mes. No se te cobró nada; si te parece, toca otra vez.`, 6000);
+            }
             if (res.error === "saldo_insuficiente") {
               mb.textContent = etiquetaMb;
               const falta = Math.max(0, offer.membership_cents - gastableDe(me, res));
@@ -3692,7 +3954,14 @@
     guarded($("btn-enter"), async () => {
       if (!me) { try { sessionStorage.setItem("vr_intencion", "entrar"); } catch {} return requireLogin(); }
       beginConnecting("Verificando tu pase…");
-      const res = await api(`/api/rooms/${slug}/pass`, { body: { device_id: "web" } });
+      const res = await api(`/api/rooms/${slug}/pass`, { body: conPrecio({ device_id: "web" }) });
+      if (res.error === "precio_cambio") {
+        endConnecting();
+        precioNuevo(res.price_cents);
+        enterLabel = `Entrar · ${pesosHora()} la hora`;
+        $("btn-enter").textContent = enterLabel;
+        return toast(`El precio de la hora cambió a ${pesosHora()}. No se te cobró nada; si te parece, toca otra vez.`, 6000);
+      }
       if (res.error === "saldo_insuficiente") {
         endConnecting();
         const falta = Math.max(0, (res.price_cents || 2000) - gastableDe(me, res));
@@ -3706,7 +3975,12 @@
       miPase = res;
       programarRenovacion();
       reabrirWs();
-      await startSubscribing();
+      const conectado = await startSubscribing();
+      if (!conectado) {
+        // El pase ya quedó (pagado o no): volver a tocar Entrar reconecta sin cobrar otra vez.
+        if (res.expires_at) toast(`Tu pase vale hasta las ${horaCDMX(res.expires_at)}, pero el video no conectó. Toca «Entrar» para reconectar: no se cobra otra vez.`, 7000);
+        return;
+      }
       if (res.charged && res.expires_at) toast(`🎟️ Adentro. Tu hora vale hasta las ${horaCDMX(res.expires_at)}; puedes salir y volver. Tu recibo va en camino a tu correo.`, 6500);
       else if (res.cortesia) toast("🎟️ Adentro, cortesía de la casa. Nada se graba.", 4000);
       else if (res.member) toast("🪪 Adentro como miembro, sin pagar la hora.", 4000);
@@ -3721,7 +3995,7 @@
       if (!me) return requireLogin();
       beginConnecting("Preparando tu transmisión…");
       const res = await api(`/api/rooms/${slug}/start`, { body: {} });
-      if (res.error) { endConnecting(); return toast("No se pudo iniciar."); }
+      if (res.error) { endConnecting(); return toast("No se pudo iniciar tu transmisión. Toca otra vez en un momento.", 5000); }
       try {
         await startPublishing(res.session_id);
       } catch (err) {
@@ -3788,6 +4062,7 @@
     guarded($("btn-hand"), async () => {
       if (!me) return requireLogin();
       if (miPalabra) return alternarMiVoz();
+      if (!handRaised && !(ws && ws.readyState === WebSocket.OPEN)) return toast("Sin conexión con la sala en este momento. Espera a que se reconecte y vuelve a levantar la mano.", 4000);
       handRaised = !handRaised;
       $("btn-hand").textContent = handRaised ? "✋" : "🎤";
       $("btn-hand").classList.toggle("active", handRaised);

@@ -78,25 +78,26 @@ async function entrarConPerfil(c: Context<{ Bindings: Env }>, profile: Perfil): 
     isNewUser = true;
     userId = newId("usr");
     const utm = readUtmCookie(c);
-    await c.env.DB.prepare(
-      `INSERT INTO users (id, google_id, email, name, avatar_url, signup_utm_source, signup_utm_medium, signup_utm_campaign, last_login)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch())`
-    ).bind(
-      userId, profile.sub, profile.email, profile.name, profile.picture || null,
-      utm.utm_source ?? null, utm.utm_medium ?? null, utm.utm_campaign ?? null
-    ).run();
-
     // Toda cuenta nueva recibe su sala con URL numérica desde el primer login.
+    // Cuenta, sala y onboarding van en un solo batch: o queda todo o nada (si
+    // fallara a medias, el siguiente login vería la cuenta y nunca su sala).
+    // guias = 0: las dos guías (qué puedes hacer y cómo) salen a las 12 y 36 h (lib/guias.ts).
     const slug = await nextAvailableSlug(c.env.DB);
-    await c.env.DB.prepare(
-      "INSERT INTO rooms (id, owner_id, slug, title) VALUES (?, ?, ?, ?)"
-    ).bind(newId("room"), userId, slug, profile.name).run();
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO users (id, google_id, email, name, avatar_url, signup_utm_source, signup_utm_medium, signup_utm_campaign, last_login)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch())`
+      ).bind(
+        userId, profile.sub, profile.email, profile.name, profile.picture || null,
+        utm.utm_source ?? null, utm.utm_medium ?? null, utm.utm_campaign ?? null
+      ),
+      c.env.DB.prepare("INSERT INTO rooms (id, owner_id, slug, title) VALUES (?, ?, ?, ?)").bind(newId("room"), userId, slug, profile.name),
+      c.env.DB.prepare("UPDATE users SET cartas = 1, guias = 0 WHERE id = ?").bind(userId),
+    ]);
 
     // Carta 1 de 3, al terminar el onboarding: su link ya existe. La 2 y la 3
     // las programa el cron (lib/cartas.ts). Si Resend falla, el alta sigue
     // igual: nunca debe estorbar el login.
-    // guias = 0: las dos guías (qué puedes hacer y cómo) salen a las 12 y 36 h (lib/guias.ts).
-    await c.env.DB.prepare("UPDATE users SET cartas = 1, guias = 0 WHERE id = ?").bind(userId).run();
     try {
       await sendEmail(c.env.RESEND_API_KEY, {
         to: profile.email,
@@ -163,7 +164,7 @@ auth.get("/auth/google/callback", async (c) => {
   const profile = await profileRes.json<{ sub: string; email: string; email_verified?: boolean; name: string; picture: string }>();
   if (!profile.sub || !profile.email) return c.text("No se pudo obtener tu perfil de Google. Intenta de nuevo.", 400);
   // Solo correos que Google verificó: la cortesía por dominio depende de esto.
-  if (profile.email_verified === false) return c.text("Tu correo de Google no está verificado. Verifícalo en tu cuenta de Google e intenta de nuevo.", 400);
+  if (profile.email_verified !== true) return c.text("Tu correo de Google no está verificado. Verifícalo en tu cuenta de Google e intenta de nuevo.", 400);
 
   const { userId, isNewUser } = await entrarConPerfil(c, profile);
 

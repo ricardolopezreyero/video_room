@@ -27,8 +27,9 @@ window.Medidor = (() => {
   async function medirPing(n = 12) {
     const t = [];
     for (let i = 0; i < n; i++) {
-      const t0 = ahora();
-      try { await fetch(`/api/velocidad/ping?i=${Date.now()}_${i}`, { cache: "no-store" }); } catch { continue; }
+      const t0 = ahora(), ctl = new AbortController(), plazo = setTimeout(() => ctl.abort(), 3000);
+      // Cada viaje tiene 3 s: uno que se cuelga no detiene la medición, y una respuesta fallida no cuenta.
+      try { const r = await fetch(`/api/velocidad/ping?i=${Date.now()}_${i}`, { cache: "no-store", signal: ctl.signal }); if (!r.ok) continue; } catch { continue; } finally { clearTimeout(plazo); }
       if (i > 0) t.push(ahora() - t0); // el primero calienta la conexión
     }
     if (!t.length) return { ping_ms: null, jitter_ms: null };
@@ -62,6 +63,7 @@ window.Medidor = (() => {
   async function bajar(cuenta) {
     const ctl = new AbortController(); cuenta.ctl.push(ctl);
     const r = await fetch(`/api/velocidad/bajar?mb=25&i=${Math.random()}`, { cache: "no-store", signal: ctl.signal });
+    if (!r.ok || !r.body) throw new Error("bajada " + r.status);
     const lector = r.body.getReader();
     for (;;) { const { done, value } = await lector.read(); if (done || cuenta.fin) break; cuenta.bytes += value.byteLength; }
   }
@@ -283,8 +285,8 @@ window.Medidor = (() => {
           <span>Para transmitir: <b>${r.transmitir}</b></span><span>Para ver: <b>${r.ver}</b></span>
           ${r.jitter_ms != null ? `<span>Variación: <b>${r.jitter_ms} ms</b></span>` : ""}</div>
           ${r.calidad === "mala" || r.calidad === "regular" ? `<p class="net-consejo">Acércate al router, cambia de wifi a datos (o al revés) y vuelve a medir.</p>` : ""}`;
-        $("net-estado").textContent = "Listo. Quedó guardado en tu registro.";
-        await registrar(r);
+        $("net-estado").textContent = "Listo. Guardándolo en tu registro…";
+        $("net-estado").textContent = (await registrar(r)) ? "Listo. Quedó guardado en tu registro." : "Listo. Esta medición no se pudo guardar en tu registro.";
         pintarRegistro();
       } catch {
         $("net-estado").textContent = "No se pudo medir. Revisa tu conexión e intenta de nuevo.";

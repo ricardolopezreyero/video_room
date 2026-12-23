@@ -15,6 +15,8 @@ export const velocidad = new Hono<{ Bindings: Env }>();
 
 const MB = 1 << 20;
 const TOPE_BAJADA_MB = 25;
+// El medidor manda bloques de 2 MB; con 8 sobra y nadie sube 100 MB de gratis.
+const TOPE_SUBIDA = 8 * MB;
 let bloque: Uint8Array | null = null;
 function bloqueAlAzar(): Uint8Array {
   if (bloque) return bloque;
@@ -29,7 +31,7 @@ velocidad.get("/api/velocidad/ping", () => new Response(null, { status: 204, hea
 
 velocidad.get("/api/velocidad/bajar", (c) => {
   const mb = Math.max(1, Math.min(TOPE_BAJADA_MB, Number(c.req.query("mb")) || 8));
-  const total = mb * MB, b = bloqueAlAzar();
+  const total = Math.floor(mb * MB), b = bloqueAlAzar();
   let mandado = 0;
   const cuerpo = new ReadableStream<Uint8Array>({
     pull(ctl) {
@@ -44,9 +46,15 @@ velocidad.get("/api/velocidad/bajar", (c) => {
 });
 
 velocidad.post("/api/velocidad/subir", async (c) => {
+  if (Number(c.req.header("content-length")) > TOPE_SUBIDA) return c.json({ error: "demasiado" }, 413, SIN_CACHE);
   let bytes = 0;
   const r = c.req.raw.body?.getReader();
-  if (r) for (;;) { const { done, value } = await r.read(); if (done) break; bytes += value.byteLength; }
+  if (r) for (;;) {
+    const { done, value } = await r.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > TOPE_SUBIDA) { await r.cancel().catch(() => {}); return c.json({ error: "demasiado" }, 413, SIN_CACHE); }
+  }
   return c.json({ bytes }, 200, SIN_CACHE);
 });
 
@@ -57,8 +65,9 @@ const texto = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? 
 velocidad.post("/api/velocidad/registro", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const b = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
-  const calidad = String(b.calidad || "");
+  const crudo = await c.req.json<unknown>().catch(() => null);
+  const b: Record<string, unknown> = crudo && typeof crudo === "object" && !Array.isArray(crudo) ? (crudo as Record<string, unknown>) : {};
+  const calidad = typeof b.calidad === "string" ? b.calidad : "";
   if (!CALIDADES.has(calidad)) return c.json({ error: "parametros" }, 400);
   const tipo = b.tipo === "en_vivo" ? "en_vivo" : "prueba";
   // Una persona no llena la tabla: como mucho 60 registros por hora.

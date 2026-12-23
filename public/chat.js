@@ -99,9 +99,13 @@
 
     /* ── memoria ────────────────────────────────────────────────────────── */
     function meter(filas) { // mete filas nuevas (de cualquier lado) en memoria, sin repetir, ordenadas
-      let nuevas = 0;
-      for (const f of filas) { if (!f || !f.seq || E.porSeq.has(f.seq)) continue; E.porSeq.set(f.seq, f); E.filas.push(f); nuevas++; }
-      if (nuevas) E.filas.sort((a, b) => a.seq - b.seq);
+      let nuevas = 0, desorden = false;
+      for (const f of filas) {
+        if (!f || !f.seq || E.porSeq.has(f.seq)) continue;
+        const ult = E.filas[E.filas.length - 1]; if (ult && f.seq < ult.seq) desorden = true;
+        E.porSeq.set(f.seq, f); E.filas.push(f); nuevas++;
+      }
+      if (desorden) E.filas.sort((a, b) => a.seq - b.seq); // lo normal (llega en orden) no reordena todo
       return nuevas;
     }
     function rearmarVista() { E.vista = E.filas.filter(pasa); }
@@ -138,9 +142,13 @@
     }
     function podar() { // con el DOM al tope y pegado abajo, se tiran las filas de arriba (siguen en memoria)
       let n = E.i1 - E.i0 + 1 - TOPE_DOM; if (n <= 0) return;
-      let el = primeraFila(); while (n > 0 && el) { const sig = el.nextElementSibling; const prev = el.previousElementSibling; if (prev && prev.classList.contains("chat-sep") && !prev.classList.contains("chat-inicio")) prev.remove(); el.remove(); el = sig; n--; E.i0++; }
+      // Solo cuentan las filas de la vista (mensajes y avisos 🔒); las marcas
+      // de minuto o de «Nuevos» se quitan sin contar, para que i0 no se mueva de más.
+      const esFila = (x) => x.classList.contains("chat-msg") || x.classList.contains("aviso");
+      let el = feed.firstElementChild;
+      while (n > 0 && el) { const sig = el.nextElementSibling; if (esFila(el)) { el.remove(); n--; E.i0++; } else if (el.classList.contains("chat-sep")) el.remove(); el = sig; }
       feed.querySelector(".chat-inicio")?.remove();
-      while (el && el.classList.contains("chat-sep") && !el.classList.contains("chat-inicio")) { const sig = el.nextElementSibling; el.remove(); el = sig; }
+      while (el && el.classList.contains("chat-sep") && !esFila(el) && !el.classList.contains("chat-inicio")) { const sig = el.nextElementSibling; el.remove(); el = sig; }
     }
 
     /* ── subir y bajar sin pausas ───────────────────────────────────────── */
@@ -148,7 +156,8 @@
       if (!E.hayMas || !E.filas.length) return null;
       const primero = E.filas[0].seq; if (primero <= 1) { E.hayMas = false; return null; }
       if (E.reserva && E.reserva.desde === primero) return E.reserva.p;
-      const p = o.api(`/api/rooms/${o.slug}/chat?antes=${primero}&n=${PAGINA}`).then((d) => ({ d, desde: primero })).catch(() => { if (E.reserva && E.reserva.desde === primero) E.reserva = null; return null; });
+      if (E.falloAntes && Date.now() - E.falloAntes < 4000) return null; // acaba de fallar: no se insiste en bucle
+      const p = o.api(`/api/rooms/${o.slug}/chat?antes=${primero}&n=${PAGINA}`).then((d) => { E.falloAntes = 0; return { d, desde: primero }; }).catch(() => { E.falloAntes = Date.now(); if (E.reserva && E.reserva.desde === primero) E.reserva = null; return null; });
       E.reserva = { desde: primero, p }; return p;
     }
     function meterArriba(filas) { // mete filas arriba dejando quieto lo que se ve
@@ -167,15 +176,16 @@
     }
     async function meterAntes() {
       if (E.metiendo) return; E.metiendo = true;
+      let avanzo = false; // solo si entró algo se sigue subiendo solo; si falló, espera al siguiente scroll
       try {
-        if (E.i0 > 0) { const d = Math.max(0, E.i0 - PAGINA); meterArriba(E.vista.slice(d, E.i0)); }
+        if (E.i0 > 0) { const d = Math.max(0, E.i0 - PAGINA); meterArriba(E.vista.slice(d, E.i0)); avanzo = true; }
         else if (E.hayMas) {
           const r = await pedirAntes();
-          if (r && r.d && E.reserva && r.desde === E.reserva.desde) { E.reserva = null; E.hayMas = !!r.d.hayMas; const antes = E.vista.length; if (meter(r.d.mensajes)) { rearmarVista(); const nuevas = E.vista.length - antes; E.i0 += nuevas; E.i1 += nuevas; meterArriba(E.vista.slice(Math.max(0, E.i0 - PAGINA), E.i0)); } pintarInicioSiToca(); }
+          if (r && r.d && E.reserva && r.desde === E.reserva.desde) { E.reserva = null; E.hayMas = !!r.d.hayMas; const antes = E.vista.length; if (meter(r.d.mensajes)) { avanzo = true; rearmarVista(); const nuevas = E.vista.length - antes; E.i0 += nuevas; E.i1 += nuevas; meterArriba(E.vista.slice(Math.max(0, E.i0 - PAGINA), E.i0)); pintarChips(); } pintarInicioSiToca(); }
         }
       } catch {} finally { E.metiendo = false; }
       if (E.i0 === 0 && E.hayMas) pedirAntes();
-      if (feed.scrollTop < colchon() && (E.i0 > 0 || E.hayMas) && feed.scrollTop < 500) setTimeout(() => { if (feed.scrollTop < 500) meterAntes(); }, 60);
+      if (avanzo && feed.scrollTop < colchon() && (E.i0 > 0 || E.hayMas) && feed.scrollTop < 500) setTimeout(() => { if (feed.scrollTop < 500) meterAntes(); }, 60);
     }
     function meterDespues() { // bajando después de un salto: lo que sigue, de memoria
       if (enVivo()) return;
@@ -227,11 +237,14 @@
       E.cola.push(f); programarPintado();
       pintarChips();
     }
-    let rellenando = false;
+    let rellenando = false, huecoPendiente = 0;
     async function rellenarHueco(desde) {
-      if (rellenando) return; rellenando = true;
-      try { const d = await o.api(`/api/rooms/${o.slug}/chat?desde=${desde}`); if (d && d.mensajes && meter(d.mensajes)) { E.ultimoSeq = Math.max(E.ultimoSeq, d.seq || 0); rearmarVista(); if (enVivo()) pintarVentana(Math.max(0, E.vista.length - TOPE_DOM), E.vista.length - 1, { abajo: E.pegado }); } }
+      // Un hueco que aparece mientras se rellena otro no se pierde: se pide al terminar.
+      if (rellenando) { huecoPendiente = huecoPendiente ? Math.min(huecoPendiente, desde) : desde; return; }
+      rellenando = true;
+      try { const d = await o.api(`/api/rooms/${o.slug}/chat?desde=${desde}`); if (d && d.mensajes && meter(d.mensajes)) { E.ultimoSeq = Math.max(E.ultimoSeq, d.seq || 0); rearmarVista(); if (enVivo()) pintarVentana(Math.max(0, E.vista.length - TOPE_DOM), E.vista.length - 1, { abajo: E.pegado }); pintarChips(); } }
       catch {} finally { rellenando = false; }
+      if (huecoPendiente) { const h = huecoPendiente; huecoPendiente = 0; rellenarHueco(h); }
     }
     function inicio(msg) { // al conectar (o reconectar): lo último, y lo que faltara en medio
       if (msg.inicio) E.inicioMs = msg.inicio;
@@ -267,12 +280,13 @@
     const ORDEN = ["todo", "preguntas", "dinero", "creador", "mi"];
     function filtrar(nombre) {
       if (!FILTROS[nombre]) return; E.filtro = nombre;
-      chips && chips.querySelectorAll("[data-f]").forEach((b) => b.classList.toggle("on", b.dataset.f === nombre));
+      chips && chips.querySelectorAll("[data-f]").forEach((b) => { const on = b.dataset.f === nombre; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
       rearmarVista(); E.sinLeer = 0; E.menciones = 0; E.delCreador = 0;
       pintarVentana(Math.max(0, E.vista.length - 200), E.vista.length - 1);
       if (feed.querySelector(".chat-msg") == null && nombre !== "todo") { const d = document.createElement("div"); d.className = "chat-sep vacio"; const sp = document.createElement("span"); sp.textContent = { preguntas: "Todavía no hay preguntas", dinero: "Todavía nadie ha mandado dinero", creador: "Quien transmite todavía no escribe", mi: "Nadie te ha mencionado todavía" }[nombre]; d.appendChild(sp); feed.appendChild(d); }
       if (o.toast && nombre !== "todo") o.toast({ preguntas: "Solo preguntas", dinero: "Solo dinero", creador: "Solo quien transmite", mi: "Lo tuyo y donde te mencionan" }[nombre] + " · f cambia, Esc quita", 1800);
     }
+    if (chips) chips.querySelectorAll("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === E.filtro ? "true" : "false"));
     if (chips) chips.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filtrar(b.dataset.f); pintarChips(); }));
     pintarChips();
 
@@ -295,7 +309,7 @@
     async function irA(seq, { resaltar = true } = {}) {
       let f = E.porSeq.get(seq);
       if (!f && E.filas.length && seq < E.filas[0].seq) { // más atrás de lo que hay en memoria: se trae de un tirón lo de en medio
-        try { const d = await o.api(`/api/rooms/${o.slug}/chat?antes=${E.filas[0].seq}&desde=${Math.max(1, seq - 30)}`); if (d && d.mensajes) { meter(d.mensajes); E.hayMas = !!d.hayMas || (E.filas[0].seq > 1); } } catch {}
+        try { const d = await o.api(`/api/rooms/${o.slug}/chat?antes=${E.filas[0].seq}&desde=${Math.max(1, seq - 30)}`); if (d && d.mensajes) { if (meter(d.mensajes)) pintarChips(); E.hayMas = !!d.hayMas || (E.filas[0].seq > 1); } } catch {}
         f = E.porSeq.get(seq);
       }
       if (!f) return null;

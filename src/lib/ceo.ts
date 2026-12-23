@@ -25,15 +25,20 @@ export async function guardarPostulacion(env: Env, cuerpo: Record<string, unknow
   if (f.numero.length < 80) return { error: "numero_corto" };
   if (f.siete_dias.length < 120) return { error: "siete_dias_corto" };
   if (f.correcto.length < 80) return { error: "correcto_corto" };
-  // Tope diario: una página pública no debe poder llenar la base.
-  const hoy = await env.DB.prepare("SELECT COUNT(*) n FROM ceo_postulaciones WHERE created_at > unixepoch() - 86400").first<{ n: number }>();
-  if ((hoy?.n ?? 0) >= 60) return { error: "demasiadas_hoy" };
-  const repetida = await env.DB.prepare("SELECT 1 FROM ceo_postulaciones WHERE correo = ? AND created_at > unixepoch() - 86400").bind(f.correo).first();
-  if (repetida) return { error: "ya_recibida" };
+  // Tope diario (una página pública no debe poder llenar la base) y una
+  // prueba por correo al día, en la misma sentencia que guarda: dos envíos
+  // al mismo tiempo no se cuelan los dos.
   const id = newId("ceo");
-  await env.DB.prepare(
-    "INSERT INTO ceo_postulaciones (id, nombre, correo, whatsapp, ciudad, sala, enlace, numero, siete_dias, correcto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  const r = await env.DB.prepare(
+    `INSERT INTO ceo_postulaciones (id, nombre, correo, whatsapp, ciudad, sala, enlace, numero, siete_dias, correcto)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+      WHERE (SELECT COUNT(*) FROM ceo_postulaciones WHERE created_at > unixepoch() - 86400) < 60
+        AND NOT EXISTS (SELECT 1 FROM ceo_postulaciones WHERE correo = ?3 AND created_at > unixepoch() - 86400)`
   ).bind(id, f.nombre, f.correo, f.whatsapp, f.ciudad, f.sala, f.enlace, f.numero, f.siete_dias, f.correcto).run();
+  if (!r.meta.changes) {
+    const repetida = await env.DB.prepare("SELECT 1 FROM ceo_postulaciones WHERE correo = ? AND created_at > unixepoch() - 86400").bind(f.correo).first();
+    return { error: repetida ? "ya_recibida" : "demasiadas_hoy" };
+  }
   return { ok: true, fila: { id, created_at: Math.floor(Date.now() / 1000), ...f } };
 }
 
@@ -172,32 +177,32 @@ export function paginaCeo(v: string): string {
     <form id="ceo-form" novalidate>
       <div class="ceo-paso">
         <span>Antes de escribir</span>
-        <b>Abre tu sala y haz una sesión.</b>
+        <b id="ceo-q-sala">Abre tu sala y haz una sesión.</b>
         <p>Aunque sea con dos amigos. Toma diez minutos y es la mejor señal que nos puedes dar: quien de verdad es, ya lo hizo. <a href="/login" target="_blank" rel="noopener">Crear mi sala</a></p>
-        <input name="sala" maxlength="200" placeholder="veme.la/tu-sala" autocomplete="off" inputmode="url">
+        <input name="sala" aria-labelledby="ceo-q-sala" maxlength="200" placeholder="veme.la/tu-sala" autocomplete="off" inputmode="url">
       </div>
       <div class="ceo-paso">
         <span>1 · Tu número</span>
-        <b>El resultado medible del que estás más orgulloso.</b>
-        <p>De cuánto a cuánto, en cuánto tiempo y qué hiciste tú.</p>
-        <textarea name="numero" rows="5" maxlength="4000" required></textarea>
+        <b id="ceo-q-numero">El resultado medible del que estás más orgulloso.</b>
+        <p id="ceo-a-numero">De cuánto a cuánto, en cuánto tiempo y qué hiciste tú.</p>
+        <textarea name="numero" aria-labelledby="ceo-q-numero" aria-describedby="ceo-a-numero" rows="5" maxlength="4000" required></textarea>
       </div>
       <div class="ceo-paso">
         <span>2 · Tus primeros siete días</span>
-        <b>Día por día.</b>
-        <p>Qué haces, qué mides y qué decides. Con lo que leíste aquí basta.</p>
-        <textarea name="siete_dias" rows="8" maxlength="6000" required></textarea>
+        <b id="ceo-q-siete">Día por día.</b>
+        <p id="ceo-a-siete">Qué haces, qué mides y qué decides. Con lo que leíste aquí basta.</p>
+        <textarea name="siete_dias" aria-labelledby="ceo-q-siete" aria-describedby="ceo-a-siete" rows="8" maxlength="6000" required></textarea>
       </div>
       <div class="ceo-paso">
         <span>3 · Lo correcto sobre lo conveniente</span>
-        <b>Una vez que elegiste lo correcto y te costó.</b>
-        <p>Con dinero o con números de por medio. Qué pasó y cuánto te costó.</p>
-        <textarea name="correcto" rows="5" maxlength="4000" required></textarea>
+        <b id="ceo-q-correcto">Una vez que elegiste lo correcto y te costó.</b>
+        <p id="ceo-a-correcto">Con dinero o con números de por medio. Qué pasó y cuánto te costó.</p>
+        <textarea name="correcto" aria-labelledby="ceo-q-correcto" aria-describedby="ceo-a-correcto" rows="5" maxlength="4000" required></textarea>
       </div>
       <div class="ceo-paso">
         <span>4 · Algo que construiste</span>
-        <b>Una liga a algo tuyo que siga funcionando.</b>
-        <input name="enlace" maxlength="300" placeholder="https://…" autocomplete="off" inputmode="url">
+        <b id="ceo-q-enlace">Una liga a algo tuyo que siga funcionando.</b>
+        <input name="enlace" aria-labelledby="ceo-q-enlace" maxlength="300" placeholder="https://…" autocomplete="off" inputmode="url">
       </div>
       <div class="ceo-datos">
         <label><span>Nombre</span><input name="nombre" maxlength="90" autocomplete="name" required></label>

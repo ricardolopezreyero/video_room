@@ -184,26 +184,43 @@ export class RoomDurableObject implements DurableObject {
     }
     await this.soltarAusentes();
     // Minutos de cada quien y la hora pagada: lo que se acabó, se corta.
+    // Cada una en su propio try: que falle la cuenta de minutos (estadística)
+    // no debe impedir que se corte a quien se le venció la hora.
     try {
-      await this.puerta.sumarMinutos(this.sessionId, this.state.getWebSockets());
       await this.puerta.revisarPases(this.sessionId, (uid) => this.aCuenta(uid, { type: "pase_vencido" }, 4002));
     } catch (err) {
-      console.error("puerta", err);
+      console.error("puerta pases", err);
     }
-    const minute = Math.max(0, Math.round((Date.now() - this.startedAtMs) / SAMPLE_EVERY_MS));
-    const heartsDelta = Math.max(0, this.hearts - this.sampledHearts);
-    const commentsDelta = Math.max(0, this.comments - this.sampledComments);
     try {
-      await this.env.DB.prepare(
-        "INSERT OR REPLACE INTO session_samples (session_id, minute, viewers, hearts, comments) VALUES (?, ?, ?, ?, ?)"
-      ).bind(this.sessionId, minute, this.viewerCount(), heartsDelta, commentsDelta).run();
-      this.sampledHearts = this.hearts;
-      this.sampledComments = this.comments;
-      await this.persist();
+      await this.puerta.sumarMinutos(this.sessionId, this.state.getWebSockets());
+    } catch (err) {
+      console.error("puerta minutos", err);
+    }
+    try {
+      await this.guardarMuestra();
     } catch (err) {
       console.error("sample", err);
     }
     await this.state.storage.setAlarm(Date.now() + SAMPLE_EVERY_MS);
+  }
+
+  // Una muestra: lo que pasó desde la anterior. Los contadores se toman ANTES
+  // de escribir (lo que llegue durante la escritura va a la siguiente), y si
+  // el minuto ya tenía muestra (la alarma se retrasó, o el cierre cae en el
+  // mismo minuto que la última alarma) se suma en vez de reemplazarla.
+  private async guardarMuestra(): Promise<void> {
+    if (!this.sessionId || !this.startedAtMs) return;
+    const minute = Math.max(0, Math.round((Date.now() - this.startedAtMs) / SAMPLE_EVERY_MS));
+    const hearts = this.hearts;
+    const comments = this.comments;
+    await this.env.DB.prepare(
+      `INSERT INTO session_samples (session_id, minute, viewers, hearts, comments) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(session_id, minute) DO UPDATE SET viewers = excluded.viewers,
+         hearts = session_samples.hearts + excluded.hearts, comments = session_samples.comments + excluded.comments`
+    ).bind(this.sessionId, minute, this.viewerCount(), Math.max(0, hearts - this.sampledHearts), Math.max(0, comments - this.sampledComments)).run();
+    this.sampledHearts = hearts;
+    this.sampledComments = comments;
+    await this.persist();
   }
 
   // El creador no volvió en el tiempo de gracia: se cierra la sesión con el
@@ -218,6 +235,9 @@ export class RoomDurableObject implements DurableObject {
       if (session && room) await endLiveSession(this.env, room, session, undefined, { summary });
     } catch (err) {
       console.error("terminarPorAusencia", err);
+      // Si el cierre no alcanzó a limpiar la sesión (falló antes), la alarma
+      // se vuelve a programar: si no, la sala se quedaría sin vigilancia.
+      if (this.sessionId === sessionId) await this.state.storage.setAlarm(Date.now() + 30_000).catch(() => {});
     }
   }
 
@@ -230,18 +250,18 @@ export class RoomDurableObject implements DurableObject {
       hearts: this.hearts,
       comments: this.comments,
     };
+    // El resumen queda guardado con su sesión: si el cierre en la base falla o
+    // coinciden dos cierres, quien vuelva a pedirlo recibe las cifras reales y
+    // no ceros (ver /stop).
+    if (this.sessionId) await this.state.storage.put("ultimoResumen", { sessionId: this.sessionId, summary });
     try {
-      if (this.sessionId && this.startedAtMs) {
-        const minute = Math.max(0, Math.round((Date.now() - this.startedAtMs) / SAMPLE_EVERY_MS));
-        await this.env.DB.prepare(
-          "INSERT OR REPLACE INTO session_samples (session_id, minute, viewers, hearts, comments) VALUES (?, ?, ?, ?, ?)"
-        ).bind(this.sessionId, minute, this.viewerCount(), Math.max(0, this.hearts - this.sampledHearts), Math.max(0, this.comments - this.sampledComments)).run();
-      }
+      await this.guardarMuestra();
     } catch (err) {
       console.error("sample-final", err);
     }
     await this.state.storage.deleteAlarm();
     if (this.sessionId) await this.puerta.sumarMinutos(this.sessionId, this.state.getWebSockets()).catch(() => {});
+    const vistas = await this.puerta.listarVistas().catch(() => []);
     await this.puerta.olvidarTodo().catch(() => {});
     this.broadcast({ type: "ended" });
     for (const ws of this.state.getWebSockets()) {
@@ -267,6 +287,11 @@ export class RoomDurableObject implements DurableObject {
     this.vista = null;
     await this.borrarChat(); // nada se graba: el chat se va con la transmisión
     await this.persist();
+    // Al terminar también se corta en el SFU lo que cada quien recibía, aunque
+    // su navegador no coopere (ver puerta-sala.ts). Va al final y por detrás:
+    // la sala ya quedó limpia, así que no retrasa la despedida ni puede pisar
+    // una transmisión nueva que empiece en estos segundos.
+    if (vistas.length) this.state.waitUntil(this.puerta.cortarVistas(vistas).catch((err) => console.error("cortar vistas", err)));
     return summary;
   }
 
@@ -325,7 +350,10 @@ export class RoomDurableObject implements DurableObject {
     // Poda: cada 200 filas se tiran las más viejas que sobran del tope.
     if (fila.seq > CHAT_MAX && fila.seq % 200 === 0) {
       const viejas = await this.state.storage.list<FilaChat>({ prefix: "c:", end: llaveChat(fila.seq - CHAT_MAX), limit: 400 });
-      if (viejas.size) await this.state.storage.delete([...viejas.keys()]);
+      if (viejas.size) {
+        await this.state.storage.delete([...viejas.keys()]);
+        if (this.idASeq) for (const f of viejas.values()) if (f.id) this.idASeq.delete(f.id);
+      }
     }
     await this.persist();
     return fila;
@@ -562,6 +590,9 @@ export class RoomDurableObject implements DurableObject {
 
     if (url.pathname === "/start" && request.method === "POST") {
       const body = await request.json<{ sessionId: string }>();
+      // La misma sesión otra vez (un reintento): ya está iniciada, no se borra
+      // nada de lo que lleva (dinero, chat, vistas).
+      if (body.sessionId && body.sessionId === this.sessionId) return Response.json({ ok: true, ya: true });
       this.sessionId = body.sessionId;
       this.totalCents = 0;
       this.peakViewers = this.viewerCount();
@@ -582,14 +613,25 @@ export class RoomDurableObject implements DurableObject {
     }
 
     if (url.pathname === "/stop" && request.method === "POST") {
+      // Si esa sesión ya se cerró aquí, se devuelve su resumen guardado. Y si
+      // la sala ya va en otra transmisión, esa no se toca.
+      const pedida = url.searchParams.get("session");
+      if (pedida && pedida !== this.sessionId) {
+        const u = await this.state.storage.get<{ sessionId: string; summary: { earned_cents: number; peak_viewers: number; hearts: number; comments: number } }>("ultimoResumen");
+        if (u?.sessionId === pedida) return Response.json(u.summary);
+        if (this.sessionId) return Response.json({ earned_cents: 0, peak_viewers: 0, hearts: 0, comments: 0 });
+      }
       return Response.json(await this.detenerInterno());
     }
 
     if (url.pathname === "/entrada" && request.method === "POST") {
       const { name, creator_cents, member, cortesia } = await request.json<{ name: string; creator_cents?: number; member?: boolean; cortesia?: boolean }>();
-      this.totalCents += creator_cents ?? 1000;
+      // Lo que le tocó al creador lo manda siempre quien cobró; si no llega un
+      // número válido no se inventa una cifra: suma cero.
+      const cents = Number.isFinite(creator_cents) && (creator_cents as number) > 0 ? Math.round(creator_cents as number) : 0;
+      this.totalCents += cents;
       await this.persist();
-      this.broadcast({ type: "entrada", name, member: !!member, cortesia: !!cortesia, creator_cents: creator_cents ?? 1000, ticker_cents: this.totalCents });
+      this.broadcast({ type: "entrada", name, member: !!member, cortesia: !!cortesia, creator_cents: cents, ticker_cents: this.totalCents });
       return Response.json({ ok: true });
     }
 
@@ -625,6 +667,16 @@ export class RoomDurableObject implements DurableObject {
       const de = url.searchParams.get("de") || "";
       const uid = url.searchParams.get("uid");
       return Response.json(await this.buscarChat(q, de, uid));
+    }
+
+    // ¿El creador sigue al aire en esta sesión? (lo pregunta la limpieza de
+    // salas abandonadas antes de cerrar una transmisión larga).
+    if (url.pathname === "/creador-al-aire") {
+      const sid = url.searchParams.get("session") ?? "";
+      const conectado = this.state.getWebSockets().some((w) => {
+        try { return !!(w.deserializeAttachment() as { isOwner?: boolean } | null)?.isOwner; } catch { return false; }
+      });
+      return Response.json({ al_aire: !!sid && sid === this.sessionId && conectado && !this.ownerOfflineSince && !!this.sfuSessionId });
     }
 
     if (url.pathname === "/sfu-session") {
@@ -871,9 +923,20 @@ export class RoomDurableObject implements DurableObject {
   // Si el que se desconectó es el creador (y no queda otra pestaña suya), su
   // público se entera al instante y empieza el tiempo de gracia.
   private async socketCerrado(ws: WebSocket): Promise<void> {
-    if (this.sessionId) await this.puerta.sumarMinutos(this.sessionId, [ws], true).catch(() => {});
     let attachment: { isOwner?: boolean; uid?: string } | null = null;
     try { attachment = ws.deserializeAttachment() as { isOwner?: boolean; uid?: string } | null; } catch {}
+    if (this.sessionId) {
+      // Se cuentan juntas todas las pestañas de esa cuenta (y avanzan las que
+      // siguen abiertas): si no, el tiempo que compartían se contaría dos veces.
+      const uid = attachment?.uid;
+      const mismas = uid
+        ? this.state.getWebSockets().filter((w) => {
+            if (w === ws) return false;
+            try { return (w.deserializeAttachment() as { uid?: string } | null)?.uid === uid; } catch { return false; }
+          })
+        : [];
+      await this.puerta.sumarMinutos(this.sessionId, [ws, ...mismas], ws).catch(() => {});
+    }
     // Quien tenía la palabra y se fue del todo (ninguna otra pestaña suya) la
     // suelta: su ficha desaparece para toda la sala.
     if (attachment?.uid && this.invitados[attachment.uid]) {

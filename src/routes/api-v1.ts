@@ -184,11 +184,16 @@ apiV1.get("/api/v1/transactions", async (c) => {
   if (!user) return c.json({ error: "unauthorized" }, 401);
   const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") ?? 50) || 50));
   const before = Number(c.req.query("before") ?? 0) || Math.floor(Date.now() / 1000) + 1;
+  // Cursor compuesto (fecha + id): varios movimientos en el mismo segundo no
+  // se pierden entre páginas. Sin before_id, se comporta como antes.
+  const beforeId = c.req.query("before_id") || null;
   const { results } = await c.env.DB.prepare(
-    "SELECT id, type, amount_cents, ref_id, created_at FROM ledger WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?"
-  ).bind(user.id, before, limit).all<{ id: string; type: string; amount_cents: number; ref_id: string | null; created_at: number }>();
-  const next = results.length === limit ? results[results.length - 1].created_at : null;
-  return c.json({ transactions: results, next_before: next });
+    `SELECT id, type, amount_cents, ref_id, created_at FROM ledger
+      WHERE user_id = ? AND (created_at < ? OR (? IS NOT NULL AND created_at = ? AND id < ?))
+      ORDER BY created_at DESC, id DESC LIMIT ?`
+  ).bind(user.id, before, beforeId, before, beforeId, limit).all<{ id: string; type: string; amount_cents: number; ref_id: string | null; created_at: number }>();
+  const last = results.length === limit ? results[results.length - 1] : null;
+  return c.json({ transactions: results, next_before: last ? last.created_at : null, next_before_id: last ? last.id : null });
 });
 
 apiV1.get("/api/v1/sessions", async (c) => {

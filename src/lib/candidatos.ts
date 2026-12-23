@@ -50,17 +50,18 @@ export async function listarCandidatos(env: Env, vacante: unknown = "ceo"): Prom
 
 /** Cambiar el estado o las notas de una ficha: queda quién y cuándo. */
 export async function moverCandidato(env: Env, id: string, cuerpo: Record<string, unknown>, por: string): Promise<{ error: string } | { ok: true; id: string; estado: string; notas: string; updated_at: number; updated_por: string }> {
-  const fila = await env.DB.prepare("SELECT estado, notas, grupo FROM candidatos WHERE id = ?").bind(id).first<{ estado: string; notas: string; grupo: string }>();
-  if (!fila || fila.grupo === "meta") return { error: "no_existe" };
-  let estado = fila.estado, notas = fila.notas;
-  if (cuerpo.estado !== undefined) {
-    if (!(ESTADOS as readonly string[]).includes(String(cuerpo.estado))) return { error: "estado_invalido" };
-    estado = String(cuerpo.estado);
-  }
-  if (cuerpo.notas !== undefined) notas = txt(cuerpo.notas, 4000);
+  if (cuerpo.estado !== undefined && !(ESTADOS as readonly string[]).includes(String(cuerpo.estado))) return { error: "estado_invalido" };
+  // Solo se escribe lo que vino: si dos personas cambian a la vez una el
+  // estado y otra las notas, ninguna borra lo de la otra.
+  const campos: string[] = [], valores: unknown[] = [];
+  if (cuerpo.estado !== undefined) { campos.push("estado = ?"); valores.push(String(cuerpo.estado)); }
+  if (cuerpo.notas !== undefined) { campos.push("notas = ?"); valores.push(txt(cuerpo.notas, 4000)); }
   const at = Math.floor(Date.now() / 1000);
-  await env.DB.prepare("UPDATE candidatos SET estado = ?, notas = ?, updated_at = ?, updated_por = ? WHERE id = ?").bind(estado, notas, at, por, id).run();
-  return { ok: true, id, estado, notas, updated_at: at, updated_por: por };
+  const fila = await env.DB.prepare(
+    `UPDATE candidatos SET ${[...campos, "updated_at = ?", "updated_por = ?"].join(", ")} WHERE id = ? AND grupo != 'meta' RETURNING estado, notas`
+  ).bind(...valores, at, por, id).first<{ estado: string; notas: string }>();
+  if (!fila) return { error: "no_existe" };
+  return { ok: true, id, estado: fila.estado, notas: fila.notas, updated_at: at, updated_por: por };
 }
 
 /** Alguien del equipo agrega a una persona que encontró: entra a la banca. */

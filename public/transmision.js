@@ -18,10 +18,20 @@
   function visibilidad(el, avisar) {
     if (!el) return;
     avisar = avisar || function () {};
-    fetch("/api/cuenta/visibilidad").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-      if (!d) { el.innerHTML = '<p class="muted">Crea tu sala para elegir quién la encuentra.</p>'; return; }
+    // Solo el 404 (sin_sala) quiere decir que no hay sala; la sesión vencida
+    // o un error del servicio se dicen como son.
+    fetch("/api/cuenta/visibilidad").then(function (r) { return r.ok ? r.json() : { _status: r.status }; }).then(function (d) {
+      if (!d || d._status) {
+        var porQue = d && d._status === 404 ? "Crea tu sala para elegir quién la encuentra."
+          : d && d._status === 401 ? "Tu sesión venció. Vuelve a entrar para elegir quién encuentra tu sala."
+          : "No se pudo cargar. Intenta de nuevo.";
+        el.innerHTML = '<p class="muted">' + porQue + "</p>";
+        return;
+      }
       var abierta = new Set(d.abierta || []);
-      var guardarT = null;
+      // Lo último que el servidor sí guardó: si un cambio falla, se regresa a esto.
+      var confirmada = new Set(abierta);
+      var guardarT = null, enviando = false, otraVez = false;
       var grupo = function (g, titulo) {
         return '<div class="tx-grupo"><div class="tx-grupo-t">' + titulo + '</div><div class="tx-logos">' +
           d.agentes.filter(function (a) { return a.grupo === g; }).map(function (a) {
@@ -31,23 +41,46 @@
       };
       var estado = function () {
         var n = abierta.size, total = d.agentes.length;
-        return n === 0
+        var guardando = guardarT || enviando ? ' <span class="muted">Guardando…</span>' : "";
+        return (n === 0
           ? '<b>🔒 Privada.</b> Nadie la encuentra: ningún buscador la indexa, ninguna IA la lee y nunca la sugerimos. Solo entra quien tiene tu link.'
-          : '<b>🌐 Pública para ' + n + " de " + total + ".</b> Solo esos la pueden leer; a los demás les decimos que " + esc(host + "/" + d.slug) + " no existe.";
+          : '<b>🌐 Pública para ' + n + " de " + total + ".</b> Solo esos la pueden leer; a los demás les decimos que " + esc(host + "/" + d.slug) + " no existe.") + guardando;
       };
       el.innerHTML =
-        '<p class="tx-estado" id="tx-estado">' + estado() + "</p>" +
+        '<p class="tx-estado" id="tx-estado" role="status" aria-live="polite" aria-atomic="true">' + estado() + "</p>" +
         grupo("buscador", "Buscadores") + grupo("ia", "Inteligencias artificiales") +
         '<div class="tx-acciones"><button type="button" class="btn-ghost small" data-todo="1">Abrir a todos</button><button type="button" class="btn-ghost small" data-todo="0">Cerrar todo</button>' +
         '<span class="muted">WhatsApp, Telegram e iMessage siempre muestran la vista previa: solo la pide quien ya tiene tu link.</span></div>';
+      var pintarEstado = function () { el.querySelector("#tx-estado").innerHTML = estado(); };
+      var pintarCasillas = function () { el.querySelectorAll(".tx-logo input").forEach(function (i) { i.checked = abierta.has(i.value); }); };
+      // Un PUT a la vez, cada uno con la foto de lo que se mandó: si cambias
+      // algo mientras se guarda, se manda lo último al terminar, y el aviso
+      // habla de lo que de verdad quedó guardado.
+      var enviar = function () {
+        if (enviando) { otraVez = true; return; }
+        enviando = true;
+        var foto = Array.from(abierta);
+        fetch("/api/cuenta/visibilidad", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ abierta: foto }) })
+          .then(function (r) { if (!r.ok) throw 0; confirmada = new Set(foto); return true; })
+          .catch(function () { return false; })
+          .then(function (ok) {
+            enviando = false;
+            if (otraVez) { otraVez = false; enviar(); return; }
+            if (!ok) {
+              abierta = new Set(confirmada);
+              pintarCasillas();
+              pintarEstado();
+              avisar("No se pudo guardar. Tu sala sigue como estaba; intenta de nuevo.");
+              return;
+            }
+            pintarEstado();
+            avisar(foto.length ? "Listo: tu sala ya la encuentran los que palomeaste." : "Listo: tu sala es privada.");
+          });
+      };
       var guardar = function () {
-        el.querySelector("#tx-estado").innerHTML = estado();
         clearTimeout(guardarT);
-        guardarT = setTimeout(function () {
-          fetch("/api/cuenta/visibilidad", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ abierta: Array.from(abierta) }) })
-            .then(function (r) { if (!r.ok) throw 0; avisar(abierta.size ? "Listo: tu sala ya la encuentran los que palomeaste." : "Listo: tu sala es privada."); })
-            .catch(function () { avisar("No se pudo guardar. Intenta de nuevo."); });
-        }, 600);
+        guardarT = setTimeout(function () { guardarT = null; enviar(); }, 600);
+        pintarEstado();
       };
       el.querySelectorAll(".tx-logo input").forEach(function (i) {
         i.onchange = function () { if (i.checked) abierta.add(i.value); else abierta.delete(i.value); guardar(); };
@@ -124,13 +157,14 @@
     if (!dlg) {
       dlg = document.createElement("dialog");
       dlg.className = "tx-modal";
+      dlg.setAttribute("aria-labelledby", "tx-modal-titulo");
       dlg.addEventListener("click", function (e) { if (e.target === dlg) cerrar(); });
       dlg.addEventListener("close", function () { timers.forEach(clearInterval); timers = []; });
       document.body.appendChild(dlg);
     }
     dlg.innerHTML =
       '<div class="tx-modal-in"><button type="button" class="tx-cerrar" aria-label="Cerrar">×</button>' +
-      "<h3>" + esc(a.titulo) + "</h3>" + a.escena + '<p class="tx-texto">' + esc(a.texto) + "</p>" +
+      '<h3 id="tx-modal-titulo">' + esc(a.titulo) + "</h3>" + a.escena + '<p class="tx-texto">' + esc(a.texto) + "</p>" +
       '<ol class="tx-pasos">' + a.pasos.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ol>" +
       (a.ideas ? '<div class="tx-ideas"><b>Ideas:</b> ' + a.ideas.map(esc).join(" · ") + "</div>" : "") +
       (a.liga ? '<a class="tx-liga" href="' + a.liga[0] + '">' + esc(a.liga[1]) + "</a>" : "") + "</div>";
@@ -140,10 +174,13 @@
     var reducido = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reducido) return;
     var n = 12;
-    timers.push(setInterval(function () {
-      n += Math.random() < 0.7 ? 1 : -1; if (n < 9) n = 9;
-      dlg.querySelectorAll("[data-cuenta]").forEach(function (b) { b.textContent = n; });
-    }, 1300));
+    var cuentas = dlg.querySelectorAll("[data-cuenta]");
+    if (cuentas.length) {
+      timers.push(setInterval(function () {
+        n += Math.random() < 0.7 ? 1 : -1; if (n < 9) n = 9;
+        cuentas.forEach(function (b) { b.textContent = n; });
+      }, 1300));
+    }
     var log = dlg.querySelector("[data-log]");
     if (log) {
       var avisos = ["room.live · 8:01 pm", "viewer.entered · Ana", "tip.received · $50", "follower.added · Luis", "viewer.entered · Sofía", "tip.received · $100"];

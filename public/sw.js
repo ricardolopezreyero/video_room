@@ -9,7 +9,7 @@
 // publicación nueva tarda exactamente una navegación en llegar; a cambio,
 // ninguna navegación espera a la red.
 var _k = "eye", _rev = 181218;
-var VERSION = "2026-12-20b";
+var VERSION = "2026-12-22a";
 var CACHE = "video-room-" + VERSION;
 var GUARDADO = [
   "/", "/app/monedero", "/app/estadisticas", "/app/transacciones", "/app/bitacora", "/app/faq", "/app/materiales",
@@ -55,7 +55,7 @@ function completar() {
   if (completando) return;
   var ctl = new AbortController();
   completando = ctl;
-  caches.open(CACHE).then(function (cache) {
+  return caches.open(CACHE).then(function (cache) {
     var cola = GUARDADO.slice();
     function siguiente() {
       if (ctl.signal.aborted || !cola.length) { if (completando === ctl) completando = null; return; }
@@ -73,7 +73,11 @@ function completar() {
 }
 self.addEventListener("message", function (e) {
   var d = e.data || {};
-  if (d.tipo === "completar") completar();
+  if (d.tipo === "completar") {
+    // Que el navegador no apague el worker a media descarga.
+    var p = completar();
+    if (p && e.waitUntil) e.waitUntil(p);
+  }
   else if (d.tipo === "pausar" && completando) { completando.abort(); completando = null; }
 });
 
@@ -108,15 +112,22 @@ function delDiscoPrimero(e, ruta, llave) {
       // (ETag), no a la caché HTTP del navegador — si no, una publicación
       // nueva tardaría hasta 10 minutos (max-age) además de una navegación.
       var red = fetch(new Request(llave, { credentials: "same-origin", cache: "no-cache" })).then(function (r) {
+        var mantener = null;
         if (r && r.ok && !r.redirected) {
-          cache.put(llave, r.clone());
-          if (llave !== ruta) {
+          mantener = cache.put(llave, r.clone()).then(function () {
+            if (llave === ruta) return;
             // Versiones anteriores del mismo archivo: fuera.
-            cache.keys().then(function (ks) {
-              ks.forEach(function (k) { var u = new URL(k.url); if (u.pathname === ruta && u.search && (u.pathname + u.search) !== llave) cache.delete(k); });
+            return cache.keys().then(function (ks) {
+              return Promise.all(ks.map(function (k) { var u = new URL(k.url); if (u.pathname === ruta && u.search && (u.pathname + u.search) !== llave) return cache.delete(k); }));
             });
-          }
+          });
+        } else if (r && r.redirected && guardada) {
+          // El servidor ahora redirige (/ con sesión → monedero): la copia
+          // vieja ya no sirve; la próxima vez manda la red.
+          mantener = cache.delete(llave);
         }
+        // Guardar y limpiar también cuentan como trabajo del worker.
+        if (mantener) { mantener = mantener.catch(function () {}); try { e.waitUntil(mantener); } catch (x) {} }
         return r;
       }).catch(function () { return null; });
       if (guardada) { e.waitUntil(red); return guardada; }
@@ -126,5 +137,8 @@ function delDiscoPrimero(e, ruta, llave) {
         return r || new Response("Sin conexión. Intenta de nuevo en un momento.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       });
     });
+  }).catch(function () {
+    // El disco falló (abrir o leer la caché): la red, como si no hubiera worker.
+    return fetch(e.request);
   });
 }

@@ -68,6 +68,8 @@
     sincronizar(temaCuenta);
     var tema = temaCuenta ? { letra: temaCuenta.letra, fondo: temaCuenta.fondo } : { letra: CASA.letra, fondo: CASA.fondo };
     var cual = "fondo", hsv = rgbAHsv.apply(null, hexARgb(tema[cual])), espera = null;
+    // Lo último que la cuenta confirmó: abrir el selector o cambiar de pestaña no vuelve a escribir.
+    var confirmado = tema.letra + "|" + tema.fondo;
 
     el.innerHTML =
       '<div class="label">Tus colores</div>' +
@@ -124,9 +126,13 @@
       if (ok) espera = setTimeout(guardar, 500);
     }
     function guardar() {
+      var clave = tema.letra + "|" + tema.fondo;
+      if (clave === confirmado) return;
       var esCasa = tema.letra === CASA.letra && tema.fondo === CASA.fondo;
       guardarLocal(esCasa ? null : { letra: tema.letra, fondo: tema.fondo });
-      fetch("/api/cuenta/tema", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(esCasa ? {} : tema) }).catch(function () {});
+      fetch("/api/cuenta/tema", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(esCasa ? {} : tema) })
+        .then(function (r) { if (!r.ok) throw new Error("tema"); confirmado = clave; })
+        .catch(function () { if (tema.letra + "|" + tema.fondo === clave) info.textContent += " · no se guardó en tu cuenta, se queda en este navegador"; });
     }
     function elegir(k) { cual = k; hsv = rgbAHsv.apply(null, hexARgb(tema[k])); pintar("hex"); }
     function ponerHex(v) { var c = limpio(v); if (!c) return false; tema[cual] = c; hsv = rgbAHsv.apply(null, hexARgb(c)); pintar("hex"); return true; }

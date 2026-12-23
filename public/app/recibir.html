@@ -37,17 +37,25 @@
       if (d.estado !== "pendiente") { el.innerHTML = cab + "<p><b>Esta invitación ya no está vigente</b> (" + esc(d.estado) + "). Pídele a " + esc(d.de) + " que te la mande otra vez.</p>"; return; }
       if (!d.sesion) { el.innerHTML = cab + '<a href="/login?next=' + encodeURIComponent(location.pathname + location.search) + '"><button class="btn-primary">Ingresar para aceptar</button></a><p class="muted">Entra con el mismo correo al que te llegó la invitación.</p>'; return; }
       if (!d.es_para_ti) { el.innerHTML = cab + "<p><b>Esta invitación es para otro correo.</b> Sal y entra con el Google al que te llegó.</p>"; return; }
-      if (d.tu_sala_tiene_historia) { el.innerHTML = cab + "<p><b>Ya tienes una sala con historia.</b> En veme.la cada persona tiene una sala; para recibir esta, entra con otro Google.</p>"; return; }
+      if (d.tu_sala_tiene_historia) { el.innerHTML = cab + "<p><b>Ya tienes una sala con historia.</b> En veme.la cada persona tiene una sala, y esta invitación es para tu correo: una cuenta con una sala que ya tiene historia no puede recibir otra. Platícalo con " + esc(d.de) + ".</p>"; return; }
       el.innerHTML = cab + '<p class="muted">Tu sala de ahora está vacía: se queda con ' + esc(d.de) + ", así nadie se queda sin link.</p>" +
         '<button class="btn-primary" id="aceptar">Aceptar la sala</button> <span class="muted" id="msg"></span>';
       document.getElementById("aceptar").onclick = function () {
         var b = this; b.disabled = true;
-        fetch("/api/traspasos/" + encodeURIComponent(c) + "/aceptar", { method: "POST" }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (y) {
+        fetch("/api/traspasos/" + encodeURIComponent(c) + "/aceptar", { method: "POST" }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (y) {
           if (y.ok) { location.href = "/app/monedero"; return; }
           b.disabled = false;
           document.getElementById("msg").textContent = { en_vivo: "La sala está en vivo; intenta cuando termine.", ya_tienes_sala: "Ya tienes una sala con historia.", vencido: "La invitación venció." }[y.j.error] || "No se pudo. Intenta de nuevo.";
+        }).catch(function () {
+          // Se cortó la conexión: no sabemos si se aceptó. Se vuelve a preguntar
+          // el estado de la invitación antes de ofrecer otro intento.
+          document.getElementById("msg").textContent = "Se cortó la conexión. Revisando…";
+          setTimeout(pintar, 1200);
         });
       };
+    }).catch(function () {
+      el.innerHTML = '<div class="label">Una sala para ti</div><h2>No se pudo cargar la invitación</h2><p class="muted">Revisa tu conexión.</p><button class="btn-primary" id="reintentar">Reintentar</button>';
+      document.getElementById("reintentar").onclick = pintar;
     });
   }
   pintar();

@@ -5,9 +5,17 @@ const STRIPE_API = "https://api.stripe.com/v1";
 // Ricardo puede resolver en su Dashboard de Stripe) de cualquier otro error.
 export class StripeApiError extends Error {
   raw: string;
-  constructor(raw: string) {
+  /** El código HTTP con el que contestó Stripe (0 si no se sabe). */
+  status: number;
+  constructor(raw: string, status = 0) {
     super(`Stripe error: ${raw}`);
     this.raw = raw;
+    this.status = status;
+  }
+  /** Stripe contestó y dijo que no (400/401/402/403/404): la operación no
+   *  ocurrió. Un 409, 429, 5xx o un error de red no dicen nada seguro. */
+  get rechazoDefinitivo(): boolean {
+    return [400, 401, 402, 403, 404].includes(this.status);
   }
   /** El código de Stripe (card_declined, authentication_required, …) y,
    *  si el banco lo dio, el motivo del rechazo. */
@@ -35,7 +43,7 @@ async function stripeRequest(
   if (body) headers["Content-Type"] = "application/x-www-form-urlencoded";
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   const res = await fetch(`${STRIPE_API}${path}`, { method, headers, body });
-  if (!res.ok) throw new StripeApiError(await res.text());
+  if (!res.ok) throw new StripeApiError(await res.text(), res.status);
   return res.json();
 }
 
@@ -149,7 +157,9 @@ export async function stripeDetachPaymentMethod(secretKey: string, paymentMethod
 // Cuenta Express de Stripe Connect: Stripe se encarga del formulario de alta
 // (identidad + datos bancarios) y de mandar los payouts al banco del creador
 // según su propio calendario — nosotros solo guardamos el id de la cuenta.
-export async function stripeCreateConnectAccount(secretKey: string, email: string): Promise<{ id: string }> {
+// La llave de idempotencia (una por persona) evita dos cuentas si se toca dos
+// veces o si la respuesta se pierde y se reintenta.
+export async function stripeCreateConnectAccount(secretKey: string, email: string, userId: string): Promise<{ id: string }> {
   return stripeRequest(
     secretKey,
     "POST",
@@ -159,7 +169,9 @@ export async function stripeCreateConnectAccount(secretKey: string, email: strin
       email,
       "capabilities[transfers][requested]": "true",
       country: "MX",
-    })
+      "metadata[user_id]": userId,
+    }),
+    `connect:${userId}`
   );
 }
 

@@ -59,6 +59,10 @@ def final(ids):
 def catalogo():
     """Pósters, el JSON que lee veme.la/ads y los dos zips (4:5 y 9:16)."""
     datos = json.load(open(AQUI / "textos.json"))
+    # Antes de escribir nada: que estén todos los MP4 de los dos formatos.
+    faltan = [f"{v['id']}-{fmt}.mp4" for v in datos["videos"] for fmt in ("4x5", "9x16") if not (PUBLICO / f"{v['id']}-{fmt}.mp4").exists()]
+    if faltan:
+        sys.exit("faltan estos videos (córrelos con «final»):\n  " + "\n  ".join(faltan))
     lista = []
     for v in datos["videos"]:
         k = POR_NOMBRE[v["id"]]
@@ -79,6 +83,16 @@ def catalogo():
             z.writestr(f"veme-la-videos-{fmt}/textos-para-meta.txt", textos)
     print("catálogo:", len(lista), "videos")
 
+USO = "uso: hacer.py hojas|previa|final|catalogo [ids…] [--solo-9x16]"
+
 if __name__ == "__main__":
+    COMANDOS = {"hojas": hojas, "previa": previa, "final": final, "catalogo": lambda _: catalogo()}
+    if len(sys.argv) < 2 or sys.argv[1] not in COMANDOS:
+        print(USO, file=sys.stderr)
+        sys.exit(2)
     que, ids = sys.argv[1], [a for a in sys.argv[2:] if not a.startswith("--")]
-    {"hojas": hojas, "previa": previa, "final": final, "catalogo": lambda _: catalogo()}[que](ids)
+    raros = [i for i in ids if i not in POR_NOMBRE]
+    if raros:
+        print(f"no existen: {', '.join(raros)}\nlos que hay: {', '.join(POR_NOMBRE)}", file=sys.stderr)
+        sys.exit(2)
+    COMANDOS[que](ids)

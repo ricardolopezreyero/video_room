@@ -78,7 +78,7 @@
     <tr><td><span class="pill get">GET</span><code>/api/v1/room</code></td><td>Tu sala: en vivo o no, cuánta gente ahora, desde cuándo, cuántas personas esperan tu aviso.</td></tr>
     <tr><td><span class="pill post">POST</span><code>/api/v1/room/notify-starting</code></td><td>Avisa «empiezo en X minutos» a quienes te siguen (y te manda copia). Cuerpo: <code>{"minutes": 30}</code>.</td></tr>
     <tr><td><span class="pill get">GET</span><code>/api/v1/stats?range=7d</code></td><td>Lo ganado, entradas, espectadores únicos, propinas, mayores donadores y campañas (UTM). <code>range</code>: <code>today</code>, <code>7d</code>, <code>30d</code>, <code>all</code>.</td></tr>
-    <tr><td><span class="pill get">GET</span><code>/api/v1/transactions?limit=50&amp;before=…</code></td><td>Tu historial completo de dinero, del más reciente al más viejo. Pagina con <code>next_before</code>.</td></tr>
+    <tr><td><span class="pill get">GET</span><code>/api/v1/transactions?limit=50&amp;before=…</code></td><td>Tu historial completo de dinero, del más reciente al más viejo. Pagina con <code>next_before</code>; manda también <code>before_id</code> con el <code>next_before_id</code> que recibiste para no saltarte movimientos del mismo segundo.</td></tr>
     <tr><td><span class="pill get">GET</span><code>/api/v1/sessions?limit=20</code></td><td>Tus transmisiones: duración, entradas, espectadores únicos, propinas y lo que ganaste en cada una.</td></tr>
     <tr><td><span class="pill get">GET</span><code>/api/v1/sessions/:id</code></td><td>Una transmisión al detalle: personas viendo minuto a minuto, corazones y comentarios por minuto, en qué minuto entró cada quien y cayó cada propina.</td></tr>
     <tr><td><span class="pill get">GET</span><code>/api/v1/stats/deep?from=2026-09-01&amp;to=2026-09-30</code></td><td>Todo el tablero con rango libre: ingresos por día, por hora y por día de la semana, curva de retención y minuto típico de caída, mejor transmisión, nuevos vs recurrentes, seguidores acumulados, donadores y campañas.</td></tr>
@@ -120,7 +120,7 @@ X-VideoRoom-Signature: t=1759600000,v1=5f1a…
 
 { "id": "evt_…", "type": "tip.received", "created_at": 1759600000,
   "data": { "from": { "id": "usr_…", "name": "María Pérez" }, "amount_cents": 5000,
-            "creator_cut_cents": 4500, "message": "¡Gracias!" } }</code></pre>
+            "creator_cut_cents": 5000, "message": "¡Gracias!" } }</code></pre>
   <h3>Verificar la firma</h3>
   <p>Al crear el webhook recibes un <code>secret</code> (<code>whsec_…</code>) una sola vez. La firma es <code>HMAC-SHA256(secret, t + "." + cuerpoCrudo)</code> en hexadecimal. Rechaza lo que no coincida o tenga más de 5 minutos.</p>
 <pre><code>// Node / Cloudflare Workers / Deno
@@ -137,7 +137,8 @@ export function verificar(cuerpoCrudo, firma, secret) {
 $firma = $_SERVER['HTTP_X_VIDEOROOM_SIGNATURE'];
 preg_match('/t=(\d+)/', $firma, $t); preg_match('/v1=([a-f0-9]+)/', $firma, $v1);
 $cuerpo = file_get_contents('php://input');
-$ok = hash_equals(hash_hmac('sha256', $t[1] . '.' . $cuerpo, $secret), $v1[1]);</code></pre>
+$ok = !empty($t[1]) &amp;&amp; !empty($v1[1]) &amp;&amp; abs(time() - (int)$t[1]) &lt;= 300
+   &amp;&amp; hash_equals(hash_hmac('sha256', $t[1] . '.' . $cuerpo, $secret), $v1[1]);</code></pre>
   <p>Responde <code>2xx</code> en menos de 6 segundos. Si tu servidor falla, lo anotamos junto al webhook en tu monedero (último estado y error) para que lo veas sin buscar logs.</p>
   <h3>Gestionar webhooks por API</h3>
 <pre><code>GET    /api/v1/webhooks                     # lista + eventos disponibles

@@ -12,7 +12,9 @@
 //
 // Volver a sembrar actualiza el contenido de cada ficha y respeta el estado y
 // las notas que el equipo ya escribió. Con --podar borra las fichas sembradas
-// que ya no vengan en el archivo (nunca las que agregó el equipo a mano).
+// que ya no vengan en el archivo (nunca las que agregó el equipo a mano); un
+// archivo sin fichas no poda nada. Una ficha nunca se pasa de una vacante a
+// otra: si su id ya existe en otra vacante, esa fila no se toca.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -45,8 +47,10 @@ for (const f of j.fichas || []) {
   filas.push({ id, grupo, orden: Number(orden) || 100, datos });
 }
 const sql = filas.map((f) =>
-  `INSERT INTO candidatos (id, vacante, grupo, orden, datos) VALUES (${q(f.id)}, ${q(vacante)}, ${q(f.grupo)}, ${f.orden}, ${q(JSON.stringify(f.datos))}) ON CONFLICT(id) DO UPDATE SET vacante = excluded.vacante, grupo = excluded.grupo, orden = excluded.orden, datos = excluded.datos;`
+  `INSERT INTO candidatos (id, vacante, grupo, orden, datos) VALUES (${q(f.id)}, ${q(vacante)}, ${q(f.grupo)}, ${f.orden}, ${q(JSON.stringify(f.datos))}) ON CONFLICT(id) DO UPDATE SET grupo = excluded.grupo, orden = excluded.orden, datos = excluded.datos WHERE candidatos.vacante = excluded.vacante;`
 );
+const fichas = filas.filter((f) => f.grupo !== "meta");
+if (resto.includes("--podar") && !fichas.length) { console.error("--podar con un archivo sin fichas borraría toda la vacante: no se hace."); process.exit(1); }
 if (resto.includes("--podar")) sql.push(`DELETE FROM candidatos WHERE vacante = ${q(vacante)} AND id NOT LIKE 'cand_%' AND id NOT IN (${filas.map((f) => q(f.id)).join(", ")});`);
 
 const dir = mkdtempSync(join(tmpdir(), "cand-"));

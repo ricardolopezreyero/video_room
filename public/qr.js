@@ -39,7 +39,7 @@
             <p class="muted" style="margin:4px 0 10px">Un toque y el link ya sabe de dónde vino cada persona. Lo ves en Estadísticas.</p>
             <div class="qr-chips" id="qr-presets">${PRESETS.map((p) => `<button type="button" data-p="${p.id}" class="${p.id === "" ? "on" : ""}">${esc(p.n)}</button>`).join("")}</div>
             <label class="qr-check"><input type="checkbox" id="qr-foto" ${E.foto ? "checked" : ""} ${o.avatar ? "" : "disabled"}> Mi foto en el centro${o.avatar ? "" : ' <span class="muted">(tu cuenta no tiene foto)</span>'}</label>
-            <button type="button" class="qr-utm-toggle" id="qr-utm-toggle"><b>UTM</b> <span class="muted">opcional, si sabes usarlos</span> <i>▸</i></button>
+            <button type="button" class="qr-utm-toggle" id="qr-utm-toggle" aria-expanded="false" aria-controls="qr-utm"><b>UTM</b> <span class="muted">opcional, si sabes usarlos</span> <i>▸</i></button>
             <div class="qr-utm" id="qr-utm" hidden>
               ${LLAVES.map((k) => `<label><span>${k.replace("utm_", "")}</span><input type="text" data-k="${k}" placeholder="${{ utm_source: "de dónde: instagram, qr…", utm_medium: "cómo: social, impreso…", utm_campaign: "campaña: verano-2026", utm_content: "lugar: puerta, bio…", utm_term: "término (raro)" }[k]}" autocomplete="off" spellcheck="false" maxlength="80"></label>`).join("")}
               <p class="muted" style="margin:6px 0 0">Solo letras, números y guiones; se guardan en minúsculas. Estadísticas los muestra como fuente · medio · campaña · contenido.</p>
@@ -104,7 +104,11 @@
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nombreArch; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     }
+    // Si «Mi foto en el centro» está marcada y la foto aún no llega, no sale un QR sin ella.
+    const sinFotoAun = () => { if (E.foto && !E.fotoData) { toast("Tu foto todavía se está cargando. Intenta en un segundo."); return true; } return false; };
+    const copiarTexto = (t) => (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject(new Error("sin portapapeles")));
     cont.querySelectorAll("[data-bajar]").forEach((b) => (b.onclick = async () => {
+      if (sinFotoAun()) return;
       const f = b.dataset.bajar; b.disabled = true;
       try {
         if (f === "svg") bajar(new Blob([svg({ tam: 1024 })], { type: "image/svg+xml" }), nombreArchivo("svg"));
@@ -113,11 +117,11 @@
       } catch { toast("No se pudo generar la imagen. Prueba bajar el SVG."); }
       b.disabled = false;
     }));
-    $("qr-copiar-link").onclick = () => { navigator.clipboard.writeText(url()).then(() => toast("Link copiado" + (Object.keys(E.utm).some((k) => E.utm[k]) ? " con su etiqueta." : ".")), () => toast("No se pudo copiar.")); };
-    $("qr-copiar-svg").onclick = () => { navigator.clipboard.writeText(svg({ tam: 512 })).then(() => toast("Código SVG copiado: pégalo en tu diseño o en tu página."), () => toast("No se pudo copiar.")); };
+    $("qr-copiar-link").onclick = () => { copiarTexto(url()).then(() => toast("Link copiado" + (Object.keys(E.utm).some((k) => E.utm[k]) ? " con su etiqueta." : ".")), () => toast("No se pudo copiar.")); };
+    $("qr-copiar-svg").onclick = () => { if (sinFotoAun()) return; copiarTexto(svg({ tam: 512 })).then(() => toast("Código SVG copiado: pégalo en tu diseño o en tu página."), () => toast("No se pudo copiar.")); };
     if (navigator.clipboard && window.ClipboardItem) {
       const ci = $("qr-copiar-img"); ci.hidden = false;
-      ci.onclick = async () => { try { const b = await aPng("png"); await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("Imagen copiada: pégala en WhatsApp, Instagram o un documento."); } catch { toast("Tu navegador no deja copiar imágenes; baja el PNG."); } };
+      ci.onclick = async () => { if (sinFotoAun()) return; try { const b = await aPng("png"); await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("Imagen copiada: pégala en WhatsApp, Instagram o un documento."); } catch { toast("Tu navegador no deja copiar imágenes; baja el PNG."); } };
     }
     // ── presets y UTM
     function aplicarPreset(id) {
@@ -136,7 +140,7 @@
       cont.querySelectorAll("#qr-presets button").forEach((b) => b.classList.toggle("on", !!coincide && b.dataset.p === coincide.id));
       pintar();
     }));
-    $("qr-utm-toggle").onclick = () => { E.abiertoUtm = !E.abiertoUtm; $("qr-utm").hidden = !E.abiertoUtm; $("qr-utm-toggle").classList.toggle("abierto", E.abiertoUtm); if (E.abiertoUtm) inputs[0].focus(); };
+    $("qr-utm-toggle").onclick = () => { E.abiertoUtm = !E.abiertoUtm; $("qr-utm").hidden = !E.abiertoUtm; $("qr-utm-toggle").classList.toggle("abierto", E.abiertoUtm); $("qr-utm-toggle").setAttribute("aria-expanded", String(E.abiertoUtm)); if (E.abiertoUtm) inputs[0].focus(); };
     $("qr-foto").onchange = (e) => { E.foto = e.target.checked; pintar(); };
     // La foto se trae por nuestro propio dominio (ver /api/wallet/avatar) y
     // se incrusta como data URL: el SVG queda completo en un solo archivo.

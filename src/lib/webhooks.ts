@@ -70,6 +70,8 @@ export async function deliverToEndpoint(
     });
     status = res.status;
     if (!res.ok) error = `HTTP ${res.status}`;
+    // Solo importa el código: el cuerpo se suelta para no retener la conexión.
+    await res.body?.cancel().catch(() => {});
   } catch (err) {
     error = err instanceof Error && err.name === "AbortError" ? "timeout (6s)" : String((err as Error)?.message || err);
   } finally {

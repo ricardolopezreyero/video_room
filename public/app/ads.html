@@ -44,7 +44,7 @@
   .vid-grid { max-width: 1180px; margin: 0 auto; padding: 16px 20px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
   .vid-cuadro { position: relative; aspect-ratio: 4 / 5; background: #0a0a0a; cursor: pointer; }
   .vid-cuadro video { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .vid-sonido { position: absolute; right: 12px; top: 12px; padding: 7px 11px; border-radius: 999px; background: rgba(10,10,10,.72); color: #fff; font: 700 12px/1 inherit; }
+  .vid-sonido { position: absolute; right: 12px; top: 12px; padding: 7px 11px; border-radius: 999px; background: rgba(10,10,10,.72); color: #fff; font: 700 12px/1 inherit; border: 0; cursor: pointer; }
   .ad-visor { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; gap: 18px; padding: 20px; }
   .ad-visor img { max-height: 92vh; max-width: 46vw; border-radius: 10px; }
   .ad-visor[hidden] { display: none; }
@@ -102,7 +102,7 @@
       var b = "/img/ads/video/" + esc(v.id);
       return '<article class="ad">' +
         '<div class="vid-cuadro" data-vid="' + esc(v.id) + '"><video muted loop playsinline preload="none" poster="' + b + '-poster.jpg" src="' + b + '-4x5.mp4"></video>' +
-        '<span class="ad-num">' + String(i + 1).padStart(2, "0") + ' · Sale</span><span class="vid-sonido">🔇 Toca para oír</span></div>' +
+        '<span class="ad-num">' + String(i + 1).padStart(2, "0") + ' · Sale</span><button type="button" class="vid-sonido" aria-pressed="false">🔇 Toca para oír</button></div>' +
         '<div class="ad-cuerpo"><div class="ad-enc">' + esc(v.encabezado) + '</div><p class="ad-txt">' + esc(v.texto) + '</p>' +
         '<div class="ad-acciones"><a href="' + b + '-4x5.mp4" download>⬇ 4:5</a><a href="' + b + '-9x16.mp4" download>⬇ 9:16</a>' +
         '<button data-copiar-v="' + esc(v.id) + '">Copiar textos</button></div></div></article>';
@@ -120,10 +120,11 @@
     var q = e.target.closest("[data-vid]");
     if (q) {
       var vid = q.querySelector("video"), et = q.querySelector(".vid-sonido");
-      grid.querySelectorAll("video").forEach(function (o) { if (o !== vid) { o.muted = true; var s2 = o.parentNode.querySelector(".vid-sonido"); if (s2) { s2.textContent = "🔇 Toca para oír"; } } });
+      grid.querySelectorAll("video").forEach(function (o) { if (o !== vid) { o.muted = true; var s2 = o.parentNode.querySelector(".vid-sonido"); if (s2) { s2.textContent = "🔇 Toca para oír"; s2.setAttribute("aria-pressed", "false"); } } });
       vid.muted = !vid.muted;
       if (!vid.muted) { vid.currentTime = 0; vid.play().catch(function () {}); }
       et.textContent = vid.muted ? "🔇 Toca para oír" : "🔊 Con sonido";
+      et.setAttribute("aria-pressed", vid.muted ? "false" : "true");
     }
   });
 })();
@@ -140,6 +141,7 @@
   var datos = null, filtro = "todos";
 
   function pintar() {
+    if (!datos || !Array.isArray(datos.anuncios)) return; // todavía no carga (o falló)
     var lista = datos.anuncios.filter(function (a) { return filtro === "todos" || (filtro === "salen" ? a.sale : !a.sale); });
     var n = 0;
     grid.innerHTML = lista.map(function (a) {
@@ -147,7 +149,7 @@
       var m = a.meta || {};
       var liga = datos.link + a.id;
       return '<article class="ad" data-id="' + esc(a.id) + '">' +
-        '<a class="ad-img" data-ver="' + esc(a.id) + '"><img loading="' + (n++ < 3 ? "eager" : "lazy") + '" src="/img/ads/' + esc(a.id) + '-mini.webp" alt="' + esc(m.encabezado) + '">' +
+        '<a class="ad-img" href="/img/ads/' + esc(a.id) + '-4x5.jpg" aria-label="Ampliar ' + esc(m.encabezado) + '" data-ver="' + esc(a.id) + '"><img loading="' + (n++ < 3 ? "eager" : "lazy") + '" src="/img/ads/' + esc(a.id) + '-mini.webp" alt="' + esc(m.encabezado) + '">' +
         '<span class="ad-num' + (a.sale ? "" : " reserva") + '">' + (a.sale ? String(i).padStart(2, "0") + " · Sale" : "Reserva") + '</span></a>' +
         '<div class="ad-cuerpo">' +
           '<div class="ad-enc">' + esc(m.encabezado) + '</div>' +
@@ -176,13 +178,22 @@
     }
     var v = e.target.closest("[data-ver]");
     if (v) {
+      e.preventDefault();
+      abridor = v;
       var id = v.dataset.ver;
       visor.innerHTML = '<img src="/img/ads/' + id + '-4x5.jpg" alt="4:5"><img src="/img/ads/' + id + '-9x16.jpg" alt="9:16">';
       visor.hidden = false;
     }
   });
-  visor.addEventListener("click", function () { visor.hidden = true; visor.innerHTML = ""; });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { visor.hidden = true; visor.innerHTML = ""; } });
+  // Al cerrar el visor, el foco regresa a la miniatura que lo abrió.
+  var abridor = null;
+  function cerrarVisor() {
+    if (visor.hidden) return;
+    visor.hidden = true; visor.innerHTML = "";
+    if (abridor) { abridor.focus(); abridor = null; }
+  }
+  visor.addEventListener("click", cerrarVisor);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") cerrarVisor(); });
   document.querySelectorAll(".ads-filtro button").forEach(function (b) {
     b.onclick = function () {
       filtro = b.dataset.f;

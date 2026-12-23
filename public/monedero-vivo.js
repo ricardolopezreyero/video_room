@@ -19,7 +19,8 @@
   var candado = null;
 
   var $ = function (id) { return document.getElementById(id); };
-  var pesos = function (c) { return "$" + Math.round((c || 0) / 100).toLocaleString("es-MX"); };
+  // Centavos solo cuando los hay ($79.20, $80), igual que en todo el monedero.
+  var pesos = function (c) { c = Math.round(c || 0); return "$" + (c / 100).toLocaleString("es-MX", c % 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 }); };
   var esc = function (s) { return String(s || "").replace(/[&<>"']/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]; }); };
   var nombre1 = function (n) { return (String(n || "").trim().split(/\s+/)[0]) || "Alguien"; };
   var valorDe = function (m, f) { return m ? (f === "transmision" ? m.transmision_cents : f === "hoy" ? m.hoy_cents : m.siempre_cents) : 0; };
@@ -40,7 +41,7 @@
     ws.onmessage = function (e) {
       if (e.data === "pong") return;
       var m; try { m = JSON.parse(e.data); } catch (er) { return; }
-      if (m.type === "dinero") cola = cola.then(function () { return llego(m); });
+      if (m.type === "dinero") cola = cola.then(function () { return llego(m); }).catch(function () { actualizar(false); });
     };
     ws.onclose = function () { conectado = false; clearInterval(latido); pintarPunto(); programarReintento(); };
     ws.onerror = function () { try { ws.close(); } catch (e) {} };
@@ -65,16 +66,27 @@
   }
 
   // ---- Datos ----
+  var pedidas = 0, aplicada = 0; // la respuesta más nueva gana: una vieja que llega tarde no hace retroceder
   async function actualizar(animar) {
+    var mia = ++pedidas;
     try {
       var r = await fetch("/api/wallet/marcador", { cache: "no-store" });
       if (!r.ok) return null;
       var nuevo = await r.json();
+      if (mia < aplicada) return { antes: estado, nuevo: estado };
+      aplicada = mia;
       var antes = estado;
       estado = nuevo;
       if (!antes || !animar) {
         FILTROS.forEach(function (f) { mostrado[f[0]] = valorDe(nuevo, f[0]); });
         pintarMarcador(false);
+        // Al ponerse al día (reconexión, volver a la pestaña) también la tarjeta.
+        var el = $("creator-balance-amount");
+        if (el && typeof nuevo.ganado_cents === "number" && nuevo.ganado_cents !== ganadoMostrado) {
+          cancelAnimationFrame(el._raf);
+          el.textContent = pesos(nuevo.ganado_cents);
+          ganadoMostrado = nuevo.ganado_cents;
+        }
       }
       return { antes: antes, nuevo: nuevo };
     } catch (e) { return null; }
@@ -85,15 +97,21 @@
     var res = await actualizar(true);
     if (res && res.antes && res.antes.transmision_desde !== res.nuevo.transmision_desde) mostrado.transmision = 0; // empezó otra transmisión
     if (!res) {
-      // Sin respuesta: se suma a mano para no perder el momento.
+      // Sin respuesta: se suma a mano para no perder el momento, salvo que la
+      // última lectura ya lo traiga (no se cuenta dos veces).
       estado = estado || { transmision_cents: 0, hoy_cents: 0, siempre_cents: 0, recientes: [] };
-      estado.siempre_cents += ev.cents; estado.hoy_cents += ev.cents; if (estado.en_vivo) estado.transmision_cents += ev.cents;
-      estado.recientes = [ev].concat(estado.recientes || []).slice(0, 15);
+      var yaVenia = (estado.recientes || []).some(function (r) { return r.tipo === ev.tipo && r.cents === ev.cents && Math.abs((r.at || 0) - (ev.at || 0)) <= 10; });
+      if (!yaVenia) {
+        estado.siempre_cents += ev.cents; estado.hoy_cents += ev.cents; if (estado.en_vivo) estado.transmision_cents += ev.cents;
+        estado.recientes = [ev].concat(estado.recientes || []).slice(0, 15);
+      }
+      if (typeof ev.ganado_cents === "number") estado.ganado_cents = ev.ganado_cents;
+      setTimeout(function () { actualizar(false); }, 5000);
     }
     // La tarjeta de siempre
     var el = $("creator-balance-amount");
     // Se anima desde lo que se ve (pudo cambiar por un retiro o una recarga).
-    var visto = Number(String(el && el.textContent || "").replace(/[^0-9]/g, "")) * 100;
+    var visto = Math.round(Number(String(el && el.textContent || "").replace(/[^0-9.]/g, "")) * 100);
     if (el) { festejar(el, isNaN(visto) ? ganadoMostrado : visto, ev.ganado_cents, ev.cents); ganadoMostrado = ev.ganado_cents; }
     var linea = $("vivo-ultimo");
     if (linea) { linea.innerHTML = fraseHtml(ev, true); linea.classList.remove("entra"); void linea.offsetWidth; linea.classList.add("entra"); }
@@ -138,7 +156,8 @@
     var t0 = performance.now(); cancelAnimationFrame(el._raf);
     (function paso(t) {
       var x = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - x, 3);
-      el.textContent = pesos(de + (a - de) * e);
+      // En el camino, pesos cerrados; al llegar, la cifra exacta.
+      el.textContent = pesos(x < 1 ? Math.round((de + (a - de) * e) / 100) * 100 : a);
       if (x < 1) el._raf = requestAnimationFrame(paso);
     })(t0);
   }
@@ -233,6 +252,7 @@
     var m = $("marcador"); if (!m || !estado) return;
     if (!soloLista) {
       m.querySelectorAll(".mk-chips button").forEach(function (b) { b.classList.toggle("on", b.dataset.f === filtro); b.setAttribute("aria-selected", b.dataset.f === filtro ? "true" : "false"); });
+      cancelAnimationFrame($("mk-num")._raf);
       $("mk-num").textContent = pesos(mostrado[filtro]);
     }
     var etiqueta, sub;
@@ -262,6 +282,6 @@
       actualizar(false).then(function () { if (location.hash === "#marcador") abrirMarcador(); });
     },
     // Para probar en local sin dinero de verdad.
-    _simular: function (ev) { cola = cola.then(function () { return llego(Object.assign({ tipo: "propina", cents: 5000, monto_cents: 5000, nombre: "Persona de prueba", avatar_url: null, mensaje: "", ganado_cents: ganadoMostrado + (ev && ev.cents || 5000), at: Math.floor(Date.now() / 1000) }, ev || {})); }); },
+    _simular: function (ev) { cola = cola.then(function () { return llego(Object.assign({ tipo: "propina", cents: 5000, monto_cents: 5000, nombre: "Persona de prueba", avatar_url: null, mensaje: "", ganado_cents: ganadoMostrado + (ev && ev.cents || 5000), at: Math.floor(Date.now() / 1000) }, ev || {})); }).catch(function () { actualizar(false); }); },
   };
 })();

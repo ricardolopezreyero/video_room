@@ -53,12 +53,15 @@ export async function quiere(env: Env, userId: string, clave: string): Promise<b
 
 export async function guardarPreferencia(env: Env, userId: string, clave: string, prendido: boolean): Promise<Set<string>> {
   if (!CLAVES.has(clave)) throw new Error("clave_desconocida");
-  const u = await env.DB.prepare("SELECT correos FROM users WHERE id = ?").bind(userId).first<{ correos: string | null }>();
-  const off = apagados(u?.correos);
-  if (prendido) off.delete(clave); else off.add(clave);
-  const json = off.size ? JSON.stringify(Object.fromEntries([...off].map((k) => [k, false]))) : null;
-  await env.DB.prepare("UPDATE users SET correos = ? WHERE id = ?").bind(json, userId).run();
-  return off;
+  // Una sola sentencia que toca solo esa clave: dos interruptores movidos al
+  // mismo tiempo no se pisan. La clave sale de CLAVES (letras y guion bajo).
+  const ruta = `$.${clave}`;
+  const base = "CASE WHEN json_valid(correos) THEN correos ELSE '{}' END";
+  const nuevo = prendido ? `json_remove(${base}, ?)` : `json_set(${base}, ?, json('false'))`;
+  const u = await env.DB.prepare(
+    `UPDATE users SET correos = CASE WHEN ${nuevo} = '{}' THEN NULL ELSE ${nuevo} END WHERE id = ? RETURNING correos`
+  ).bind(ruta, ruta, userId).first<{ correos: string | null }>();
+  return apagados(u?.correos);
 }
 
 export function estadoPara(correos: string | null | undefined): { clave: string; nombre: string; que: string; fijo: boolean; para: string; prendido: boolean }[] {

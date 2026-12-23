@@ -19,7 +19,7 @@ import {
   stripeDetachPaymentMethod,
   StripeApiError,
 } from "../lib/stripe";
-import { acreditarCheckout, asegurarCliente, despuesDeRecarga, leerTarjeta, montoValido, tarjetaPublica, unToqueHoy, UN_TOQUE_TOPE_DIA_CENTS, PAGO_MIN_CENTS, PAGO_MAX_CENTS } from "../lib/pagos";
+import { asientosAbono, acreditarCheckout, asegurarCliente, despuesDeRecarga, leerTarjeta, montoValido, tarjetaPublica, unToqueHoy, UN_TOQUE_TOPE_DIA_CENTS, PAGO_MIN_CENTS, PAGO_MAX_CENTS } from "../lib/pagos";
 import { sendEmail, payoutSentEmail, payoutFailedEmail, bankConnectedEmail, ADMIN_EMAIL } from "../lib/email";
 import { emitEvent } from "../lib/webhooks";
 import { evaluateRelics } from "../lib/status";
@@ -77,6 +77,8 @@ wallet.put("/api/wallet/foto", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
   if (!c.env.MEDIOS) return c.json({ error: "sin_bodega" }, 503);
+  // Si el encabezado ya dice que es demasiado grande, ni se lee.
+  if (Number(c.req.header("content-length") || 0) > FOTO_MAX) return c.json({ error: "tamano" }, 413);
   const datos = new Uint8Array(await c.req.arrayBuffer());
   if (datos.length < 200 || datos.length > FOTO_MAX) return c.json({ error: "tamano" }, 413);
   if (!(datos[0] === 0xff && datos[1] === 0xd8 && datos[2] === 0xff)) return c.json({ error: "solo_jpg" }, 415); // un JPEG de verdad, no lo que diga el encabezado
@@ -100,9 +102,10 @@ wallet.get("/api/wallet/correos", async (c) => {
 wallet.post("/api/wallet/correos", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const { clave, prendido } = await c.req.json<{ clave: string; prendido: boolean }>().catch(() => ({ clave: "", prendido: true }));
+  const { clave, prendido } = ((await c.req.json<{ clave: string; prendido: boolean } | null>().catch(() => null)) ?? { clave: "", prendido: true });
   if (!CLAVES.has(clave)) return c.json({ error: "clave_desconocida" }, 400);
-  await guardarPreferencia(c.env, user.id, clave, !!prendido);
+  if (typeof prendido !== "boolean") return c.json({ error: "prendido_invalido" }, 400);
+  await guardarPreferencia(c.env, user.id, clave, prendido);
   const u = await c.env.DB.prepare("SELECT correos FROM users WHERE id = ?").bind(user.id).first<{ correos: string | null }>();
   return c.json({ ok: true, correos: estadoPara(u?.correos) });
 });
@@ -188,9 +191,11 @@ wallet.post("/api/wallet/connect/start", async (c) => {
   try {
     let accountId = user.stripe_connect_account_id;
     if (!accountId) {
-      const account = await stripeCreateConnectAccount(c.env.STRIPE_SECRET_KEY, user.email);
-      accountId = account.id;
-      await c.env.DB.prepare("UPDATE users SET stripe_connect_account_id = ? WHERE id = ?").bind(accountId, user.id).run();
+      const account = await stripeCreateConnectAccount(c.env.STRIPE_SECRET_KEY, user.email, user.id);
+      // Solo si sigue vacía: si otra solicitud ya guardó una, se usa esa.
+      await c.env.DB.prepare("UPDATE users SET stripe_connect_account_id = ? WHERE id = ? AND stripe_connect_account_id IS NULL").bind(account.id, user.id).run();
+      const u = await c.env.DB.prepare("SELECT stripe_connect_account_id FROM users WHERE id = ?").bind(user.id).first<{ stripe_connect_account_id: string | null }>();
+      accountId = u?.stripe_connect_account_id || account.id;
     }
     const link = await stripeCreateAccountLink(c.env.STRIPE_SECRET_KEY, {
       accountId,
@@ -214,11 +219,13 @@ wallet.get("/api/wallet/connect/return", async (c) => {
 
   try {
     const account = await stripeGetAccount(c.env.STRIPE_SECRET_KEY, user.stripe_connect_account_id);
-    await c.env.DB.prepare("UPDATE users SET stripe_connect_payouts_enabled = ? WHERE id = ?")
-      .bind(account.payouts_enabled ? 1 : 0, user.id)
+    // El cambio a habilitado es condicional: si dos regresos llegan juntos,
+    // solo uno lo cambia y solo ese manda el correo.
+    const cambio = await c.env.DB.prepare("UPDATE users SET stripe_connect_payouts_enabled = ? WHERE id = ? AND stripe_connect_payouts_enabled != ?")
+      .bind(account.payouts_enabled ? 1 : 0, user.id, account.payouts_enabled ? 1 : 0)
       .run();
     // Solo la primera vez que queda habilitado: el hito de "ya puedo cobrar".
-    if (account.payouts_enabled && !user.stripe_connect_payouts_enabled) {
+    if (account.payouts_enabled && cambio.meta.changes === 1) {
       try {
         await sendEmail(c.env.RESEND_API_KEY, {
           to: user.email,
@@ -240,7 +247,7 @@ wallet.get("/api/wallet/connect/return", async (c) => {
 wallet.post("/api/wallet/checkout", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const { amount_cents, volver } = await c.req.json<{ amount_cents: number; volver?: string }>().catch(() => ({ amount_cents: 0, volver: undefined }));
+  const { amount_cents, volver } = ((await c.req.json<{ amount_cents: number; volver?: string } | null>().catch(() => null)) ?? { amount_cents: 0, volver: undefined });
   if (!AMOUNTS.includes(amount_cents) && !montoValido(amount_cents)) return c.json({ error: "monto_invalido" }, 400);
   // Solo rutas propias de una sala (/su-link): nunca otro dominio.
   const sala = typeof volver === "string" && /^\/[a-z0-9-]{1,64}$/i.test(volver) && !volver.startsWith("/app") && !volver.startsWith("/api") ? volver : null;
@@ -266,7 +273,7 @@ wallet.post("/api/wallet/checkout", async (c) => {
 wallet.post("/api/wallet/confirmar", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const { session_id } = await c.req.json<{ session_id?: string }>().catch(() => ({ session_id: undefined }));
+  const { session_id } = ((await c.req.json<{ session_id?: string } | null>().catch(() => null)) ?? { session_id: undefined });
   if (typeof session_id !== "string" || !/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(session_id)) return c.json({ error: "sesion_invalida" }, 400);
   try {
     const s = await stripeGetCheckoutSession(c.env.STRIPE_SECRET_KEY, session_id);
@@ -285,7 +292,7 @@ wallet.post("/api/wallet/confirmar", async (c) => {
 wallet.post("/api/wallet/un-toque", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ error: "no_session" }, 401);
-  const { amount_cents, llave } = await c.req.json<{ amount_cents: number; llave?: string }>().catch(() => ({ amount_cents: 0, llave: undefined }));
+  const { amount_cents, llave } = ((await c.req.json<{ amount_cents: number; llave?: string } | null>().catch(() => null)) ?? { amount_cents: 0, llave: undefined });
   if (!montoValido(amount_cents)) return c.json({ error: "monto_invalido" }, 400);
   if (typeof llave !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(llave)) return c.json({ error: "llave_invalida" }, 400);
   const tarjeta = leerTarjeta(user.tarjeta);
@@ -299,6 +306,9 @@ wallet.post("/api/wallet/un-toque", async (c) => {
       userId: user.id,
       idempotencyKey: `untoque:${user.id}:${llave}`,
     });
+    // En proceso: puede terminar abonado por el webhook. No se manda a otro
+    // cobro (sería pagar dos veces); se espera.
+    if (pi.status === "processing") return c.json({ ok: false, error: "en_proceso", pago: pi.id }, 202);
     if (pi.status !== "succeeded") return c.json({ error: "requiere_verificacion" }, 402);
     const cents = pi.amount_received || pi.amount;
     const acreditado = await creditLedger(c.env.DB, user.id, cents, "recarga", pi.id, `recarga:${pi.id}`, "balance_cents");
@@ -312,7 +322,8 @@ wallet.post("/api/wallet/un-toque", async (c) => {
       if (d.code === "authentication_required") return c.json({ error: "requiere_verificacion" }, 402);
       // Vencida o que ya no existe: se olvida y la próxima va por Checkout.
       if (d.code === "expired_card" || d.code === "resource_missing") {
-        await c.env.DB.prepare("UPDATE users SET tarjeta = NULL WHERE id = ?").bind(user.id).run();
+        // Solo la que se intentó cobrar: si en medio guardó otra, esa se queda.
+        await c.env.DB.prepare("UPDATE users SET tarjeta = NULL WHERE id = ? AND tarjeta = ?").bind(user.id, user.tarjeta ?? "").run();
         return c.json({ error: "tarjeta_vencida" }, 402);
       }
       if (d.code === "card_declined" || d.code === "insufficient_funds" || d.code === "incorrect_cvc") return c.json({ error: "rechazada", motivo: d.decline_code || d.code }, 402);
@@ -338,7 +349,8 @@ wallet.delete("/api/wallet/tarjeta", async (c) => {
       }
     }
   }
-  await c.env.DB.prepare("UPDATE users SET tarjeta = NULL WHERE id = ?").bind(user.id).run();
+  // Solo la que se leyó (y se quitó en Stripe): si en medio guardó otra, esa se queda.
+  await c.env.DB.prepare("UPDATE users SET tarjeta = NULL WHERE id = ? AND tarjeta IS ?").bind(user.id, user.tarjeta ?? null).run();
   return c.json({ ok: true });
 });
 
@@ -396,9 +408,11 @@ const BALANCE_FIELD_BY_TYPE: Record<string, "balance_cents" | "creator_balance_c
   ganancia_membresia: "creator_balance_cents",
   destacado_recibido: "creator_balance_cents",
   retiro: "creator_balance_cents",
+  retiro_fallido: "creator_balance_cents",
   retiro_fallido_reembolso: "creator_balance_cents",
   compra_link: "balance_cents",
   compra_link_reembolso: "balance_cents",
+  compra_link_reembolso_ganado: "creator_balance_cents",
   venta_link: "creator_balance_cents",
 };
 
@@ -407,7 +421,7 @@ wallet.get("/api/wallet/transactions", async (c) => {
   if (!user) return c.json({ error: "no_session" }, 401);
 
   const { results } = await c.env.DB.prepare(
-    "SELECT id, type, amount_cents, created_at, ref_id FROM ledger WHERE user_id = ? ORDER BY created_at ASC"
+    "SELECT id, type, amount_cents, created_at, ref_id FROM ledger WHERE user_id = ? ORDER BY created_at ASC, rowid ASC"
   ).bind(user.id).all<{ id: string; type: string; amount_cents: number; created_at: number; ref_id: string | null }>();
 
   const running = { balance_cents: 0, creator_balance_cents: 0 };
@@ -432,33 +446,71 @@ wallet.post("/api/wallet/retiro", async (c) => {
   }
   const amount = user.creator_balance_cents;
 
-  // Update condicional atómico: si otra solicitud ya retiró (o el balance cambió)
-  // entre la lectura y este punto, changes será 0 y no se duplica el retiro.
-  const result = await c.env.DB.prepare(
-    "UPDATE users SET creator_balance_cents = 0 WHERE id = ? AND creator_balance_cents = ?"
-  ).bind(user.id, amount).run();
+  // La reserva: el apunte del retiro (con su id) y el saldo en cero, en una
+  // sola transacción y solo si el saldo sigue siendo el leído. Si otra
+  // solicitud ya retiró (o el balance cambió), no pasa nada y no se duplica.
+  // Desde este momento el retiro tiene rastro en la base, pase lo que pase.
+  const retiroId = newId("retiro");
+  const reservaId = newId("ldg");
+  const [, result] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key)
+       SELECT ?, ?, ?, 'retiro', ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND creator_balance_cents = ?)`
+    ).bind(reservaId, user.id, -amount, retiroId, retiroId, user.id, amount),
+    c.env.DB.prepare(
+      "UPDATE users SET creator_balance_cents = 0 WHERE id = ? AND creator_balance_cents = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)"
+    ).bind(user.id, amount, reservaId),
+  ]);
 
   if (result.meta.changes === 0) {
     return c.json({ error: "no_procesado" }, 409);
   }
 
-  const retiroId = newId("retiro");
+  // Tres resultados posibles: salió, no salió (Stripe lo dijo), o no se sabe.
+  // Solo se regresa el dinero cuando es seguro que no salió.
+  const crear = () => stripeCreateTransfer(c.env.STRIPE_SECRET_KEY, {
+    amountCents: amount,
+    destinationAccountId: user.stripe_connect_account_id!,
+    idempotencyKey: retiroId,
+  });
+  const rechazo = (err: unknown) => err instanceof StripeApiError && err.rechazoDefinitivo;
   let transfer: { id: string } | null = null;
+  let noSalio = false;
   try {
-    transfer = await stripeCreateTransfer(c.env.STRIPE_SECRET_KEY, {
-      amountCents: amount,
-      destinationAccountId: user.stripe_connect_account_id,
-      idempotencyKey: retiroId,
-    });
-  } catch {
-    // La respuesta pudo perderse con la transferencia ya hecha: se pregunta a
-    // Stripe antes de regresar el dinero (si no, saldría dos veces).
-    transfer = await stripeTransferDelGrupo(c.env.STRIPE_SECRET_KEY, retiroId).catch(() => null);
+    transfer = await crear();
+  } catch (err) {
+    if (rechazo(err)) noSalio = true;
+    else {
+      // La respuesta pudo perderse con la transferencia ya hecha. Repetirla
+      // con la misma llave es seguro (Stripe devuelve la misma); si tampoco
+      // contesta, se busca por su grupo. Solo un «no» claro regresa el dinero.
+      try {
+        transfer = await crear();
+      } catch (err2) {
+        if (rechazo(err2)) noSalio = true;
+        else {
+          // Si la encuentra, salió. Si la lista viene vacía NO prueba que no
+          // salió: Stripe pudo recibirla y seguir haciéndola. Se queda apartado.
+          transfer = await stripeTransferDelGrupo(c.env.STRIPE_SECRET_KEY, retiroId).catch(() => null);
+        }
+      }
+    }
+  }
+  if (!transfer && !noSalio) {
+    // No se sabe si salió: el dinero se queda apartado (el apunte del retiro
+    // lleva el id del retiro, no el de una transferencia) y se avisa para
+    // conciliarlo a mano con la misma llave. Nunca se regresa a ciegas.
+    await sendEmail(c.env.RESEND_API_KEY, {
+      to: ADMIN_EMAIL,
+      subject: `🟠 Retiro sin confirmar ${retiroId}`,
+      text: `user_id: ${user.id}\nretiro: ${retiroId}\namount_cents: ${amount}\nStripe no contestó: revisar transfers con transfer_group=${retiroId} antes de reembolsar.`,
+      html: `<pre>user_id: ${user.id}\nretiro: ${retiroId}\namount_cents: ${amount}\nStripe no contestó: revisar transfers con transfer_group=${retiroId} antes de reembolsar.</pre>`,
+    }).catch(() => {});
+    return c.json({ ok: false, error: "retiro_en_revision", monto_cents: amount }, 202);
   }
   if (transfer) {
-    await c.env.DB.prepare(
-      "INSERT INTO ledger (id, user_id, amount_cents, type, ref_id, idem_key) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(newId("ldg"), user.id, -amount, "retiro", transfer.id, retiroId).run();
+    await c.env.DB.prepare("UPDATE ledger SET ref_id = ? WHERE id = ?").bind(transfer.id, reservaId).run()
+      .catch((err) => console.error("retiro ref_id", retiroId, err));
 
     // Recibo del retiro: el correo que más confianza construye de todo el
     // producto. El dinero ya salió; esto no puede afectar la transferencia.
@@ -489,8 +541,13 @@ wallet.post("/api/wallet/retiro", async (c) => {
   } else {
     // La transferencia real falló después de reservar el balance — se
     // regresa el dinero para que nunca se pierda el rastro, y el creador
-    // puede volver a intentar el retiro cuando quiera.
-    await creditLedger(c.env.DB, user.id, amount, "retiro_fallido_reembolso", null, `retiro_reembolso:${retiroId}`, "creator_balance_cents");
+    // puede volver a intentar el retiro cuando quiera. La reserva queda como
+    // «retiro_fallido» (no cuenta como retirado) y su devolución la cancela:
+    // la suma del historial cuadra con el saldo.
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE ledger SET type = 'retiro_fallido' WHERE id = ? AND type = 'retiro'").bind(reservaId),
+      ...asientosAbono(c.env.DB, { userId: user.id, cents: amount, type: "retiro_fallido_reembolso", refId: retiroId, idemKey: `retiro_reembolso:${retiroId}`, field: "creator_balance_cents" }),
+    ]);
     try {
       await sendEmail(c.env.RESEND_API_KEY, {
         to: user.email,

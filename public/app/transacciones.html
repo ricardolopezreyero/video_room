@@ -75,9 +75,11 @@ const TYPE_LABELS = {
   destacado_enviado: 'Mensaje destacado',
   destacado_recibido: 'Ganancia por destacado',
   retiro: 'Retiro',
+  retiro_fallido: 'Retiro que no salió',
   retiro_fallido_reembolso: 'Reembolso de retiro',
   compra_link: 'Compra de un link',
   compra_link_reembolso: 'Reembolso de compra de link',
+  compra_link_reembolso_ganado: 'Reembolso de compra de link',
   venta_link: 'Venta de tu link',
 };
 
@@ -192,54 +194,41 @@ function downloadCsv() {
 
 // Si el creador deja esta pantalla abierta mientras transmite, los nuevos
 // movimientos (alguien entra o manda propina) aparecen solos, arriba, con una
-// animación — y si la tabla ya tiene 20 renglones (una página), el más viejo
-// se desvanece para que la lista nunca crezca sin límite.
-function pushLiveTransaction(tx) {
-  allTx.unshift(tx);
-  if (currentPage !== 1 || (filterValue !== 'all' && filterValue !== tx.type)) return;
-
-  const tbody = document.getElementById('tx-tbody');
-  if (tbody.querySelector('.tx-empty')) tbody.innerHTML = '';
-  const wrapper = document.createElement('tbody');
-  wrapper.innerHTML = txRowHtml(tx);
-  const row = wrapper.firstElementChild;
-  row.classList.add('tx-live');
-  tbody.prepend(row);
-
-  const rows = tbody.querySelectorAll('tr');
-  if (rows.length > PAGE_SIZE) {
-    const last = rows[rows.length - 1];
-    last.classList.add('tx-leaving');
-    setTimeout(() => last.remove(), 420);
+// animación. El aviso de la sala solo dice «pasó algo»: los movimientos
+// (montos, saldos, ids) se vuelven a leer del servidor, nunca se inventan.
+let refrescoTimer = null;
+async function cargarTx() {
+  const r = await fetch('/api/wallet/transactions');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if (!Array.isArray(j.transactions)) throw new Error('sin transacciones');
+  return j.transactions;
+}
+async function refrescarTx(animar) {
+  let nuevas;
+  try { nuevas = await cargarTx(); } catch { return; } // se queda lo que ya había
+  const antes = new Set(allTx.map((t) => t.id));
+  allTx = nuevas;
+  if (!document.getElementById('tx-tbody')) return;
+  renderTable();
+  if (animar && antes.size) {
+    document.querySelectorAll('#tx-tbody tr[data-id]').forEach((tr) => { if (!antes.has(tr.dataset.id)) tr.classList.add('tx-live'); });
   }
+}
+function refrescarTxLuego() {
+  clearTimeout(refrescoTimer);
+  refrescoTimer = setTimeout(() => refrescarTx(true), 800);
 }
 
 function connectLiveFeed(slug) {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws/room/${slug}`);
   ws.onmessage = (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.type === 'entrada') {
-      // Ganancia del creador por la entrada: lo manda el servidor (4 de cada 5 pesos).
-      appendSyntheticGain('ganancia_entrada', msg.creator_cents ?? 1600);
-    } else if (msg.type === 'tip') {
-      // Lo que mandan adentro llega completo (ver pricing.ts).
-      appendSyntheticGain('propina_recibida', msg.amount_cents);
-    }
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.type === 'entrada' || msg.type === 'tip') refrescarTxLuego();
   };
   ws.onclose = () => { setTimeout(() => connectLiveFeed(slug), 3000); };
-}
-
-function appendSyntheticGain(type, amountCents) {
-  const prevRunning = allTx.find((t) => t.balance_field === 'creator_balance_cents')?.running_balance_cents ?? 0;
-  pushLiveTransaction({
-    id: 'live_' + Date.now(),
-    type,
-    amount_cents: amountCents,
-    created_at: Math.floor(Date.now() / 1000),
-    balance_field: 'creator_balance_cents',
-    running_balance_cents: prevRunning + amountCents,
-  });
 }
 
 async function main() {
@@ -255,9 +244,13 @@ async function main() {
   document.getElementById('user-chip').style.display = 'flex';
   document.getElementById('btn-logout').onclick = () => { window.location.href = '/auth/logout'; };
 
-  const txRes = await fetch('/api/wallet/transactions');
-  const txJson = await txRes.json();
-  allTx = txJson.transactions || [];
+  try {
+    allTx = await cargarTx();
+  } catch {
+    content.innerHTML = '<p class="muted">No se pudo cargar tu historial. No es que esté vacío: falló la consulta.</p><button class="btn-primary" id="tx-retry">Reintentar</button>';
+    document.getElementById('tx-retry').onclick = () => { content.innerHTML = 'Cargando…'; main(); };
+    return;
+  }
 
   content.innerHTML = `
     <div class="balance-box">
@@ -369,9 +362,7 @@ function setupNavShortcuts(slug) {
 window.addEventListener('vr:fresco', async (e) => {
   const u = e.detail.url;
   if (u.startsWith('/api/wallet/transactions')) {
-    const j = await fetch('/api/wallet/transactions').then((r) => r.json());
-    allTx = j.transactions || [];
-    if (document.getElementById('tx-tbody')) renderTable();
+    if (document.getElementById('tx-tbody')) refrescarTx(false);
   } else if (u.startsWith('/api/notifications')) loadNotifications();
 });
 

@@ -37,6 +37,8 @@
     o = Object.assign({ api: "/api/gtm/candidatos", vacante: "ceo", claro: false, alCargar: null, toast: null }, o || {});
     const llave = "cand_" + o.vacante;
     let D = { meta: {}, fichas: [] }, filtro = "todos";
+    // Notas escritas que el servidor todavía no confirma: sobreviven a cada repintado.
+    const pendientes = new Map();
     let abiertas = new Set(); try { abiertas = new Set(JSON.parse(localStorage.getItem(llave) || "[]")); } catch (e) {}
     const recordar = () => { try { localStorage.setItem(llave, JSON.stringify([...abiertas])); } catch (e) {} };
     el.classList.add("cand"); if (o.claro) el.classList.add("cand-claro");
@@ -111,7 +113,7 @@
       const fila = (f) => {
         const c = cuenta(f), en = careo.includes(f.id);
         return `<tbody data-ir="${esc(f.id)}" class="${f.grupo === "top" ? "" : "banca"}${en ? " careo" : ""}"><tr>
-          <td class="cand-m-cara"${f.clave ? ` rowspan="2"` : ""}><div><i>${String(f.orden).padStart(2, "0")}</i>${cara(f, "mini")}</div></td>
+          <td class="cand-m-cara"${f.clave ? ` rowspan="2"` : ""}><div><i>${esc(String(f.orden).padStart(2, "0"))}</i>${cara(f, "mini")}</div></td>
           <th scope="row"><b>${esc(f.nombre)}</b><small>${esc([f.grupo === "top" ? "" : "banca", f.ciudad, f.comun && f.comun.n ? f.comun.n + " en común" : ""].filter(Boolean).join(" · "))}</small></th>
           ${R.map((k) => { const r = (f.rasgos || {})[k] || [1, ""]; return `<td><span class="cand-punto ${NIVEL[r[0]][1]}" title="${esc(k + ": " + NIVEL[r[0]][0].toLowerCase() + ". " + (r[1] || ""))}"></span></td>`; }).join("")}
           <td class="cand-suma">${c[3]}<small>de ${R.length}</small></td>
@@ -150,14 +152,14 @@
     const chips = (f) => [
       f.ciudad ? `<span>${esc(f.ciudad)}</span>` : "",
       f.grado ? `<span>Contacto de ${esc(f.grado)} grado</span>` : "",
-      f.comun && f.comun.n ? `<span title="${esc((f.comun.nombres || []).join(", "))}">${f.comun.n} en común</span>` : "",
+      f.comun && f.comun.n ? `<span title="${esc((f.comun.nombres || []).join(", "))}">${esc(f.comun.n)} en común</span>` : "",
       f.escuela ? `<span>${esc(f.escuela)}</span>` : "",
     ].join("");
 
     function seguimiento(f) {
       return `<div class="cand-seguir">
         <div class="cand-estados" role="radiogroup" aria-label="Estado de ${esc(f.nombre)}">${ESTADOS.map((e) => `<button type="button" role="radio" aria-checked="${f.estado === e[0]}" data-estado="${e[0]}" class="${f.estado === e[0] ? "on" : ""}">${e[1]}</button>`).join("")}</div>
-        <textarea class="cand-notas" data-notas rows="2" maxlength="4000" placeholder="Notas del equipo: qué dijo, qué sigue, quién lo presenta…">${esc(f.notas || "")}</textarea>
+        <textarea class="cand-notas" data-notas rows="2" maxlength="4000" placeholder="Notas del equipo: qué dijo, qué sigue, quién lo presenta…">${esc(pendientes.has(f.id) ? pendientes.get(f.id) : f.notas || "")}</textarea>
         <p class="cand-guardado" data-guardado>${f.updated_por ? `Último cambio: ${esc(quien(f.updated_por))} · ${fecha(f.updated_at)}` : "Se guarda solo."}</p>
       </div>`;
     }
@@ -176,7 +178,7 @@
             <section>${rasgos ? `<h4>Los ${R.length} rasgos, uno por uno</h4><ul class="cand-rasgos">${rasgos}</ul>` : ""}</section>
           </div>
           ${(f.banderas || []).length ? `<section class="cand-banderas"><h4>Qué revisar antes de ilusionarse</h4><ul class="cand-lista">${f.banderas.map((b) => `<li>${esc(b)}</li>`).join("")}</ul></section>` : ""}
-          ${com.n ? `<section><h4>Quién puede hacer la presentación</h4><p class="cand-texto">${com.n === 1 ? "Un contacto" : com.n + " contactos"} en común${(com.nombres || []).length ? `: ${esc(com.nombres.join(", "))}${com.n > com.nombres.length ? ` y ${com.n - com.nombres.length} más` : ""}` : ""}.${com.nota ? " " + esc(com.nota) : ""} Pide ahí la presentación y, de paso, la referencia.</p></section>` : ""}
+          ${com.n ? `<section><h4>Quién puede hacer la presentación</h4><p class="cand-texto">${com.n === 1 ? "Un contacto" : esc(com.n) + " contactos"} en común${(com.nombres || []).length ? `: ${esc(com.nombres.join(", "))}${com.n > com.nombres.length ? ` y ${esc(com.n - com.nombres.length)} más` : ""}` : ""}.${com.nota ? " " + esc(com.nota) : ""} Pide ahí la presentación y, de paso, la referencia.</p></section>` : ""}
           ${f.nota_conexion || f.mensaje || (f.preguntas || []).length ? `<section class="cand-contacto">
             <h4>Primer contacto</h4>
             ${f.nota_conexion ? `<div class="cand-msj"><div class="cand-msj-cab"><b>Nota de invitación</b><small>${f.nota_conexion.length} de ${NOTA_MAX} caracteres</small><button type="button" class="cand-btn" data-copiar="nota">Copiar</button></div><p>${esc(f.nota_conexion)}</p></div>` : ""}
@@ -189,7 +191,7 @@
       const R = rasgosDe(), c = cuenta(f), abierta = abiertas.has(f.id), url = liga(f.liga);
       return `<article class="cand-ficha${f.estado === "descartado" ? " fuera" : ""}" id="cand-${esc(f.id)}" data-id="${esc(f.id)}">
         <div class="cand-frente">
-          <div class="cand-retrato"><span class="cand-lugar">${String(f.orden).padStart(2, "0")}</span>${cara(f, "grande", true)}</div>
+          <div class="cand-retrato"><span class="cand-lugar">${esc(String(f.orden).padStart(2, "0"))}</span>${cara(f, "grande", true)}</div>
           <div class="cand-quien">
             <h3>${esc(f.nombre)}</h3>
             <p class="cand-titular">${esc(f.titular || "")}</p>
@@ -251,9 +253,11 @@
 
     function pintar() {
       const T = top().filter(pasa), B = banca().filter(pasa);
+      const fa = el.querySelector("[data-agregar]"), borrador = fa ? Object.fromEntries(new FormData(fa).entries()) : null;
+      const reponer = () => { const nf = el.querySelector("[data-agregar]"); if (borrador && nf) Object.entries(borrador).forEach(([k, v]) => { if (nf.elements[k]) nf.elements[k].value = v; }); };
       if (!D.fichas.length && !Object.keys(D.meta || {}).length) {
         el.innerHTML = `<section class="cand-sec"><p class="cand-ceja">Búsqueda de personas</p><h2>Todavía no hay fichas</h2><p class="cand-bajada">Cuando salgamos a buscar a alguien para un puesto, sus fichas van a vivir aquí. Mientras, puedes agregar a quien tú encuentres.</p></section>${formulario()}`;
-        return enlazar();
+        reponer(); return enlazar();
       }
       el.innerHTML = cabecera() + matriz() +
         `<section class="cand-sec"><div class="cand-barra">${filtros()}<div class="cand-barra-der"><button type="button" class="cand-btn" data-todas>${top().every((f) => abiertas.has(f.id)) ? "Cerrar todas" : "Abrir todas"}</button><button type="button" class="cand-btn" data-copiar-todas>Copiar las fichas</button></div></div>
@@ -261,7 +265,7 @@
         </section>` +
         (banca().length ? `<section class="cand-sec"><h3>La banca</h3><p class="cand-chica">Gente que vale una llamada, y la razón por la que no quedó arriba.</p>${B.length ? `<div class="cand-rejilla">${B.map(fichaBanca).join("")}</div>` : `<p class="cand-vacio">Nadie de la banca está en «${esc(nombreEstado(filtro))}».</p>`}</section>` : "") +
         `<section class="cand-sec">${formulario()}</section>`;
-      enlazar();
+      reponer(); enlazar();
     }
 
     /* ── guardar ──────────────────────────────────────────────────────── */
@@ -271,7 +275,9 @@
       try {
         const r = await fetch(o.api + "/" + encodeURIComponent(id), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cambios) });
         const j = await r.json(); if (!r.ok) throw new Error(j.error || "error");
-        Object.assign(f, { estado: j.estado, notas: j.notas, updated_at: j.updated_at, updated_por: j.updated_por });
+        Object.assign(f, { updated_at: j.updated_at, updated_por: j.updated_por });
+        if ("estado" in cambios) f.estado = j.estado;
+        if ("notas" in cambios) f.notas = j.notas;
         if (marca) marca.textContent = `Guardado · ${quien(j.updated_por)} · ${fecha(j.updated_at)}`;
         return true;
       } catch (e) { if (marca) marca.textContent = "No se guardó. Revisa tu conexión."; aviso("No se pudo guardar."); return false; }
@@ -328,9 +334,14 @@
         }));
         const notas = caja.querySelector("[data-notas]");
         if (notas) {
-          let t, ultimo = f.notas || "";
-          const mandar = () => { clearTimeout(t); if (notas.value === ultimo) return; ultimo = notas.value; guardar(id, { notas: notas.value }, caja); };
-          notas.oninput = () => { clearTimeout(t); t = setTimeout(mandar, 900); const m = caja.querySelector("[data-guardado]"); if (m) m.textContent = "Escribiendo…"; };
+          let t, ultimo = f.notas || "", enviando = null;
+          // «ultimo» es lo que el servidor confirmó: si falla, al salir del campo se vuelve a intentar.
+          const mandar = () => {
+            clearTimeout(t); const v = notas.value; if (v === ultimo || v === enviando) return;
+            enviando = v; pendientes.set(id, v);
+            guardar(id, { notas: v }, caja).then((ok) => { if (enviando === v) enviando = null; if (ok) { ultimo = v; if (pendientes.get(id) === v) pendientes.delete(id); } });
+          };
+          notas.oninput = () => { clearTimeout(t); pendientes.set(id, notas.value); t = setTimeout(mandar, 900); const m = caja.querySelector("[data-guardado]"); if (m) m.textContent = "Escribiendo…"; };
           notas.onblur = mandar;
         }
       });
@@ -343,7 +354,7 @@
           const r = await fetch(o.api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
           const j = await r.json();
           if (!r.ok) { aviso({ falta_nombre: "Falta el nombre.", liga_invalida: "La liga debe empezar con https://", demasiados: "Ya hay demasiadas fichas." }[j.error] || "No se pudo agregar."); boton.disabled = false; return; }
-          D.fichas.push(j.ficha); filtro = "todos"; pintar(); aviso("Agregado a la banca.");
+          form.reset(); D.fichas.push(j.ficha); filtro = "todos"; pintar(); aviso("Agregado a la banca.");
           el.querySelector("#cand-" + CSS.escape(j.ficha.id))?.scrollIntoView({ behavior: "smooth", block: "center" });
           if (o.alCargar) o.alCargar(D);
         } catch (err) { aviso("No se pudo agregar. Revisa tu conexión."); boton.disabled = false; }
