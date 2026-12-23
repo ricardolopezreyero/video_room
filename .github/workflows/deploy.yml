@@ -81,8 +81,18 @@ jobs:
             echo "::error title=Migraciones de D1::No se pudieron aplicar las migraciones a la base de producción. NO se publicó nada: veme.la sigue con la versión anterior. Causa más común: el token CLOUDFLARE_API_TOKEN no tiene el permiso «D1: Edit» (se agrega en el panel de Cloudflare → My Profile → API Tokens). También puede ser una migración con error: revisa el registro de este paso. Ver README, sección «Emergencia»."
             exit 1
           fi
+      # Se sube la versión y se pone al 100 %. No es «wrangler deploy» a
+      # propósito: ese además vuelve a registrar el dominio y los horarios
+      # (crons), y para eso la llave de GitHub necesitaría permiso sobre todo
+      # el dominio. Dominio, crons y clases nuevas de Durable Objects casi
+      # nunca cambian: cuando cambien, se publica una vez a mano (ver README).
       - name: Publicar el worker
-        run: npx wrangler deploy
+        run: |
+          set -o pipefail
+          npx wrangler versions upload --message "GitHub ${GITHUB_SHA::7}" | tee subida.txt
+          version=$(sed -nE 's/.*Worker Version ID: ([0-9a-f-]{36}).*/\1/p' subida.txt | tail -1)
+          if [ -z "$version" ]; then echo "::error title=Publicar::No se encontró la versión subida. veme.la sigue con la anterior."; exit 1; fi
+          npx wrangler versions deploy "$version@100%" --yes --message "GitHub ${GITHUB_SHA::7}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

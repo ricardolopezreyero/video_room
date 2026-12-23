@@ -358,7 +358,7 @@ app.get("/robots.txt", async (c) =>
 // encuentra al creador cuando busca su nombre o su nicho.
 app.get("/sitemap.xml", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT slug, slug_assigned_at, abierta_a FROM rooms WHERE abierta_a IS NOT NULL AND abierta_a != '[]' ORDER BY slug_assigned_at DESC LIMIT 50000"
+    "SELECT slug, COALESCE(NULLIF(slug_assigned_at, 0), created_at) AS slug_assigned_at, abierta_a FROM rooms WHERE abierta_a IS NOT NULL AND abierta_a != '[]' ORDER BY slug_assigned_at DESC LIMIT 50000"
   ).all<{ slug: string; slug_assigned_at: number; abierta_a: string }>();
 
   // Solo las salas que su dueño abrió a algún buscador: las privadas no existen aquí.

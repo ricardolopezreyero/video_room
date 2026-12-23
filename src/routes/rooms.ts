@@ -56,7 +56,8 @@ rooms.get("/api/rooms/mine", async (c) => {
   ]);
   if (!user) return c.json({ error: "no_session" }, 401);
   if (!room) return c.json({ error: "not_found" }, 404);
-  const ageDays = Math.floor((Date.now() / 1000 - room.slug_assigned_at) / 86400);
+  // Las primeras salas no tienen fecha de su link (0): cuenta desde que nacieron.
+  const ageDays = Math.max(0, Math.floor((Date.now() / 1000 - (room.slug_assigned_at || room.created_at)) / 86400));
   const tramo = await tramoActual(c.env.DB);
   return c.json({
     slug: room.slug,

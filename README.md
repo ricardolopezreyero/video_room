@@ -73,7 +73,7 @@ npx wrangler dev --port 8787
 
 **Secretos:** viven solo como `wrangler secret put NOMBRE` (Cloudflare) y GitHub Actions secrets para el deploy automático — nunca en el código. Ver `.dev.vars.example` para la lista completa de variables.
 
-**Deploy:** automático vía GitHub Actions en cada push a `main` (`.github/workflows/deploy.yml`), o a mano desde la pestaña Actions («Run workflow»). Orden: typecheck, pruebas, **migraciones de D1** y al final el worker; si las migraciones fallan, no se publica nada. Qué hacer si algo sale mal: sección [Emergencia](#emergencia).
+**Deploy:** automático vía GitHub Actions en cada push a `main` (`.github/workflows/deploy.yml`), o a mano desde la pestaña Actions («Run workflow»). Orden: typecheck, pruebas, **migraciones de D1** y al final el worker; si las migraciones fallan, no se publica nada. GitHub publica el código, no el dominio ni los horarios: si cambian `routes`, `crons` o las clases de Durable Objects en `wrangler.toml`, publica esa vez a mano con `npx wrangler deploy`. Qué hacer si algo sale mal: sección [Emergencia](#emergencia).
 
 **Roadmap:** retiros para creadores en Brasil (hoy Stripe Connect solo cubre México en este proyecto — Brasil es el único otro país de LATAM que Stripe soporta, pero pagarle bien a un creador ahí requiere conversión de moneda en tiempo real, que todavía no existe aquí).
 
