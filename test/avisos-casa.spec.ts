@@ -70,16 +70,15 @@ describe("el resumen del viernes", () => {
     expect(correos[0].text).toContain("✅ Todo cuadra");
   });
 
-  it("si no cuadra lo dice arriba, y trae los errores de la semana y los links rotos", async () => {
+  it("si no cuadra lo dice arriba, y trae los errores de la semana; de links rotos no dice nada", async () => {
     const correos = escucharCorreos();
     ronda.resultado = { ok: false, avisos: ["Falta el abono de la entrada pass_x"], reparado: [] };
     await E.DB.prepare("INSERT INTO enlaces_rotos (path, veces, ultimo) VALUES ('salaa-que-no-existe', 4, unixepoch())").run();
     await resumenSemanal(E, vigila);
     expect(correos.length).toBe(1);
     expect(correos[0].subject).toContain("hay algo que revisar");
-    expect(correos[0].subject).toContain("1 link roto");
     expect(correos[0].text).toContain("Falta el abono de la entrada pass_x");
-    expect(correos[0].text).toContain("4× /salaa-que-no-existe");
+    expect(correos[0].subject + correos[0].text).not.toMatch(/links?\b|salaa-que-no-existe/i);
     // El vigilante truena en la ronda de la prueba anterior: sus errores salen contados.
     expect(correos[0].text).toContain("cron vigilante");
   });

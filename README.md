@@ -1182,10 +1182,15 @@ sala de X» (cookie `vr_trajo`, 30 s): es dinero y nadie debe pagarle a quien
 no buscaba. La forma canónica solo redirige si existe (antes `/ana.html`
 mandaba para siempre a `/ana-html`).
 
-Bitácora: lo adivinado y lo no resuelto queda en `enlaces_rotos` (path, veces,
-a dónde se mandó). La casa la ve en `GET /api/admin/enlaces-rotos` y recibe un
-correo los viernes si hubo links sin resolver esa semana; con eso se agrega un
-sinónimo a `PAGINAS`/`RAIZ` o se corrige un QR impreso. Pruebas:
+Nada de esto se anota ni se manda por correo (24-dic-2026): casi todo lo que no
+se resuelve son robots buscando contraseñas (`/.env`, `/id_rsa`, `/actuator`),
+y reciben un 404 corto sin tocar la base. La tabla `enlaces_rotos` ya no se
+escribe y se vacía sola a los 90 días.
+
+**El revisador de ligas** (`test/ligas.spec.ts`): junta todas las ligas de
+veme.la escritas en las páginas, los scripts, el servidor y los doce correos, y
+las abre una por una, con su ancla. Corre antes de cada publicación: si una
+liga nuestra no llega a donde dice, no se publica. Pruebas del rescatador:
 `test/rescate.spec.ts`.
 
 ## Materiales para compartir (`/app/materiales`)

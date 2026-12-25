@@ -85,9 +85,6 @@ describe("rescate: de punta a punta", () => {
       expect(`${r.status} ${r.headers.get("location")}`, p).toBe("302 /taller-mecanico-rayo");
       expect(r.headers.get("set-cookie") || "", p).toContain("vr_trajo=");
     }
-    await new Promise((res) => setTimeout(res, 50));
-    const fila = await env.DB.prepare("SELECT resuelto FROM enlaces_rotos WHERE path = ?").bind("tallermecanicorayo").first<{ resuelto: string }>();
-    expect(fila?.resuelto).toBe("/taller-mecanico-rayo");
   });
 
   it("con dos salas posibles no adivina: enseña las dos", async () => {
@@ -131,7 +128,7 @@ describe("rescate: de punta a punta", () => {
     expect((await get("/ayuda")).status).toBe(200);
   });
 
-  it("ruido y API: 404 barato, sin página ni bitácora", async () => {
+  it("ruido y API: 404 barato, sin página", async () => {
     const r = await get("/wp-login.php");
     expect(r.status).toBe(404);
     expect(r.headers.get("content-type")).toContain("text/plain");
@@ -139,19 +136,18 @@ describe("rescate: de punta a punta", () => {
     const api = await get("/api/no-existe");
     expect(api.status).toBe(404);
     expect((await api.json()) as { error: string }).toEqual({ error: "not_found" });
-    const n = await env.DB.prepare("SELECT COUNT(*) as n FROM enlaces_rotos WHERE path LIKE '%wp-login%'").first<{ n: number }>();
-    expect(n?.n).toBe(0);
+    for (const p of ["/actuator/env", "/_profiler/phpinfo", "/.env", "/backend/.env", "/id_rsa", "/terraform.tfstate.backup", "/server.key", "/config.php~", "/backup", "/Dockerfile", "/@vite/env", "/$%7Broom.slug%7D", "/blog/[slug]", "/form/*"])
+      expect((await get(p)).headers.get("content-type"), p).toContain("text/plain");
+    // Lo que escribe una persona nunca se toma por robot.
+    for (const p of ["/@ana", "/ana.html", "/consultorio.lopez", "/Ana Creadora", "/configurar-mi-sala", "/backstage", "/rest-aurante", "/debora", "/env%C3%ADos-lupita"]) expect(esRuido(p), p).toBe(false);
   });
 
-  it("lo que de plano no existe: página con caja de búsqueda, 404 y bitácora", async () => {
+  it("lo que de plano no existe: página con caja de búsqueda y 404", async () => {
     const r = await get("/qwertyuiopasdf");
     expect(r.status).toBe(404);
     const html = await r.text();
     expect(html).toContain("No encontramos esa sala");
     expect(html).toContain("qwertyuiopasdf");
     expect(html).toContain('id="nf-q"');
-    await new Promise((res) => setTimeout(res, 50));
-    const fila = await env.DB.prepare("SELECT veces, resuelto FROM enlaces_rotos WHERE path = ?").bind("qwertyuiopasdf").first<{ veces: number; resuelto: string | null }>();
-    expect(fila).toMatchObject({ veces: 1, resuelto: null });
   });
 });

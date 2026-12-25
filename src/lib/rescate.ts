@@ -17,13 +17,13 @@
 //      dinero, nadie debe pagarle a quien no buscaba.
 //   5. Varias posibles o ninguna: la página de «no encontramos», con las
 //      salas parecidas a un toque y una caja para escribir el nombre.
-// Lo adivinado y lo no resuelto se anota en `enlaces_rotos` para aprender.
+// No se anota ni se avisa a nadie: lo que se puede corregir se corrige aquí, y
+// lo demás es casi todo robots buscando contraseñas.
 import type { Context } from "hono";
 import { setCookie } from "hono/cookie";
 import type { Env } from "../env";
 import { slugify, isNumericSlug, isReservedSlug } from "./slugs";
 import { sessionUid } from "./current-user";
-import { afterResponse } from "./segundo-plano";
 import { escapeHtml } from "./email";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -31,8 +31,17 @@ type Ctx = Context<{ Bindings: Env }>;
 /* ── 1. ruido ─────────────────────────────────────────────────────────── */
 const EXT_RUIDO = /\.(php\d?|aspx?|jsp|cgi|env|ini|bak|old|sql|zip|tar|gz|rar|7z|ya?ml|xml|json|txt|log|js|mjs|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot|mp4|webm|mp3|pdf|exe|sh|py|rb)$/i;
 const RUTA_RUIDO = /(^|\/)(\.[a-z]|wp-|wordpress|phpmyadmin|cgi-bin|node_modules|vendor\/|xmlrpc|\.git|\.aws|\.ssh)/i;
+// Lo que piden los robots que buscan fallas y llaves (visto en producción,
+// dic-2026): archivos de servidor, carpetas ocultas y rutas de otros sistemas.
+const EXT_SERVIDOR = /\.(key|pem|ppk|p12|crt|tfstate|tfvars|backup|config|cfg|conf|cnf|properties|toml|lock|axd|save|swp|orig|dist|sqlite3?|db|sdb|tsx?|inc|enc|list|settings|template|example|csv|rst|md|neon|prisma|php~?|tgz|cgi\*?)~?(\.\w+)?$/i;
+const SEGMENTO_OCULTO = /(^|\/)[._@][^/]*(\/|$)/;
+const PRIMERO_ROBOT = /^\/(wp|bk|bc|env|phpinfo|actuator|telescope|horizon|terraform|server-(status|info)|nginx[-_]status|credentials|aws[-_]?credentials|secrets?|id_[a-z0-9]+|authorized_keys|graphi?ql|debug|metrics|healthz?|config(s|props)?|backups?|cpanel|cms|livewire|rest|v[12]|trpc|umbraco|symfony|storage|console|Dockerfile|Makefile|Procfile|Jenkinsfile|Vagrantfile|(Gem|Pip|Rake|Guard|Cake|Jake|Rex)file|CVS|etc|var|opt|s3|aws|infra(structure)?|prisma|sphinx(search)?)(\/|$)/i;
+/** Código que un robot leyó como si fuera liga: «/${room.slug}», «/[slug]», «/form/*». */
+const PLANTILLA = /\$\{|\$%7B|[*[\]]|%5B|%5D|%2A/i;
 export function esRuido(pathname: string): boolean {
-  return EXT_RUIDO.test(pathname) || RUTA_RUIDO.test(pathname) || pathname.length > 300;
+  // «/@ana» es una persona, no una carpeta oculta: una arroba sola al principio pasa.
+  const oculta = SEGMENTO_OCULTO.test(pathname) && !/^\/@[^/]+$/.test(pathname);
+  return EXT_RUIDO.test(pathname) || RUTA_RUIDO.test(pathname) || EXT_SERVIDOR.test(pathname) || oculta || PRIMERO_ROBOT.test(pathname) || PLANTILLA.test(pathname) || pathname.length > 300;
 }
 
 /* ── 2. limpieza ──────────────────────────────────────────────────────── */
@@ -67,8 +76,8 @@ const PAGINAS: Record<string, string[]> = {
   "/app/monedero#correos": ["correos", "correo", "notificaciones", "emails", "email", "avisos", "preferencias"],
   "/app/estadisticas": ["estadisticas", "estadistica", "stats", "analiticas", "analytics", "metricas", "numeros", "reportes", "reporte", "ganancias", "corte"],
   "/app/transacciones": ["transacciones", "movimientos", "historial", "recibos", "recibo", "tickets", "ticket", "facturas", "compras"],
-  "/app/faq": ["faq", "faqs", "ayuda", "help", "soporte", "support", "preguntas", "dudas", "precios", "precio", "pricing", "comisiones", "comision", "como-funciona", "contacto", "contact"],
-  "/app/manifiesto": ["manifiesto", "nosotros", "about", "acerca", "acerca-de"],
+  "/app/faq": ["faq", "faqs", "ayuda", "help", "soporte", "support", "contact-us", "contactanos", "help-center", "preguntas", "dudas", "precios", "precio", "pricing", "comisiones", "comision", "como-funciona", "contacto", "contact"],
+  "/app/manifiesto": ["manifiesto", "nosotros", "about", "about-us", "acerca", "acerca-de"],
   "/app/terminos": ["terminos", "terms", "legal", "condiciones", "tos"],
   "/app/privacidad": ["privacidad", "privacy", "aviso", "aviso-de-privacidad"],
   "/app/tarifa": ["tarifa", "precios", "pricing", "comision", "comisiones"],
@@ -77,8 +86,10 @@ const PAGINAS: Record<string, string[]> = {
   "/app/materiales": ["materiales", "material", "kit", "kit-de-prensa", "prensa", "press", "media", "marca", "brand", "compartir", "promocion", "promo", "disenos", "plantillas", "portadas", "imagenes", "recursos", "descargas", "guia-estilos"],
 };
 const RAIZ: Record<string, string> = {
+  // Los ejemplos que salen en nuestros textos («veme.la/tu-sala») llevan a la portada.
+  "tu-sala": "/", "tu-link": "/", "tu-nombre": "/",
   home: "/", inicio: "/", index: "/", principal: "/", www: "/", videoroom: "/", "video-room": "/",
-  entrar: "/login", ingresar: "/login", acceder: "/login", signin: "/login", "sign-in": "/login", signup: "/login", "sign-up": "/login", registro: "/login", registrarse: "/login", registrar: "/login", login: "/login",
+  entrar: "/login", ingresar: "/login", acceder: "/login", signin: "/login", "sign-in": "/login", signup: "/login", register: "/login", "forgot-password": "/login", password: "/login", "sign-up": "/login", registro: "/login", registrarse: "/login", registrar: "/login", login: "/login",
   salir: "/auth/logout", logout: "/auth/logout",
   direccion: "/ceo", director: "/ceo", "se-busca": "/ceo", vacante: "/ceo", vacantes: "/ceo", empleo: "/ceo", empleos: "/ceo", trabajo: "/ceo", unete: "/ceo",
 };
@@ -180,12 +191,6 @@ async function todosLosCandidatos(env: Env): Promise<Candidato[]> {
   ).all<Candidato>();
   return r.results;
 }
-async function registrar(env: Env, path: string, resuelto: string | null): Promise<void> {
-  if (!path || path.length > 80 || path.split("/").length > 4) return;
-  await env.DB.prepare(
-    "INSERT INTO enlaces_rotos (path, resuelto) VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET veces = veces + 1, ultimo = unixepoch(), resuelto = excluded.resuelto"
-  ).bind(path, resuelto).run().catch(() => {});
-}
 
 /* ── el rescatador ────────────────────────────────────────────────────── */
 export async function rescatar(c: Ctx): Promise<Response> {
@@ -203,7 +208,6 @@ export async function rescatar(c: Ctx): Promise<Response> {
   // A una sala que adivinamos se llega avisando: «el link decía…».
   const irAdivinando = (slug: string) => {
     setCookie(c, "vr_trajo", encodeURIComponent(escrito.slice(0, 60)), { path: "/", maxAge: 30, sameSite: "Lax" });
-    afterResponse(c, registrar(c.env, escrito, `/${slug}`));
     return ir(`/${slug}`, false);
   };
   if (!segmentos.length) return ir("/", false);
@@ -256,10 +260,8 @@ export async function rescatar(c: Ctx): Promise<Response> {
     // Link cortado: es el principio de la dirección de una sola sala.
     const cortados = cand.filter((x) => x.cortado);
     if (!firmes.length && cortados.length === 1) return irAdivinando(cortados[0].destino);
-    afterResponse(c, registrar(c.env, escrito, null));
     return pagina404(c, escrito, cand.slice(0, 3).map((x) => x.destino));
   }
-  afterResponse(c, registrar(c.env, escrito, null));
   return pagina404(c, escrito, []);
 }
 

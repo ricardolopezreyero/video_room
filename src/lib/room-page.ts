@@ -52,7 +52,7 @@ export function renderRoomPage(opts: {
     : "";
   const safeTitle = escapeHtml(room.title);
   const safeAvatar = ownerAvatar ? escapeHtml(ownerAvatar) : null;
-  const ogImage = safeAvatar ?? `${appUrl}/og-default.svg`;
+  const ogImage = safeAvatar ?? `${appUrl}/og.png`;
   const title = live ? `🔴 ${safeTitle} — EN VIVO` : `${safeTitle} — abre pronto`;
   const priceCents = opts.cortesia ? 0 : room.price_cents || 2000;
   const price = priceCents ? `$${Math.round(priceCents / 100).toLocaleString("es-MX")}` : "gratis";

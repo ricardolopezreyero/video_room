@@ -28,7 +28,7 @@ const RESERVED_SLUGS = new Set([
   "qr.js", "qr-lib.js", "materiales.js", "materiales-motor.js", "materiales-catalogo.js", "materiales-video.js", "materiales-video", "musica", "qr", "qr-lib", "materiales-motor", "materiales-catalogo",
   "style", "room", "utm", "veloz", "sw", "chat", "motor-video", "motor-audio", "puente-login", "og-default", "fonts", "img", "static", "assets",
   // palabras que confunden o que un día pueden ser rutas
-  "www", "video", "live", "en-vivo", "sala", "salas", "rooms", "room", "me", "yo", "null", "undefined", "true", "false",
+  "tu-sala", "tu-link", "tu-nombre", "www", "video", "live", "en-vivo", "sala", "salas", "rooms", "room", "me", "yo", "null", "undefined", "true", "false",
 ]);
 
 export function isReservedSlug(slug: string): boolean {

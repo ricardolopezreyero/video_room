@@ -312,17 +312,6 @@ app.post("/api/gtm/candidatos/:id", async (c) => {
   return "error" in r ? c.json(r, r.error === "no_existe" ? 404 : 400) : c.json(r);
 });
 
-// Bitácora de links rotos (solo quien administra, secreto ADMIN_EMAILS): qué se sigue
-// rompiendo y a dónde mandamos lo que adivinamos.
-app.get("/api/admin/enlaces-rotos", async (c) => {
-  const user = await currentUser(c);
-  if (!user || !esAdmin(user.email)) return c.json({ error: "forbidden" }, 403);
-  const r = await c.env.DB.prepare(
-    "SELECT path, veces, resuelto, datetime(ultimo, 'unixepoch') as ultimo FROM enlaces_rotos ORDER BY (resuelto IS NULL) DESC, veces DESC, ultimo DESC LIMIT 200"
-  ).all();
-  return c.json({ sin_resolver: r.results.filter((x) => !x.resuelto), adivinados: r.results.filter((x) => x.resuelto) });
-});
-
 // Las salas vivían en /r/:slug — ahora viven en la raíz (veme.la/:slug,
 // links más cortos y pegados al dominio). Los links viejos siguen sirviendo
 // vía 301 en vez de romperse de golpe.
@@ -707,6 +696,8 @@ async function limpiarLoViejo(env: Env, ahora = Math.floor(Date.now() / 1000)): 
     ["solicitudes", "DELETE FROM solicitudes WHERE id IN (SELECT id FROM solicitudes WHERE created_at < ? LIMIT ?)", [ahora - 30 * DIA]],
     // Invitaciones en vivo y el registro de cortes ya enviados (solo evita mandar dos veces la misma semana).
     ["invitaciones_vivo", "DELETE FROM invitaciones_vivo WHERE id IN (SELECT id FROM invitaciones_vivo WHERE created_at < ? LIMIT ?)", [ahora - 365 * DIA]],
+    // La bitácora de links rotos ya no se escribe (24-dic-2026): esto vacía sola lo que quedó.
+    ["enlaces_rotos", "DELETE FROM enlaces_rotos WHERE path IN (SELECT path FROM enlaces_rotos WHERE ultimo < ? LIMIT ?)", [ahora - 90 * DIA]],
     ["cortes_semanales", "DELETE FROM cortes_semanales WHERE rowid IN (SELECT rowid FROM cortes_semanales WHERE sent_at < ? LIMIT ?)", [ahora - 365 * DIA]],
     // Traspasos y ofertas que no llegaron a nada. Lo que sí se hizo o se pagó se queda: es historia de la sala.
     ["traspasos", "DELETE FROM traspasos WHERE id IN (SELECT id FROM traspasos WHERE estado IN ('cancelado','vencido') AND COALESCE(resuelto, vence) < ? LIMIT ?)", [ahora - 365 * DIA]],
@@ -734,21 +725,16 @@ async function limpiarLoViejo(env: Env, ahora = Math.floor(Date.now() / 1000)): 
 // ── El resumen del viernes ───────────────────────────────────────────────
 // Sale SIEMPRE, haya o no novedades: trae la línea del vigilante («todo
 // cuadra» o lo que no), los errores de la semana (incluidos los que el freno
-// de correos calló) y los links que nadie pudo resolver. Si un viernes no
+// de correos calló). Los links rotos NO van aquí ni en ningún correo: se
+// corrigen solos (lib/rescate.ts) y test/ligas.spec.ts cuida los nuestros. Si un viernes no
 // llega, eso mismo es la señal de que algo anda mal. Después se limpia lo viejo.
 async function resumenSemanal(env: Env, vigila: typeof vigilar = vigilar): Promise<void> {
-  const desde = Math.floor(Date.now() / 1000) - 7 * DIA;
-  const [vig, errores, enlaces, abiertos] = await Promise.all([
+  const [vig, errores, abiertos] = await Promise.all([
     vigila(env).then((r) => ({ ...r, fallo: "" }), (err) => { console.error("vigilante", err); return { ok: false, avisos: [] as string[], reparado: [] as string[], fallo: String((err as Error)?.message || err) }; }),
     erroresRecientes(env).catch((err) => { console.error("errores recientes", err); return null; }),
-    env.DB.prepare(
-      "SELECT path, veces, resuelto FROM enlaces_rotos WHERE ultimo >= ? ORDER BY (resuelto IS NULL) DESC, veces DESC LIMIT 40"
-    ).bind(desde).all<{ path: string; veces: number; resuelto: string | null }>().then((r) => r.results, (err) => { console.error("enlaces rotos", err); return [] as { path: string; veces: number; resuelto: string | null }[]; }),
     pendientesDelVigilante(env).catch((err) => { console.error("pendientes del vigilante", err); return ["No se pudo leer lo que el vigilante dejó pendiente."]; }),
   ]);
   const cuadra = !vig.fallo && vig.ok && !vig.avisos.length && !abiertos.length;
-  const rotos = enlaces.filter((x) => !x.resuelto), adivinados = enlaces.filter((x) => x.resuelto);
-  const fila = (x: { path: string; veces: number; resuelto: string | null }) => `${x.veces}× /${x.path}${x.resuelto ? ` → ${x.resuelto}` : ""}`;
   const partes = [
     vig.fallo ? `⚠️ El vigilante no pudo correr: ${vig.fallo}`
       : cuadra ? "✅ Todo cuadra: el libro contable, los saldos y Stripe coinciden."
@@ -756,17 +742,14 @@ async function resumenSemanal(env: Env, vigila: typeof vigilar = vigilar): Promi
     abiertos.length ? `Ya avisado y sigue abierto:\n${abiertos.map((a) => `• ${a}`).join("\n")}` : "",
     vig.reparado.length ? `Reparado solo:\n${vig.reparado.map((a) => `• ${a}`).join("\n")}` : "",
     !errores ? "No se pudieron leer los errores de la semana." : errores.length ? `Errores de la semana (veces · de dónde):\n${errores.map((e) => `${e.veces}× ${e.ruta}`).join("\n")}` : "Sin errores esta semana.",
-    rotos.length ? `Links que nadie pudo resolver:\n${rotos.map(fila).join("\n")}` : "",
-    adivinados.length ? `Links adivinados (revisa que vayan a donde deben):\n${adivinados.map(fila).join("\n")}` : "",
   ].filter(Boolean);
   const texto = partes.join("\n\n");
   await sendEmail(env.RESEND_API_KEY, {
     to: ADMIN_EMAIL,
-    subject: `${cuadra ? "✅" : "🔴"} veme.la · resumen de la semana: ${cuadra ? "todo cuadra" : "hay algo que revisar"}${rotos.length ? ` · ${rotos.length} ${rotos.length === 1 ? "link roto" : "links rotos"}` : ""}`,
+    subject: `${cuadra ? "✅" : "🔴"} veme.la · resumen de la semana: ${cuadra ? "todo cuadra" : "hay algo que revisar"}`,
     html: pre(texto),
     text: texto,
   });
-  await env.DB.prepare("DELETE FROM enlaces_rotos WHERE ultimo < ?").bind(desde - 83 * DIA).run().catch((err) => console.error("enlaces rotos", err));
   const borrado = await limpiarLoViejo(env);
   if (Object.keys(borrado).length) console.log("limpieza semanal", borrado);
 }

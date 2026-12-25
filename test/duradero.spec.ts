@@ -438,16 +438,6 @@ describe("quién es de la casa (secretos, no código)", () => {
     for (const nadie of ["", null, undefined, "otra@superleads.mx", "hola@capitaltorreon.com"]) expect(esAdmin(nadie)).toBe(false);
   });
 
-  it("la bitácora de links rotos es solo para quien administra", async () => {
-    const ajeno = await createUser(), equipo = await createUser(), admin = await createUser();
-    await E.DB.prepare("UPDATE users SET email = 'equipo1@superleads.mx' WHERE id = ?").bind(equipo).run();
-    await E.DB.prepare("UPDATE users SET email = 'Maestro@IngenieriaDigital.mx' WHERE id = ?").bind(admin).run();
-    const pedir = async (uid: string) => (await app.request("/api/admin/enlaces-rotos", { headers: { Cookie: await cookieFor(uid) } }, env)).status;
-    expect(await pedir(ajeno)).toBe(403);
-    expect(await pedir(equipo)).toBe(403);
-    expect(await pedir(admin)).toBe(200);
-  });
-
   it("en el código de src/ no queda ningún correo de una persona", async () => {
     // (Los correos de la casa viven en los secretos; ver README «Emergencia».)
     const { CUENTAS_CORTESIA } = (await import("../src/lib/cortesia")) as unknown as { CUENTAS_CORTESIA?: unknown };
